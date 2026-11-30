@@ -1,0 +1,20 @@
+# PyInstaller build and packaged output
+dist/
+build/
+*.spec
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# External engine binary (download/replace separately)
+bin/yt-dlp.exe
+
+# Runtime output and portable state
+Output/
+data/temp/
+data/error.log
+data/archive.txt
+
+# Dev-only design tooling and browser caches
+.taste-skill/

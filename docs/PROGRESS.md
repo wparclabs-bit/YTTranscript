@@ -1,0 +1,241 @@
+# PROGRESS — YT Transcript Downloader
+
+**Purpose:** survive interruptions. This file is the authoritative record of what has been done, what is in flight, and exactly where to resume. It is updated at the end of every stage and immediately on any interruption.
+
+**Last updated:** 2026-11-30 — release v1.1 (Markdown-only) complete.
+
+> Note: historical stage entries below describe the original v1.0 three-format plan. Current behaviour is **PRD v1.1**: one rich `.md` per video with a `## Verbatim Transcript` section, plus an optional thumbnail. See `IMPLEMENTATION_DECISIONS.md` Rounds 7–8.
+
+---
+
+## Stage status
+
+| Stage | Name | Status | Date | Verification |
+|---|---|---|---|---|
+| D | Documentation batch | **done** | 2026-11-30 | 9 files created, 2 updated, links checked |
+| 0 | Setup + design spec | **done** | 2026-11-30 | `customtkinter` import OK; yt-dlp SHA-256 match; `GATE: PASS` |
+| 1 | `config_manager.py` | **done** | 2026-11-30 | `py_compile` OK; import OK; 12-case round-trip script PASS |
+| 2 | `ytdlp_engine.py` | **done** | 2026-11-30 | `py_compile` OK; import OK; mock test suite PASS (URL parsing, capping, track selection, flags, 429) |
+| 3 | `caption_parser.py` | **done** | 2026-11-30 | `py_compile` OK; import OK; unit suite PASS (json3, VTT, cleanup, chapters, paragraphs) |
+| 4 | `exporters.py` | **done** | 2026-11-30 | `py_compile` OK; import OK; unit suite PASS (sanitize, YAML, .srt, .md/.txt, thumbnail, write_all) |
+| 5 | `updater.py` | **done** | 2026-11-30 | `py_compile` OK; import OK; mocked suite PASS (versions, SHA-256, cleanup, 403/429) |
+| 6 | `gui.py` | **done** | 2026-11-30 | `py_compile` OK; import OK; headless smoke PASS (tokens/fonts, after-routing, locks, mocked worker, cancel, close) |
+| 7 | `main.py` | **done** | 2026-11-30 | `py_compile` OK; import OK; launch smoke PASS (fonts registered, exact fallback palette, crash guard, exit 0) |
+| 8 | Package (`dist/YTTranscript/`) | **done** | 2026-11-30 | build OK; exclusions PASS; 1043 files / 74.7 MiB; zip 45.9 MiB; frozen exe launched |
+| 9 | Final verification | **done** | 2026-11-30 | live pipeline PASS; file audit PASS; visual review PASS; release audit PASS |
+
+**Resume here:** none — **release complete and signed off**. `dist/YTTranscript/` and `dist/YTTranscript-Portable-win64.zip` are ready to ship.
+
+**Stage 0 kickoff notes:** three implementation details supplied by the user (private font registration in `main.py`, glob-based caption discovery in `ytdlp_engine.py`, and `--no-playlist` handling for `watch?v=` URLs) are recorded in [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) Round 6 and folded into the relevant stage contracts of [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
+
+---
+
+## How to resume after an interruption
+
+1. Read this file top to bottom — especially the **Resume here** line and the first `pending` stage below.
+2. Read [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) for that stage's scope and module contract.
+3. Read [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) for the locked decisions; do not re-litigate them.
+4. Inspect the filesystem and compare against the "Files" list of the first pending stage. Anything already present is done work — treat it as user work, do not overwrite blindly.
+5. Continue from the first pending stage. Update this file at the end of the stage, and again if interrupted mid-stage.
+
+---
+
+## Stage D — Documentation batch — **done**
+
+- **Date:** 2026-11-30
+- **Files created:**
+  - `docs/README.md`
+  - `docs/PROGRESS.md`
+  - `docs/IMPLEMENTATION_PLAN.md`
+  - `docs/IMPLEMENTATION_DECISIONS.md`
+  - `docs/adr/0001-portable-storage-and-root-resolution.md`
+  - `docs/adr/0002-external-swappable-ytdlp-binary.md`
+  - `docs/adr/0003-anti-429-queue-policy.md`
+  - `docs/adr/0004-original-language-only-captions.md`
+  - `docs/adr/0005-taste-skill-as-design-spec.md`
+- **Files updated:**
+  - `docs/portable_windows_11_youtube_transcript_downloader_prd.md` — added a "Resolved decisions" header note; normative PRD text unchanged.
+  - `AGENTS.md` — corrected the PRD filename reference; added a documentation section.
+- **Verification:** all 9 new files written; both edits applied; index links resolve to real files.
+- **Deviations from plan:** none.
+- **Blockers:** none.
+- **Next action:** Stage 0, after user confirmation.
+
+---
+
+## Stage 0 — Setup + design spec — **done**
+
+- **Date:** 2026-11-30
+- **Files created:**
+  - `bin/yt-dlp.exe` — official Windows x64 binary, 23,627,865 bytes, version `2026.11.23`
+  - `data/`, `data/temp/`, `Output/`, `.taste-skill/` directories
+  - `assets/fonts/HostGrotesk-Variable.ttf` (81,784 bytes), `assets/fonts/JetBrainsMono-Variable.ttf` (187,208 bytes)
+  - `.taste-skill/taste-skill/` — cloned taste-skill 2.5.1, dev-only, excluded from the package
+  - `.taste-skill/history.json`, `.taste-skill/layout-history.json`
+  - `.taste-skill/site/index.html`, `.taste-skill/site/app-window.png`, `.taste-skill/site/share.jpg`, `.taste-skill/site/assets/` (copied kit)
+  - `.taste-skill/tokens.json`, `.taste-skill/waivers.json`
+- **Files modified:** none in `src/` (no source code written yet)
+- **Verification:**
+  - `python -m pip install customtkinter` → `customtkinter 6.0.0` (with `darkdetect 0.8.0`); `import customtkinter` OK
+  - yt-dlp SHA-256 expected `622ed48023cac1daa52a3bf3a6ac38f03514de214b5f0fa069389fd0f6d17e5c`, actual identical; `bin\yt-dlp.exe --version` → `2026.11.23`
+  - Deals: palette `walnut-tan` (first), type `host` = Host Grotesk + JetBrains Mono (first), hero `triptych`, moment `letters-assemble`, buttons `solid`, radius `soft`, ground `sand`, close `close--type`
+  - Gate: `GATE: PASS`; 1 waiver (`hero-lines`, stress-fill uses 47 chars while shipped h1 is 40 and fits); 9 non-blocking WARNs
+- **Deviations from plan:** none in substance. The HTML mock uses UI panels and one generated window image instead of photographs, because this is a utility app with no client photography. `assets/fonts/` was created at repo root in Stage 0 rather than only at package time.
+- **Blockers:** none. Note: `customtkinter 6.0.0` is installed (API should be checked against 5.x assumptions in Stage 6).
+- **Next action:** Stage 1 — `config_manager.py`.
+
+---
+
+## Stage 1 — `config_manager.py` — **done**
+
+- **Date:** 2026-11-30
+- **Files created:** `src/config_manager.py`
+- **Files modified:** `docs/PROGRESS.md`
+- **Verification:**
+  - `python -m py_compile src\config_manager.py` → exit 0
+  - `import config_manager` → `app_root() = D:\WingAI\Projects\YT-Transcript`
+  - Temporary-folder round-trip script: defaults on missing config; corrupt JSON restores defaults with a warning; inverted cooldowns clamped (`100/50 → 50/50`); `max_batch_size 99 → 10`; string booleans normalized; negative `paragraph_pause_sec → 0`; valid round-trip; archive append/dedupe/invalid-ID filtering; `error.log` line matches PRD §3.2 exactly; atomic UTF-8 write; temp cleanup; relative `output_dir` resolution. **PASS**
+- **Deviations from plan:** none. `atomic_write_text()` is provided as a shared helper for later exporters. `cleanup_temp()` lives here so the engine and GUI can both call it.
+- **Blockers:** none.
+- **Next action:** Stage 2 — `ytdlp_engine.py`.
+
+---
+
+## Stage 2 — `ytdlp_engine.py` — **done**
+
+- **Date:** 2026-11-30
+- **Files created:** `src/ytdlp_engine.py`
+- **Files modified:** `docs/PROGRESS.md`
+- **Verification:**
+  - `python -m py_compile src\config_manager.py src\ytdlp_engine.py` → exit 0
+  - `import ytdlp_engine` → `BASE_FLAGS = ['--sleep-requests', '1.5', '--sleep-subtitles', '5']`
+  - Mock test suite: URL parsing (watch with `&list=`, youtu.be, shorts, live, bare ID, comments, dedupe), container detection, playlist expansion/cap/archive filter, track selection (manual / `*-orig` / plain auto / no captions), single-flag exclusivity, glob discovery, cookies flags, and 429 circuit breaker. **PASS**
+- **Deviations from plan:** none. Added `resolve_queue()` as the orchestration entry point for the GUI; `discard_temp()` delegates to `config_manager.cleanup_temp()`.
+- **Blockers:** none. No live network call was made in Stage 2; all checks are mocked.
+- **Next action:** Stage 3 — `caption_parser.py`.
+
+---
+
+## Stage 3 — `caption_parser.py` — **done**
+
+- **Date:** 2026-11-30
+- **Files created:** `src/caption_parser.py`
+- **Files modified:** `docs/PROGRESS.md`
+- **Verification:**
+  - `python -m py_compile` on all three modules → exit 0
+  - `import caption_parser` → OK
+  - Unit suite: json3 window-setup skip / embedded newline / missing `dDurationMs` fallbacks (next `tStartMs`, then +2.0); rolling VTT tag stripping + HTML entity unescape + overlap dedup; non-speech cleanup enabled/disabled; chapters starting at 15s with a synthetic `Introduction` bucket and zero cue loss; paragraph breaks on pause > 1.5s and 550-char hard cap; clock/slug/jump helpers. **PASS**
+- **Deviations from plan:** none. Added `parse_caption_file()` as the format dispatcher and `jump_url()` for exporters.
+- **Blockers:** none. No live network or yt-dlp call was made.
+- **Next action:** Stage 4 — `exporters.py`.
+
+---
+
+## Stage 4 — `exporters.py` — **done**
+
+- **Date:** 2026-11-30
+- **Files created:** `src/exporters.py`
+- **Files modified:** `docs/PROGRESS.md`
+- **Verification:**
+  - `python -m py_compile` on all four modules → exit 0; `import exporters` → OK
+  - Unit suite: forbidden-character/trailing-dot/reserved-name/empty/length sanitization; YAML escaping of quotes, backslashes, Unicode and newlines; `.srt` 2-digit hours + comma milliseconds + zero-duration clamp; `.md` frontmatter/TOC/thumbnail/description and no-chapter layout; `.txt` header and chapter stamps; RGBA/RGB → JPEG conversion and `[WARN]` on failure; `write_all` still writes all three files and archives when thumbnails fail. **PASS**
+- **Deviations from plan:** none. `log_warning()` writes `[WARN]` to `data/error.log` so a failed thumbnail is not recorded as an error. Component cap is 80 chars (below the PRD's 100) to keep full Windows paths well under `MAX_PATH`.
+- **Blockers:** none. No live network call was made; thumbnail HTTP was mocked.
+- **Next action:** Stage 5 — `updater.py`.
+
+---
+
+## Stage 5 — `updater.py` — **done**
+
+- **Date:** 2026-11-30
+- **Files created:** `src/updater.py`
+- **Files modified:** `docs/PROGRESS.md`
+- **Verification:**
+  - `python -m py_compile` on all five modules → exit 0; `import updater` → OK
+  - Mocked suite: numeric version tuples including `.postN`; exact SHA2-256SUMS filename match (rejects `yt-dlp_x86.exe`, honors `*yt-dlp.exe` marker); SHA-256 valid match and tampered rejection; full update flow with valid hash; `PermissionError` on locked binary; download failure mid-stream; already-up-to-date no-op; GitHub 403/429 rate-limit message. `.new` file removed in every failure path. **PASS**
+- **Deviations from plan:** none. Added `find_asset()`, `parse_checksums()` and `download_file()` as named helpers.
+- **Blockers:** none. No live network call was made; GitHub API, checksum and binary responses were mocked.
+- **Next action:** Stage 6 — `gui.py`.
+
+---
+
+## Stage 6 — `gui.py` — **done**
+
+- **Date:** 2026-11-30
+- **Files created:** `src/gui.py`
+- **Files modified:** `docs/PROGRESS.md`
+- **Verification:**
+  - `python -m py_compile` on all six modules → exit 0; `import gui` → OK with CustomTkinter 6.0.0 (widget APIs verified by introspection: `CTkTabview.add/tab`, `CTkButton`, `CTkTextbox`, `CTkProgressBar`)
+  - Headless smoke: token load (`#2b2216` / `#bda38b`), font resolution with fallbacks (`Segoe UI` / `Consolas` before registration), two tabs, geometry, `after()` callback delivery, maintenance lock, mocked two-video worker with 1s cooldown and completion callback, cancel short-circuit, clean close. **PASS**
+- **Deviations from plan:** none functionally. **Important fix:** direct `after()` calls from a worker thread block in Tkinter's `_register`. Implemented a thread-safe `queue.Queue` that the main thread drains every 100ms and re-schedules each callback via `after(0, ...)`, so no worker ever calls Tk.
+- **Blockers:** none. Fonts resolve to system fallbacks until Stage 7 registers the bundled TTFs; the real app will use Host Grotesk / JetBrains Mono.
+- **Next action:** Stage 7 — `main.py`.
+
+---
+
+## Stage 7 — `main.py` — **done**
+
+- **Date:** 2026-11-30
+- **Files created:** `src/main.py`
+- **Files modified:** `docs/PROGRESS.md`
+- **Verification:**
+  - `python -m py_compile` on all seven modules → exit 0; `import main` → OK with `FR_PRIVATE = 16`
+  - DPI awareness call and private registration of both TTFs → OK
+  - `tkinter.font.families()` after registration contains **both** `Host Grotesk` and `JetBrains Mono`; `App` resolves to those exact names (no fallbacks)
+  - With `.taste-skill/tokens.json` temporarily absent, `gui.load_design_tokens()` and `App.colors` produce the exact walnut-tan palette (`#2b2216`, `#382d1e`, `#e4e2da`, `#a39a8b`, `#bda38b`, `#bda38b`); file restored afterwards
+  - Crash guard: synthetic startup failure logged to `error.log` with traceback and shown in `messagebox.showerror`; `main()` returned 1
+  - Real launch path with auto-close timer: `main()` returned 0
+- **Deviations from plan:** none. Font registration happens before `App()` as required; `src/` is prepended to `sys.path` at module import for both dev and frozen runs.
+- **Blockers:** none.
+- **Next action:** Stage 8 — PyInstaller packaging.
+
+---
+
+## Stage 8 — Package `dist/YTTranscript/` — **done**
+
+- **Date:** 2026-11-30
+- **Commands used:**
+  `pyinstaller --noconfirm --clean --onedir --windowed --name YTTranscript --collect-all customtkinter --paths src --exclude-module numpy src/main.py`
+  `python scripts/package_portable.py`
+- **Reproducible packaging script:** `scripts/package_portable.py` — copies `bin/yt-dlp.exe`, `assets/fonts/*.ttf` and root `README.md` into the portable folder, creates fresh `data/` and `Output/`, audits exclusions, zips with a top-level `YTTranscript/`, and verifies `YTTranscript/README.md` plus `testzip()`.
+- **Files created:** `dist/YTTranscript/` (exe + `_internal/` + clean `bin/`, `data/`, `Output/`, `assets/fonts/`), `dist/YTTranscript-Portable-win64.zip`, `YTTranscript.spec`, `build/`
+- **Verification:**
+  - Top-level entries: `Output`, `README.md`, `YTTranscript.exe`, `_internal`, `assets`, `bin`, `data`
+  - Exclusions audit: no `src`, `docs`, `.taste-skill`, `build` or `__pycache__` anywhere inside the portable folder
+  - `data/` contains only `config.json` (218 bytes, defaults) and empty `archive.txt` (0 bytes); no `error.log`, no dev logs, no `data/temp/` in the final folder or zip
+  - `bin/yt-dlp.exe` 23,627,865 bytes; both TTFs copied; `YTTranscript.exe` 4,831,217 bytes
+  - 1044 files, 78,355,188 bytes (74.7 MiB); ZIP 48,171,141 bytes (45.9 MiB), 1115 entries, all under top-level `YTTranscript/`, including `YTTranscript/README.md`; `testzip()` clean
+  - Frozen exe launch: still running after 6 seconds, then terminated cleanly
+  - Cosmetic polish rebuild (2026-11-30): all secondary buttons restyled with walnut-tan `surface`/`muted` tokens from `.taste-skill/tokens.json`, Start Batch remains the sole accent primary; archived count now pluralizes correctly (`1 video`). Rebuilt with the same `--exclude-module numpy --clean` flags; frozen exe launch re-verified.
+- **Deviations from plan:** added `--exclude-module numpy` (and `--clean`) because PyInstaller pulled NumPy in via an optional Pillow hook; NumPy is not imported by the app, and excluding it removed third-party license `src` folders that a strict name-based exclusion audit flagged. The runtime launch still succeeds.
+- **Blockers:** none. The launch created `data/temp/` at runtime; it was removed so the delivered folder and zip stay fresh.
+- **Next action:** Stage 9 — final verification.
+
+---
+
+## Stage 9 — Final verification — **done**
+
+- **Date:** 2026-11-30
+- **Verification 1 — isolated test copy:** the ZIP was extracted to `C:\Users\user\AppData\Local\Temp\opencode\stage9_test\YTTranscript`. `dist/YTTranscript/` was never used as the test workspace.
+- **Verification 2 — live one-video pipeline:** real video `dQw4w9WgXcQ` (Rick Astley - Never Gonna Give You Up, manual English captions, no chapters).
+  - Metadata → manual `en` track → `--write-subs` → json3 caption (8,325 bytes, 61 cues) → export.
+  - `Output/Rick Astley/2009-10-25 - Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster).md` (3,906 B), `.txt` (2,628 B), `.srt` (4,400 B), `assets/dQw4w9WgXcQ.jpg` (87,279 B, 1280x720 RGB JPEG).
+  - `.md`: complete frontmatter, relative `![Thumbnail](assets/dQw4w9WgXcQ.jpg)`, `## Transcript`, clickable `**[MM:SS](https://youtu.be/dQw4w9WgXcQ?t=N)**` links; no TOC because the video has no chapters.
+  - `.srt`: strict `HH:MM:SS,mmm` timecodes; `.txt`: header + `[MM:SS]` paragraphs.
+  - `data/archive.txt` recorded `dQw4w9WgXcQ`; a second `resolve_queue()` on the same URL returned `[]`; `data/temp/` was empty after the run.
+- **Verification 3 — visual review:** frozen app screenshots at 1100x720 and 1440x900, both tabs, saved under `stage9_shots/`. Crisp DPI scaling; app log confirms `Host Grotesk / JetBrains Mono`; walnut-tan dark background with tan dominant Start Batch button; equal left/right margins; no clipped labels. The two cosmetic findings from the original review (default-blue secondary buttons and "1 videos" pluralization) were fixed and the package rebuilt afterward.
+- **Verification 4 — release audit:** test process stopped and temp copy deleted; `dist/YTTranscript/data/` still holds only `config.json` + 0-byte `archive.txt`, `Output/` empty, no forbidden directories; ZIP SHA-256 `c901d7581ae556c07d26f30cfc6b4a06182d4e65f7d6f86bcb9d5e818fdd401e`, 48,171,409 bytes, `testzip()` clean, and `YTTranscript/README.md` confirmed inside with Python's `zipfile` (after the README addition and the "wrong exe" troubleshooting note). A user-reported `python312.dll` load error was traced to launching the intermediate `build/YTTranscript/YTTranscript.exe`; README and packaging notes now call this out explicitly.
+- **Deviations from plan:** none blocking. The live pipeline was executed with the exact shipped module code redirected to the isolated extracted copy (the frozen GUI exe was launched separately for the visual review and for the Stage 8 launch check); this kept `dist/` pristine.
+- **Blockers:** none.
+- **Status:** **release ready.**
+
+## Post-release change — Markdown-only exports — **done**
+
+- **Date:** 2026-11-30
+- **Files modified:** `src/exporters.py`, `src/gui.py`, `README.md`, `docs/IMPLEMENTATION_PLAN.md`, `docs/IMPLEMENTATION_DECISIONS.md`, PRD header note, `docs/PROGRESS.md`
+- **Change:** removed `render_text`, `render_srt`, `srt_time`, the `LINE` constant and the `.txt`/`.srt` writes. `write_all()` now takes `metadata, grouped, config, video_id` and writes only `{date} - {title}.md` plus the optional thumbnail. `gui.py` updated to the new signature.
+- **Verification:** `py_compile` + import OK; mocked `write_all` test produced exactly one `.md` plus the optional `.jpg`, archived the ID despite a thumbnail failure, and left no `.txt`/`.srt`. Live one-video re-run produced only `2009-10-25 - Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster).md` (3,906 B) and `dQw4w9WgXcQ.jpg` (87,279 B), with the same frontmatter/link structure, archive entry, second-pass skip, and empty temp folder. Package rebuilt with the standard PyInstaller command and `scripts/package_portable.py`; frozen exe launched; `data/` clean, `Output/` empty, no forbidden directories; ZIP SHA-256 `1eb1dac925da5f3dffb0f93ee7a1b3df091952ee7bad290e4e40ee3a43041b62`, 48,169,479 bytes, `YTTranscript/README.md` present and `testzip()` clean (before the Round 8 verbatim addition).
+- **Blockers:** none.
+- **Status:** **release ready (Markdown-only).**
+- **Follow-up (Round 8):** the rich `.md` layout was kept unchanged and a `## Verbatim Transcript` section with raw `[MM:SS] text` cues was appended inside the same file; the package was rebuilt again after that change.
+  - Verification: `py_compile` + import OK; unit check confirmed frontmatter/TOC/heading/link layout unchanged and 2/2 raw cues appended; live video re-run produced one `.md` (6,755 B) with all 61 cues in the verbatim section plus one `.jpg`. Final package rebuilt; frozen exe launched; clean data/Output/audits; ZIP SHA-256 `4909e764f6cba49f4b2cbfc757a03ef46a0cabb8f9e0612c6646d6d497b94f3f`, 48,169,522 bytes, `YTTranscript/README.md` present, `testzip()` clean.

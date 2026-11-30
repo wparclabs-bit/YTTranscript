@@ -1,0 +1,10 @@
+{
+  "cooldown_min_sec": 45,
+  "cooldown_max_sec": 75,
+  "max_batch_size": 10,
+  "use_archive": true,
+  "cookies_path": "",
+  "output_dir": "Output",
+  "strip_non_speech": true,
+  "paragraph_pause_sec": 1.5
+}

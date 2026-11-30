@@ -657,6 +657,7 @@ class App(ctk.CTk):
             state="normal",
             width=260,
             font=self._font(12, mono=True),
+            command=self.on_model_selected,
         )
         self.model_combobox.set(saved_model)
         self.model_combobox.grid(row=row, column=1, sticky="ew")
@@ -672,8 +673,10 @@ class App(ctk.CTk):
         row += 1
         self.test_button = self._secondary_button(parent, "Test Connection", self.on_test_connection, 12)
         self.test_button.grid(row=row, column=0, sticky="w")
+        self.save_ai_button = self._secondary_button(parent, "Save AI Settings", self.on_save_ai_settings, 12)
+        self.save_ai_button.grid(row=row, column=1, sticky="w", padx=(GRID, 0))
         self.connection_status_label = ctk.CTkLabel(parent, text="Status: Not tested.", font=self._font(12), text_color=ink)
-        self.connection_status_label.grid(row=row, column=1, columnspan=3, sticky="w", padx=(GRID, 0))
+        self.connection_status_label.grid(row=row, column=2, columnspan=2, sticky="w", padx=(GRID, 0))
         row += 1
         self.pdf_var = tk.BooleanVar(value=bool(self.config.get("ai_export_pdf", True)))
         self.pdf_check = ctk.CTkCheckBox(parent, text="Also export PDF", variable=self.pdf_var, font=self._font(12))
@@ -805,6 +808,7 @@ class App(ctk.CTk):
         busy = self.testing_connection or self.fetching_models
         self.test_button.configure(state="disabled" if busy else state)
         self.fetch_models_button.configure(state="disabled" if busy else state)
+        self.save_ai_button.configure(state=state)
 
     def _refresh_engine_version(self) -> None:
         try:
@@ -1037,6 +1041,17 @@ class App(ctk.CTk):
         visible = self.api_key_entry.cget("show") == ""
         self.api_key_entry.configure(show="•" if visible else "")
         self.key_toggle_button.configure(text="Hide" if not visible else "Show")
+
+    def on_save_ai_settings(self) -> None:
+        """Explicitly persist the AI section using the same Tab 2 save path."""
+        self._apply_settings()
+        self.connection_status_label.configure(text="Status: Saved AI settings")
+        self.append_log("AI settings saved", "OK")
+
+    def on_model_selected(self, value: str) -> None:
+        """Persist immediately when a model is chosen from the dropdown."""
+        self.model_combobox.set(str(value).strip())
+        self.on_save_ai_settings()
 
     def on_test_connection(self) -> None:
         if self.job_controller.is_active() or self.testing_connection:

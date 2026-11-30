@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -217,11 +218,77 @@ class ModelDropdownGuiTests(unittest.TestCase):
             self.app.update_idletasks()
             self.app.update()
             limit = self.app.settings_scroll.winfo_rootx() + self.app.settings_scroll.winfo_width()
-            for widget in (self.app.model_combobox, self.app.fetch_models_button):
+            for widget in (
+                self.app.model_combobox, self.app.fetch_models_button,
+                self.app.save_ai_button, self.app.test_button,
+            ):
                 self.assertEqual(widget.winfo_manager(), "grid")
                 self.assertGreater(widget.winfo_width(), 0, f"{width}x{height}")
                 self.assertGreater(widget.winfo_height(), 0, f"{width}x{height}")
                 self.assertLessEqual(widget.winfo_rootx() + widget.winfo_width(), limit + 2)
+
+
+@unittest.skipUnless(sys.platform == "win32", "Tk checks run on the Windows desktop")
+class AiSettingsSaveTests(unittest.TestCase):
+    def setUp(self):
+        import config_manager
+        import gui
+        import prompt_manager as pm
+
+        self.gui = gui
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.config_path = self.root / "config.json"
+        config = dict(config_manager.DEFAULT_CONFIG)
+        config["ai_api_key"] = SENTINEL
+        prompt_file = self.root / "prompts.json"
+        for patcher in (
+            patch.object(gui, "load_config", return_value=(config, [])),
+            patch.object(gui, "read_archive", return_value=set()),
+            patch.object(config_manager, "CONFIG_PATH", self.config_path),
+            patch.object(config_manager, "ensure_layout", lambda: None),
+            patch.object(gui, "save_config", side_effect=config_manager.save_config),
+            patch.object(pm, "PROMPTS_PATH", prompt_file),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.app = gui.App(perform_version_check=False)
+        self.addCleanup(self.app.on_close)
+        self.app.tabs.set("Settings & Maintenance")
+        self.app.update_idletasks()
+        self.app.update()
+
+    def _saved(self) -> dict:
+        return json.loads(self.config_path.read_text(encoding="utf-8"))
+
+    def test_save_ai_settings_button_persists_key_and_model(self):
+        self.app.api_base_entry.delete(0, "end")
+        self.app.api_base_entry.insert(0, "http://localhost:11434/v1")
+        self.app.model_combobox.set("llama3.2")
+        self.app.chunk_entry.delete(0, "end")
+        self.app.chunk_entry.insert(0, "999999")
+        self.app.save_ai_button.invoke()
+        saved = self._saved()
+        self.assertEqual(saved["ai_api_key"], SENTINEL)
+        self.assertEqual(saved["ai_model"], "llama3.2")
+        self.assertEqual(saved["ai_api_base_url"], "http://localhost:11434/v1")
+        self.assertEqual(saved["ai_chunk_char_limit"], 120000)
+        self.assertIs(saved["ai_export_pdf"], True)
+        self.assertIn("Saved AI settings", self.app.connection_status_label.cget("text"))
+        self.assertNotIn(SENTINEL, self.app.connection_status_label.cget("text"))
+        self.assertNotIn(SENTINEL, self.app.activity_log.get("1.0", "end"))
+
+    def test_dropdown_selection_auto_saves_and_clamps(self):
+        self.app.chunk_entry.delete(0, "end")
+        self.app.chunk_entry.insert(0, "12")
+        self.app.on_model_selected("gpt-4o")
+        saved = self._saved()
+        self.assertEqual(saved["ai_model"], "gpt-4o")
+        self.assertEqual(saved["ai_chunk_char_limit"], 8000)
+        self.assertEqual(saved["ai_api_key"], SENTINEL)
+        self.assertIn("Saved AI settings", self.app.connection_status_label.cget("text"))
+        self.assertNotIn(SENTINEL, self.app.connection_status_label.cget("text"))
 
 
 if __name__ == "__main__":

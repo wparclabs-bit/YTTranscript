@@ -320,3 +320,11 @@
 - **Files created:** `tests/test_model_dropdown.py` (13 mocked/Tk tests).
 - **Verification:** `py_compile` all `src/*.py` OK; full suite **61/61 PASS** (48 existing + 13 new). Geometry checks at **1100×720** and **960×640** confirm the Model combobox and Fetch Models button map with positive dimensions and no right-edge clipping inside the scrollable Tab 2; a visual capture of the scrolled AI settings row confirmed clean alignment.
 - **Notes:** `_build_models_url()` handles OpenAI, OpenRouter, Gemini, Ollama, LM Studio, trailing slashes and stray `/chat/completions`; model IDs are normalized (`models/` prefix stripped), deduplicated and case-insensitively sorted; blank API keys omit `Authorization`; all errors are scrubbed before reaching the UI. Fetch is disabled during any active job or Test Connection, and preserves typed custom models on success.
+
+---
+
+## AI settings persistence UX — **done** (on `main`)
+
+- **Files modified:** `src/gui.py`, `docs/PROGRESS.md`; **tests updated:** `tests/test_model_dropdown.py` (+2 persistence cases, +2 controls in geometry check).
+- **Change:** added a visible **Save AI Settings** button in the AI Provider & Export card next to **Test Connection**, calling the same `_apply_settings()` / `save_config()` path as all other Tab 2 saves; wired the editable Model combobox `command` so dropdown selection persists immediately (with chunk-limit clamping) and shows a secret-safe `Saved AI settings` inline confirmation. Existing save behavior is unchanged.
+- **Verification:** `py_compile` all `src/*.py` OK; full suite **63/63 PASS**; geometry checks at **1100×720** and **960×640** pass with zero clipping; visual capture of the scrolled AI card confirmed clean alignment.

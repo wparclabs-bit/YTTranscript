@@ -31,3 +31,10 @@
 - Locked decisions: `docs/IMPLEMENTATION_DECISIONS.md`; ADRs: `docs/adr/`
 - Complete build plan: `docs/IMPLEMENTATION_PLAN.md`
 - Progress tracker: `docs/PROGRESS.md` — update at the end of **every** stage and on any interruption; it contains the authoritative "Resume here" line.
+
+## 5. v1.1 — `feat/AI-Summary` (additive; all v1.0 rules above still apply)
+- **Source spec:** follow `docs/PRD_v1.1_AI_Summary.md` for all AI-summary architecture, schemas, UI and stage scope. The v1.0 PRD and the guardrails in sections 1–4 remain in force where v1.1 does not supersede them.
+- **Output folder rules:** write new transcripts to `Output/<Channel>/Transcript/<YYYY-MM-DD - Title>.md`, summaries to `Output/<Channel>/Summary/<YYYY-MM-DD - Title [Tag]>.md` (+ optional `.pdf`), and keep thumbnails shared at `Output/<Channel>/assets/<video_id>.jpg` with `../assets/<video_id>.jpg` links from transcripts. Never move, rename or rewrite legacy v1.0 `Output/<Channel>/*.md` transcripts; they must stay discoverable and readable.
+- **Secret safety:** NEVER print, log, or write `ai_api_key` to `error.log`, GUI logs, the console, or test fixtures. Keep `data/config.json` and `data/prompts.json` out of Git (see `.gitignore`); built-in prompt defaults live in code.
+- **Single active job:** one job lock shared across downloads (Tab 1), AI summaries (Tab 3), and `yt-dlp` updates. Never run a summary or an update concurrently with a download.
+- **Staged commit discipline:** implement one stage at a time (A → E), verify it (`py_compile`, imports, tests), commit only that stage's files, and stop for review. Do not jump ahead to future stages or touch modules belonging to a later stage.

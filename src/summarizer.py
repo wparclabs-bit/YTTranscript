@@ -1,0 +1,623 @@
+"""Stage B — secret-safe OpenAI-compatible AI summary engine.
+
+No new dependencies: only ``requests`` (already required by the exporter) is
+used for HTTP. Every user-facing error string is scrubbed of ``ai_api_key``
+before it reaches a return value, callback or log. No PDF or UI code lives here.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+import requests
+
+from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN, atomic_write_text, normalize_config, resolve_output_dir
+from exporters import build_summary_path, discover_transcripts
+from prompt_manager import SAME_LANGUAGE_RULE, load_presets
+
+# Used when the caller supplies an unnormalized config or a custom limit.
+CHUNK_FLOOR = AI_CHUNK_MIN
+CHUNK_CEIL = AI_CHUNK_MAX
+
+LANGUAGE_INSTRUCTION = (
+    "STRICT LANGUAGE RULE: write the output in the EXACT SAME LANGUAGE as the "
+    "source transcript. Never translate it and never switch languages, even if "
+    "this instruction is written in a different language."
+)
+MAP_INSTRUCTION = (
+    "You are summarizing ONE SEGMENT of a longer transcript. Preserve concrete "
+    "facts, exact numbers, frameworks, tools, verbatim quotes, original "
+    "terminology and [MM:SS] timestamps. Do not translate and do not invent "
+    "information that is not in this segment."
+)
+REDUCE_INSTRUCTION = (
+    "You are synthesizing segment summaries into ONE final document. Follow the "
+    "requested structure exactly, merge duplicate points, keep exact numbers and "
+    "[MM:SS] timestamps, and do not invent information. This is the final output."
+)
+
+TRANSIENT_STATUSES = {429, 500, 502, 503, 504}
+FATAL_STATUSES = {400, 401, 403, 404}
+SUMMARIZE_TIMEOUT = (15, 180)
+PROBE_TIMEOUT = (10, 25)
+VIDEO_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
+THUMBNAIL_RE = re.compile(r"(?:\.\./)?assets/([A-Za-z0-9_-]{11})\.jpg", re.IGNORECASE)
+YAML_ESCAPE_RE = re.compile(r"\\(.)")
+YAML_UNESCAPE = {"n": "\n", "r": "\r", "t": "\t"}
+
+
+class ProviderError(RuntimeError):
+    """Clean, secret-free provider failure with an optional HTTP status code."""
+
+    def __init__(self, message: str, status_code: Optional[int] = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class _Cancelled(RuntimeError):
+    """Internal control-flow signal for cancellation."""
+
+
+@dataclass
+class ParsedTranscript:
+    """Normalized transcript data shared by the summary writer and later stages."""
+
+    source_path: Path
+    channel_dir: Path
+    title: str
+    channel: str
+    date_str: str
+    video_url: str
+    video_id: str
+    thumbnail_rel_path: Optional[str]
+    body_text: str
+
+
+@dataclass
+class SummaryResult:
+    """Outcome of one transcript summary attempt."""
+
+    status: str  # success | skipped | cancelled | error
+    source_path: Path
+    summary_path: Optional[Path]
+    preset_key: str
+    preset_tag: str
+    chunks_used: int = 0
+    message: str = ""
+
+
+@dataclass
+class ConnectionTestResult:
+    """Outcome of the Settings 'Test Connection' probe."""
+
+    ok: bool
+    message: str
+    status_code: Optional[int] = None
+
+
+# ---------------------------------------------------------------------------
+# Secret safety and request plumbing
+# ---------------------------------------------------------------------------
+
+def _sanitize_error(text: Any, api_key: Any) -> str:
+    """Remove every spelling of the API key from a string before exposing it."""
+    safe = str(text if text is not None else "")
+    key = str(api_key or "").strip()
+    if not key:
+        return safe
+    for spelling in (f"Bearer {key}", key, requests.utils.quote(key, safe="")):
+        if spelling:
+            safe = safe.replace(spelling, "[REDACTED]")
+    return safe
+
+
+def _is_cancelled(cancel_event: Any) -> bool:
+    """Accept a threading.Event, a callable, or a plain boolean."""
+    if cancel_event is None:
+        return False
+    if isinstance(cancel_event, bool):
+        return cancel_event
+    probe = getattr(cancel_event, "is_set", None)
+    if callable(probe):
+        return bool(probe())
+    if callable(cancel_event):
+        return bool(cancel_event())
+    return bool(getattr(cancel_event, "cancelled", False))
+
+
+def build_endpoint(base_url: Any) -> str:
+    """Return a clean ``/chat/completions`` URL for any compatible provider."""
+    url = str(base_url or "").strip().rstrip("/")
+    if not url:
+        url = "https://api.openai.com/v1"
+    if url.endswith("/chat/completions"):
+        return url
+    return url + "/chat/completions"
+
+
+def _headers(api_key: Any) -> dict[str, str]:
+    """Local providers (Ollama/LM Studio) need no Authorization header."""
+    headers = {"Content-Type": "application/json"}
+    key = str(api_key or "").strip()
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    return headers
+
+
+def _chat_completion(
+    endpoint: str,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    user_text: str,
+    *,
+    timeout: tuple[int, int] = SUMMARIZE_TIMEOUT,
+    max_tokens: Optional[int] = None,
+    cancel_event: Any = None,
+    max_retries: int = 3,
+    backoff_sec: float = 0.5,
+) -> str:
+    """POST one chat completion with bounded retry; return clean message text."""
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_text},
+        ],
+    }
+    if max_tokens is not None:
+        payload["max_tokens"] = max_tokens
+    headers = _headers(api_key)
+
+    attempt = 0
+    while True:
+        if _is_cancelled(cancel_event):
+            raise _Cancelled()
+        attempt += 1
+        try:
+            response = requests.post(
+                endpoint, json=payload, headers=headers, timeout=timeout
+            )
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as exc:
+            if attempt <= max_retries:
+                if _is_cancelled(cancel_event):
+                    raise _Cancelled()
+                time.sleep(backoff_sec * attempt)
+                continue
+            raise ProviderError(_sanitize_error(f"Network error: {exc}", api_key))
+        except requests.exceptions.RequestException as exc:
+            raise ProviderError(_sanitize_error(f"Request failed: {exc}", api_key))
+
+        status = getattr(response, "status_code", None)
+        try:
+            status_code = int(status) if status is not None else None
+        except (TypeError, ValueError):
+            status_code = None
+
+        if status_code in FATAL_STATUSES:
+            detail = _sanitize_error(getattr(response, "text", ""), api_key)
+            message = f"Provider returned HTTP {status_code}"
+            raise ProviderError(f"{message}: {detail}".rstrip(": ") if detail else message, status_code)
+        if status_code in TRANSIENT_STATUSES:
+            if attempt <= max_retries:
+                if _is_cancelled(cancel_event):
+                    raise _Cancelled()
+                time.sleep(backoff_sec * attempt)
+                continue
+            raise ProviderError(
+                f"Provider returned HTTP {status_code} after {attempt} attempts.",
+                status_code,
+            )
+        if status_code is not None and status_code >= 400:
+            raise ProviderError(f"Provider returned HTTP {status_code}.", status_code)
+
+        try:
+            data = response.json()
+            content = data["choices"][0]["message"]["content"]
+        except (ValueError, TypeError, KeyError, IndexError) as exc:
+            raise ProviderError(
+                _sanitize_error(f"Malformed provider response: {exc}", api_key), status_code
+            )
+        if not isinstance(content, str) or not content.strip():
+            raise ProviderError("Provider returned an empty response.", status_code)
+        return content.strip()
+
+
+def test_connection(
+    base_url: Any,
+    api_key: Any,
+    model: Any,
+    timeout: tuple[int, int] = PROBE_TIMEOUT,
+    *,
+    cancel_event: Any = None,
+) -> ConnectionTestResult:
+    """Probe endpoint, auth and model together with a tiny completion request."""
+    probe_text = "Reply with OK."
+    try:
+        _chat_completion(
+            build_endpoint(base_url),
+            str(api_key or ""),
+            str(model or "").strip() or "gpt-4o-mini",
+            "Reply with exactly: OK. Do not add anything else.",
+            probe_text,
+            timeout=timeout,
+            max_tokens=16,
+            cancel_event=cancel_event,
+            max_retries=1,
+        )
+    except _Cancelled:
+        return ConnectionTestResult(False, "Connection test cancelled.")
+    except ProviderError as exc:
+        return ConnectionTestResult(
+            False, _sanitize_error(exc, api_key), getattr(exc, "status_code", None)
+        )
+    except Exception as exc:  # defensive: never leak an unexpected exception
+        return ConnectionTestResult(False, _sanitize_error(exc, api_key))
+    return ConnectionTestResult(True, "Connection OK — the model responded.", 200)
+
+
+# ---------------------------------------------------------------------------
+# Transcript markdown reader
+# ---------------------------------------------------------------------------
+
+def _unescape_yaml(value: str) -> str:
+    return YAML_ESCAPE_RE.sub(
+        lambda match: YAML_UNESCAPE.get(match.group(1), match.group(1)), value
+    )
+
+
+def _read_frontmatter(lines: list[str]) -> tuple[dict[str, str], list[str]]:
+    if not lines or lines[0].strip() != "---":
+        return {}, lines
+    for index in range(1, len(lines)):
+        if lines[index].strip() == "---":
+            metadata: dict[str, str] = {}
+            for line in lines[1:index]:
+                key, separator, value = line.partition(":")
+                if separator:
+                    scalar = value.strip()
+                    if len(scalar) >= 2 and scalar[0] == scalar[-1] == '"':
+                        scalar = scalar[1:-1]
+                    metadata[key.strip()] = _unescape_yaml(scalar)
+            return metadata, lines[index + 1:]
+    return {}, lines
+
+
+def _body_text(lines: list[str]) -> str:
+    """Drop frontmatter-adjacent boilerplate, keep transcript and timestamp lines."""
+    kept: list[str] = []
+    skipping = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("## "):
+            skipping = stripped.lower() in ("## table of contents", "## description")
+            if not skipping:
+                kept.append(stripped)
+            continue
+        if skipping:
+            if stripped == "---":
+                skipping = False
+            continue
+        if stripped.startswith("# ") or stripped.startswith("!["):
+            continue
+        if stripped == "---":
+            continue
+        kept.append(line.rstrip())
+    return "\n".join(kept).strip()
+
+
+def parse_transcript_markdown(path: Path | str) -> ParsedTranscript:
+    """Read a v1.1 or legacy v1.0 transcript (or a plain markdown file)."""
+    source = Path(path)
+    text = source.read_text(encoding="utf-8", errors="replace")
+    lines = text.splitlines()
+    metadata, body_lines = _read_frontmatter(lines)
+
+    stem = source.stem
+    date_match = re.match(r"(\d{4}-\d{2}-\d{2})\s+-\s+", stem)
+    date_str = metadata.get("published", "").strip() or (date_match.group(1) if date_match else "")
+    title_match = next((line[2:].strip() for line in body_lines if line.startswith("# ")), "")
+    title = metadata.get("title", "").strip() or title_match or (stem.split(" - ", 1)[-1] if date_match else stem)
+
+    # New layout: <Output>/<Channel>/Transcript/<file>.md → channel is grandparent.
+    channel_dir = source.parent.parent if source.parent.name.lower() == "transcript" else source.parent
+    channel = metadata.get("channel", "").strip() or channel_dir.name
+
+    video_url = metadata.get("url", "").strip()
+    video_id = metadata.get("video_id", "").strip()
+    if not video_id:
+        thumbnail_match = THUMBNAIL_RE.search(text)
+        if thumbnail_match:
+            video_id = thumbnail_match.group(1)
+    if not video_id:
+        for pattern in (r"[?&]v=([A-Za-z0-9_-]{11})", r"youtu\.be/([A-Za-z0-9_-]{11})"):
+            url_match = re.search(pattern, video_url)
+            if url_match:
+                video_id = url_match.group(1)
+                break
+
+    thumbnail_rel_path = None
+    if video_id and (channel_dir / "assets" / f"{video_id}.jpg").is_file():
+        thumbnail_rel_path = f"../assets/{video_id}.jpg"
+
+    body_text = _body_text(body_lines)
+    return ParsedTranscript(
+        source_path=source,
+        channel_dir=channel_dir,
+        title=title,
+        channel=channel,
+        date_str=date_str,
+        video_url=video_url,
+        video_id=video_id,
+        thumbnail_rel_path=thumbnail_rel_path,
+        body_text=body_text,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Chunking and prompt construction
+# ---------------------------------------------------------------------------
+
+def chunk_text(text: str, limit: int) -> list[str]:
+    """Split on paragraph/newline boundaries, hard-slicing oversized lines."""
+    text = text.strip()
+    if not text:
+        return []
+    limit = max(CHUNK_FLOOR, min(CHUNK_CEIL, int(limit)))
+    if len(text) <= limit:
+        return [text]
+
+    chunks: list[str] = []
+    buffer: list[str] = []
+    size = 0
+    for line in text.splitlines():
+        if not line.strip():
+            if buffer and size >= limit * 0.6:
+                chunks.append("\n".join(buffer).strip())
+                buffer, size = [], 0
+            continue
+        if len(line) > limit:
+            if buffer:
+                chunks.append("\n".join(buffer).strip())
+                buffer, size = [], 0
+            for start in range(0, len(line), limit):
+                piece = line[start:start + limit]
+                if start + limit < len(line):
+                    chunks.append(piece)
+                else:
+                    buffer, size = [piece], len(piece)
+            continue
+        extra = len(line) + (1 if buffer else 0)
+        if buffer and size + extra > limit:
+            chunks.append("\n".join(buffer).strip())
+            buffer, size = [], 0
+            extra = len(line)
+        buffer.append(line)
+        size += extra
+    if buffer:
+        chunks.append("\n".join(buffer).strip())
+    return [chunk for chunk in chunks if chunk]
+
+
+def _language_block() -> str:
+    return f"\n\n{SAME_LANGUAGE_RULE}\n\n{LANGUAGE_INSTRUCTION}"
+
+
+def _system_prompt(preset: dict[str, str], custom_prompt: str | None) -> str:
+    base = custom_prompt.strip() if custom_prompt and custom_prompt.strip() else preset["system_prompt"]
+    return base + _language_block()
+
+
+def _resolve_preset(config: dict[str, Any], preset_key: str | None) -> dict[str, str]:
+    presets = load_presets()
+    wanted = str(preset_key or config.get("ai_selected_preset") or "exhaustive").strip().lower()
+    return next((item for item in presets if item["id"] == wanted), presets[0])
+
+
+def _effective_limit(config: dict[str, Any]) -> int:
+    normalized, _ = normalize_config(config)
+    return max(CHUNK_FLOOR, min(CHUNK_CEIL, int(normalized["ai_chunk_char_limit"])))
+
+
+def _emit(callback: Callable[[str], None] | None, message: str, api_key: Any = "") -> None:
+    if callback:
+        callback(_sanitize_error(message, api_key))
+
+
+# ---------------------------------------------------------------------------
+# Summarization entry points
+# ---------------------------------------------------------------------------
+
+def _summary_markdown(parsed: ParsedTranscript, preset: dict[str, str], body: str) -> str:
+    header = [
+        f"# Summary: {parsed.title}",
+        "",
+        f"- **Title:** {parsed.title}",
+        f"- **Channel:** {parsed.channel}",
+        f"- **Date:** {parsed.date_str}" if parsed.date_str else "- **Date:**",
+    ]
+    if parsed.video_url:
+        header.append(f"- **Source URL:** {parsed.video_url}")
+    header.append(f"- **Preset:** {preset['name']} [{preset['file_tag']}]")
+    header.append("")
+    if parsed.thumbnail_rel_path:
+        header.extend([f"![Thumbnail]({parsed.thumbnail_rel_path})", ""])
+    header.extend(["---", "", body.strip(), ""])
+    return "\n".join(header)
+
+
+def summarize_file(
+    transcript_path: Path | str,
+    config: dict[str, Any],
+    preset_key: str | None = None,
+    custom_prompt: str | None = None,
+    overwrite: bool | None = None,
+    progress_cb: Callable[[str], None] | None = None,
+    log_cb: Callable[[str], None] | None = None,
+    cancel_event: Any = None,
+) -> SummaryResult:
+    """Summarize one transcript. Never leaves a partial file on error/cancel."""
+    source = Path(transcript_path)
+    normalized, _ = normalize_config(config)
+    api_key = normalized["ai_api_key"]
+    model = normalized["ai_model"]
+    base_url = normalized["ai_api_base_url"]
+    limit = _effective_limit(normalized)
+    should_overwrite = normalized["ai_overwrite_existing"] if overwrite is None else bool(overwrite)
+
+    preset = _resolve_preset(normalized, preset_key)
+    preset_key_used = preset["id"]
+    preset_tag = preset["file_tag"]
+
+    def result(status: str, summary_path: Optional[Path], chunks: int, message: str) -> SummaryResult:
+        return SummaryResult(
+            status=status,
+            source_path=source,
+            summary_path=summary_path,
+            preset_key=preset_key_used,
+            preset_tag=preset_tag,
+            chunks_used=chunks,
+            message=_sanitize_error(message, api_key),
+        )
+
+    try:
+        parsed = parse_transcript_markdown(source)
+    except Exception as exc:
+        message = _sanitize_error(f"Could not read transcript: {exc}", api_key)
+        _emit(log_cb, message, api_key)
+        return result("error", None, 0, message)
+
+    root = resolve_output_dir(normalized)
+    target = build_summary_path(
+        root,
+        parsed.channel,
+        parsed.date_str,
+        parsed.title,
+        preset_tag,
+    )
+
+    # Skip BEFORE any HTTP request — different tags never collide.
+    if target.exists() and not should_overwrite:
+        message = f"Summary already exists (use overwrite to regenerate): {target.name}"
+        _emit(progress_cb, message, api_key)
+        return result("skipped", target, 0, message)
+
+    if _is_cancelled(cancel_event):
+        return result("cancelled", None, 0, "Cancelled before summarization started.")
+
+    endpoint = build_endpoint(base_url)
+    try:
+        if len(parsed.body_text) <= limit:
+            _emit(progress_cb, "Summarizing (single pass)...", api_key)
+            body = _chat_completion(
+                endpoint, api_key, model,
+                _system_prompt(preset, custom_prompt),
+                parsed.body_text,
+                cancel_event=cancel_event,
+            )
+            chunks_used = 1
+        else:
+            chunks = chunk_text(parsed.body_text, limit)
+            map_summaries: list[str] = []
+            for index, piece in enumerate(chunks, start=1):
+                if _is_cancelled(cancel_event):
+                    raise _Cancelled()
+                _emit(progress_cb, f"Chunk {index}/{len(chunks)}...", api_key)
+                map_prompt = (
+                    _system_prompt(preset, custom_prompt)
+                    + "\n\n" + MAP_INSTRUCTION
+                )
+                map_summaries.append(
+                    _chat_completion(
+                        endpoint, api_key, model, map_prompt,
+                        f"Segment {index} of {len(chunks)}:\n\n{piece}",
+                        cancel_event=cancel_event,
+                    )
+                )
+            chunks_used = len(chunks)
+
+            combined = "\n\n".join(map_summaries)
+            # Bounded hierarchical reduce (max 2 extra levels) for extreme length.
+            for _ in range(2):
+                if len(combined) <= limit:
+                    break
+                combined = "\n\n".join(
+                    _chat_completion(
+                        endpoint, api_key, model,
+                        _system_prompt(preset, custom_prompt) + "\n\n" + REDUCE_INSTRUCTION,
+                        f"Combine these partial summaries:\n\n{piece}",
+                        cancel_event=cancel_event,
+                    )
+                    for piece in chunk_text(combined, limit)
+                )
+
+            _emit(progress_cb, "Synthesizing final summary...", api_key)
+            body = _chat_completion(
+                endpoint, api_key, model,
+                _system_prompt(preset, custom_prompt) + "\n\n" + REDUCE_INSTRUCTION,
+                f"Synthesize these segment summaries into the final document:\n\n{combined}",
+                cancel_event=cancel_event,
+            )
+    except _Cancelled:
+        return result("cancelled", None, 0, "Cancelled — no summary file written.")
+    except ProviderError as exc:
+        message = _sanitize_error(exc, api_key)
+        _emit(log_cb, message, api_key)
+        return result("error", None, 0, message)
+    except Exception as exc:
+        message = _sanitize_error(f"Summarization failed: {exc}", api_key)
+        _emit(log_cb, message, api_key)
+        return result("error", None, 0, message)
+
+    if _is_cancelled(cancel_event):
+        return result("cancelled", None, chunks_used, "Cancelled before writing the summary.")
+
+    markdown = _summary_markdown(parsed, preset, body)
+    if not body.strip() or not markdown.strip():
+        return result("error", None, chunks_used, "Provider returned no usable summary text.")
+    try:
+        atomic_write_text(target, markdown)
+    except OSError as exc:
+        message = _sanitize_error(f"Could not write summary: {exc}", api_key)
+        _emit(log_cb, message, api_key)
+        return result("error", None, chunks_used, message)
+
+    return result("success", target, chunks_used, "Summary saved.")
+
+
+def summarize_paths(
+    inputs: Any,
+    config: dict[str, Any],
+    preset_key: str | None = None,
+    custom_prompt: str | None = None,
+    overwrite: bool | None = None,
+    progress_cb: Callable[[str], None] | None = None,
+    log_cb: Callable[[str], None] | None = None,
+    cancel_event: Any = None,
+) -> list[SummaryResult]:
+    """Batch entry point for Tab 3: discover files, then summarize sequentially."""
+    paths = discover_transcripts(inputs)
+    results: list[SummaryResult] = []
+    for index, path in enumerate(paths):
+        if index > 0 and _is_cancelled(cancel_event):
+            preset = _resolve_preset(normalize_config(config)[0], preset_key)
+            remaining = [
+                SummaryResult("cancelled", item, None, preset["id"], preset["file_tag"], 0,
+                              "Cancelled — batch stopped.")
+                for item in paths[index:]
+            ]
+            results.extend(remaining)
+            break
+        _emit(progress_cb, f"Summary {index + 1}/{len(paths)}: {path.name}")
+        results.append(
+            summarize_file(
+                path, config, preset_key=preset_key, custom_prompt=custom_prompt,
+                overwrite=overwrite, progress_cb=progress_cb, log_cb=log_cb,
+                cancel_event=cancel_event,
+            )
+        )
+    return results

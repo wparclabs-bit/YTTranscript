@@ -2,7 +2,7 @@
 
 **Purpose:** survive interruptions. This file is the authoritative record of what has been done, what is in flight, and exactly where to resume. It is updated at the end of every stage and immediately on any interruption.
 
-**Last updated:** 2026-11-30 — release v1.1 (Markdown-only) complete.
+**Last updated:** 2026-11-30 — v1.1 `feat/AI-Summary` Stage B complete (Stages A + B committed). The v1.0 release below remains signed off.
 
 > Note: historical stage entries below describe the original v1.0 three-format plan. Current behaviour is **PRD v1.1**: one rich `.md` per video with a `## Verbatim Transcript` section, plus an optional thumbnail. See `IMPLEMENTATION_DECISIONS.md` Rounds 7–8.
 
@@ -23,8 +23,10 @@
 | 7 | `main.py` | **done** | 2026-11-30 | `py_compile` OK; import OK; launch smoke PASS (fonts registered, exact fallback palette, crash guard, exit 0) |
 | 8 | Package (`dist/YTTranscript/`) | **done** | 2026-11-30 | build OK; exclusions PASS; 1043 files / 74.7 MiB; zip 45.9 MiB; frozen exe launched |
 | 9 | Final verification | **done** | 2026-11-30 | live pipeline PASS; file audit PASS; visual review PASS; release audit PASS |
+| A | v1.1 foundation (`0657261`) | **done** | 2026-11-30 | `py_compile` + imports OK; 13/13 Stage A tests PASS; layout, config schema, 5 presets |
+| B | v1.1 AI engine (`summarizer.py`) | **done** | 2026-11-30 | `py_compile` + imports OK; 22/22 tests PASS (13 Stage A + 9 mocked Stage B) |
 
-**Resume here:** none — **release complete and signed off**. `dist/YTTranscript/` and `dist/YTTranscript-Portable-win64.zip` are ready to ship.
+**Resume here:** v1.1 Stage B is committed on `feat/AI-Summary` — next is **Stage C (PDF & Mermaid Engine)**, only after review. The v1.0 release remains **complete and signed off**; `dist/YTTranscript/` and `dist/YTTranscript-Portable-win64.zip` are ready to ship.
 
 **Stage 0 kickoff notes:** three implementation details supplied by the user (private font registration in `main.py`, glob-based caption discovery in `ytdlp_engine.py`, and `--no-playlist` handling for `watch?v=` URLs) are recorded in [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) Round 6 and folded into the relevant stage contracts of [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
@@ -239,3 +241,27 @@
 - **Status:** **release ready (Markdown-only).**
 - **Follow-up (Round 8):** the rich `.md` layout was kept unchanged and a `## Verbatim Transcript` section with raw `[MM:SS] text` cues was appended inside the same file; the package was rebuilt again after that change.
   - Verification: `py_compile` + import OK; unit check confirmed frontmatter/TOC/heading/link layout unchanged and 2/2 raw cues appended; live video re-run produced one `.md` (6,755 B) with all 61 cues in the verbatim section plus one `.jpg`. Final package rebuilt; frozen exe launched; clean data/Output/audits; ZIP SHA-256 `4909e764f6cba49f4b2cbfc757a03ef46a0cabb8f9e0612c6646d6d497b94f3f`, 48,169,522 bytes, `YTTranscript/README.md` present, `testzip()` clean.
+
+---
+
+## v1.1 — Stage A — Foundation — **done** (`0657261`)
+
+- **Date:** 2026-11-30
+- **Prep commit `ff1c984`:** `.gitignore` hardened (`data/prompts.json`, `error.log`), `docs/PRD_v1.1_AI_Summary.md` created, `AGENTS.md` v1.1 guardrails added.
+- **Files created/modified:** `src/exporters.py` (segregated `Transcript/`, `Summary/`, shared `assets/`; `../assets/` thumbnail links; sanitized ≤240-char `[Tag]` paths; legacy + new transcript discovery), `src/config_manager.py` (8 AI defaults, normalization/clamps, legacy key migration, `PROMPTS_PATH`), `src/prompt_manager.py` (5 built-in presets, load/edit/save/reset, auto-created `data/prompts.json`), `tests/test_stage_a.py`.
+- **Verification:** `py_compile` all `src/*.py` OK; imports OK; `unittest discover` **13/13 PASS**.
+- **Notes:** legacy v1.0 `Output/<Channel>/*.md` transcripts are never moved or rewritten; `data/prompts.json` is gitignored with defaults in code.
+- **Next:** Stage B.
+
+---
+
+## v1.1 — Stage B — AI Engine — **done** (this commit)
+
+- **Date:** 2026-11-30
+- **Files created:** `src/summarizer.py`, `tests/test_stage_b.py`.
+- **Files modified:** `docs/PROGRESS.md`.
+- **Scope:** `ParsedTranscript`, `SummaryResult`, `ConnectionTestResult`; generic OpenAI-compatible `requests` client with secret-safe errors; `test_connection()` probe; transcript `.md` reader for new/legacy/plain layouts; paragraph/timestamp-aware chunking with hard-slice fallback; single-pass and Map-Reduce with bounded hierarchical reduce (max 2 extra levels); strict same-language instruction in map and reduce prompts; cancellation checks before every API call and before writing; overwrite/skip before any HTTP call; atomic UTF-8 summary writer; `summarize_file()` and batch `summarize_paths()`.
+- **Verification:** `py_compile` all `src/*.py` OK; imports OK; `unittest discover` **22/22 PASS** (13 Stage A + 9 Stage B); 100% mocked HTTP — no live network calls; sentinel API key never appears in returned messages or callback logs.
+- **Edge cases handled:** YAML-quoted frontmatter, timestamped chunk boundaries, transient `429/500/502/503/504` retry with backoff and fast-fail `400/401/403/404`, empty API key for Ollama/LM Studio, already-complete `/chat/completions` URLs, missing thumbnails, event/callable/bool cancellation, legacy and new channel layouts in batch discovery.
+- **Not touched:** `gui.py`, `pdf_exporter.py` (Stage C), `requirements.txt`, and all Stage A contracts.
+- **Next:** Stage C — PDF & Mermaid Engine, after review.

@@ -1,41 +1,83 @@
-"""Stage C — offline, print-ready PDF export for AI summaries.
+"""Pure-Python PDF export for AI summaries: PyMuPDF + PNG Mermaid.
 
-Markdown is converted to styled HTML with bundled fonts and an offline Mermaid
-script, then printed by Windows 11's built-in Edge in headless mode. Every
-failure is a graceful ``[WARN]``: the summary Markdown is never modified.
-No CDN, no Node, no new browser dependencies.
+No browser, no browser-side diagram script, no CDN for fonts, and no subprocess. Markdown
+is converted to styled HTML, Mermaid diagrams are fetched as PNG from
+``mermaid.ink`` with a ``kroki.io`` fallback, and everything is rendered via
+``fitz.Story`` / ``fitz.Archive`` / ``fitz.DocumentWriter`` using bundled fonts.
+Failures never modify the source Markdown and produce exactly one warning.
 """
 
 from __future__ import annotations
 
+import base64
+import html as html_lib
 import os
 import re
-import shutil
-import subprocess
 import sys
 import tempfile
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 import markdown
+import pymupdf as fitz
+import requests
 
-from config_manager import app_root, log_error
+from config_manager import app_root
+from error_log import record_warn
 
-MERMAID_RELATIVE = "js/mermaid.min.js"
-EDGE_HEADLESS_MODES = ("--headless=new", "--headless")
-PDF_WRITE_WAIT_SEC = 3.0
-PDF_WRITE_POLL_SEC = 0.1
-FONT_FILES = {
-    "host": "HostGrotesk-Variable.ttf",
-    "carlito": "Carlito-Regular.ttf",
-    "carlito_bold": "Carlito-Bold.ttf",
-    "carlito_italic": "Carlito-Italic.ttf",
-    "carlito_bold_italic": "Carlito-BoldItalic.ttf",
-    "mono": "JetBrainsMono-Variable.ttf",
-}
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+MERMAID_INK = "https://mermaid.ink/img/"
+KROKI_MERMAID = "https://kroki.io/mermaid/png"
+MERMAID_TIMEOUT = 12
+MAX_INK_URL = 2000
+MERMAID_HEADERS = {"User-Agent": "YTTranscript/1.1"}
+FONT_FILES = (
+    "Carlito-Regular.ttf",
+    "Carlito-Bold.ttf",
+    "Carlito-Italic.ttf",
+    "Carlito-BoldItalic.ttf",
+    "HostGrotesk-Variable.ttf",
+    "JetBrainsMono-Variable.ttf",
+)
+MERMAID_RE = re.compile(r"```mermaid[ \t]*\r?\n(.*?)```", re.DOTALL)
 IMAGE_SRC_RE = re.compile(r'(<img\b[^>]*\bsrc=")([^"]+)(")', re.IGNORECASE)
+PAGE_RECT = fitz.Rect(0, 0, 595, 842)  # A4 points
+
+CSS = """
+@font-face { font-family: 'Carlito'; src: url(Carlito-Regular.ttf); font-weight: normal; font-style: normal; }
+@font-face { font-family: 'Carlito'; src: url(Carlito-Bold.ttf); font-weight: bold; font-style: normal; }
+@font-face { font-family: 'Carlito'; src: url(Carlito-Italic.ttf); font-weight: normal; font-style: italic; }
+@font-face { font-family: 'Carlito'; src: url(Carlito-BoldItalic.ttf); font-weight: bold; font-style: italic; }
+@font-face { font-family: 'Host Grotesk'; src: url(HostGrotesk-Variable.ttf); }
+@font-face { font-family: 'JetBrains Mono'; src: url(JetBrainsMono-Variable.ttf); }
+* { box-sizing: border-box; }
+body { font-family: 'Carlito', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+       font-size: 11pt; line-height: 1.5; color: #23201b; margin: 0;
+       word-wrap: break-word; overflow-wrap: anywhere; }
+h1, h2, h3, h4, h5, h6 { font-family: 'Host Grotesk', 'Carlito', 'Segoe UI', sans-serif;
+       color: #2b2216; line-height: 1.25; page-break-after: avoid; }
+h1 { font-size: 20pt; border-bottom: 2px solid #bda38b; padding-bottom: 0.25em; }
+h2 { font-size: 14pt; }
+p { margin: 0.55em 0; }
+a { color: #6b4f2a; text-decoration: none; }
+ul, ol { padding-left: 1.5em; }
+blockquote { border-left: 3px solid #bda38b; background: #faf7f2;
+             padding: 0.5em 0.9em; margin: 0.8em 0; page-break-inside: avoid; }
+table { border-collapse: collapse; width: 100%; margin: 0.9em 0;
+        page-break-inside: avoid; }
+th, td { border: 1px solid #d9cfc0; padding: 6px 8px; text-align: left;
+         vertical-align: top; word-wrap: break-word; overflow-wrap: anywhere; }
+th { background: #f3ede4; font-weight: bold; }
+code, pre { font-family: 'JetBrains Mono', Consolas, monospace; font-size: 9pt; }
+code { background: #f3ede4; padding: 1px 4px; }
+pre { background: #f7f3ec; border: 1px solid #e0d6c7; padding: 8px 10px;
+      white-space: pre-wrap; word-break: break-word; page-break-inside: avoid; }
+pre code { background: transparent; padding: 0; }
+img { max-width: 100%; height: auto; display: block; margin: 0.8em auto; }
+.mermaid { text-align: center; page-break-inside: avoid; }
+hr { border: 0; border-top: 1px solid #d9cfc0; margin: 1.4em 0; }
+"""
 
 
 @dataclass
@@ -47,6 +89,55 @@ class PdfExportResult:
     message: str
 
 
+def _default_get(url: str, **kwargs: Any) -> tuple[int, bytes]:
+    response = requests.get(url, timeout=kwargs.get("timeout", MERMAID_TIMEOUT),
+                            headers=kwargs.get("headers", MERMAID_HEADERS))
+    return int(response.status_code), response.content
+
+
+def _default_post(url: str, **kwargs: Any) -> tuple[int, bytes]:
+    response = requests.post(url, data=kwargs.get("data", b""),
+                             timeout=kwargs.get("timeout", MERMAID_TIMEOUT),
+                             headers=kwargs.get("headers", {}))
+    return int(response.status_code), response.content
+
+
+def fetch_mermaid_png(
+    source: str,
+    *,
+    http_get: Callable[..., tuple[int, bytes]] | None = None,
+    http_post: Callable[..., tuple[int, bytes]] | None = None,
+) -> Optional[bytes]:
+    """Fetch a Mermaid diagram as PNG; return None after one clean warning."""
+    getter = http_get or _default_get
+    poster = http_post or _default_post
+    encoded = base64.urlsafe_b64encode(source.encode("utf-8")).decode("ascii")
+    ink_url = f"{MERMAID_INK}{encoded}?type=png&bgColor=!white"
+
+    if len(ink_url) <= MAX_INK_URL:
+        try:
+            status, body = getter(ink_url, timeout=MERMAID_TIMEOUT, headers=MERMAID_HEADERS)
+            if status == 200 and body.startswith(PNG_MAGIC):
+                return bytes(body)
+        except Exception:
+            pass
+
+    try:
+        status, body = poster(
+            KROKI_MERMAID,
+            data=source,
+            timeout=MERMAID_TIMEOUT,
+            headers={"Content-Type": "text/plain; charset=utf-8", **MERMAID_HEADERS},
+        )
+        if status == 200 and body.startswith(PNG_MAGIC):
+            return bytes(body)
+    except Exception:
+        pass
+
+    record_warn("[WARN] Mermaid diagram could not be rendered as PNG; using a styled code block.")
+    return None
+
+
 def _bundle_root() -> Path:
     """PyInstaller one-folder bundles keep assets beside the executable."""
     meipass = getattr(sys, "_MEIPASS", None)
@@ -54,7 +145,6 @@ def _bundle_root() -> Path:
         candidate = Path(meipass)
         if (candidate / "assets").is_dir():
             return candidate
-        # onedir builds put assets next to the exe, one level above _MEIPASS.
         parent = candidate.parent
         if (parent / "assets").is_dir():
             return parent
@@ -69,289 +159,130 @@ def _asset_path(relative: str) -> Path:
     return app_root() / "assets" / relative
 
 
-def _font_face(family: str, relative: str, *, weight: str = "normal", style: str = "normal") -> str:
-    return (
-        f"@font-face {{ font-family: '{family}'; "
-        f"src: url('{_asset_path('fonts/' + relative).as_uri()}') format('truetype'); "
-        f"font-weight: {weight}; font-style: {style}; }}"
-    )
-
-
-def _css() -> str:
-    faces = [
-        _font_face("Host Grotesk", FONT_FILES["host"]),
-        _font_face("Carlito", FONT_FILES["carlito"]),
-        _font_face("Carlito", FONT_FILES["carlito_bold"], weight="bold"),
-        _font_face("Carlito", FONT_FILES["carlito_italic"], style="italic"),
-        _font_face("Carlito", FONT_FILES["carlito_bold_italic"], weight="bold", style="italic"),
-        _font_face("JetBrains Mono", FONT_FILES["mono"]),
-    ]
-    return "\n".join(faces) + """
-@page { size: A4; margin: 16mm 15mm; }
-* { box-sizing: border-box; }
-html { font-size: 11pt; }
-body {
-  font-family: 'Carlito', "Segoe UI", "Microsoft YaHei", sans-serif;
-  line-height: 1.55; color: #23201b; background: #ffffff;
-  margin: 0; word-wrap: break-word; overflow-wrap: anywhere;
-}
-h1, h2, h3, h4, h5, h6 {
-  font-family: 'Host Grotesk', 'Carlito', "Segoe UI", "Microsoft YaHei", sans-serif;
-  color: #2b2216; line-height: 1.25; break-after: avoid; page-break-after: avoid;
-  margin: 1.4em 0 0.5em;
-}
-h1 { font-size: 22pt; border-bottom: 2px solid #bda38b; padding-bottom: 0.3em; }
-h2 { font-size: 15pt; }
-h3 { font-size: 12.5pt; }
-p { margin: 0.55em 0; }
-a { color: #6b4f2a; text-decoration: none; }
-strong { color: #2b2216; }
-ul, ol { padding-left: 1.5em; margin: 0.5em 0; }
-blockquote {
-  border-left: 3px solid #bda38b; background: #faf7f2; margin: 0.8em 0;
-  padding: 0.5em 0.9em; break-inside: avoid; page-break-inside: avoid;
-}
-table {
-  border-collapse: collapse; width: 100%; table-layout: fixed;
-  margin: 0.9em 0; break-inside: avoid; page-break-inside: avoid;
-}
-th, td {
-  border: 1px solid #d9cfc0; padding: 6px 8px; text-align: left;
-  vertical-align: top; word-wrap: break-word; overflow-wrap: anywhere;
-}
-th { background: #f3ede4; font-weight: 700; }
-code, pre, .timestamp {
-  font-family: 'JetBrains Mono', Consolas, monospace; font-size: 9.5pt;
-}
-code { background: #f3ede4; padding: 1px 4px; border-radius: 3px; }
-pre {
-  background: #f7f3ec; border: 1px solid #e0d6c7; border-radius: 6px;
-  padding: 10px 12px; white-space: pre-wrap; word-wrap: break-word;
-  break-inside: avoid; page-break-inside: avoid;
-}
-pre code { background: transparent; padding: 0; }
-img.thumbnail, p img { max-width: 100%; height: auto; border-radius: 8px; display: block; margin: 0.8em 0; }
-.mermaid {
-  margin: 1em 0; text-align: center; break-inside: avoid; page-break-inside: avoid;
-  border: 1px solid #e0d6c7; border-radius: 6px; padding: 8px; background: #fff;
-}
-hr { border: 0; border-top: 1px solid #d9cfc0; margin: 1.4em 0; }
-"""
-
-
-def _rewrite_images(html: str, md_path: Path) -> str:
-    """Point existing relative images at absolute file URIs for headless Edge."""
-    base = md_path.resolve().parent
-
-    def replace(match: re.Match[str]) -> str:
-        src = match.group(2)
-        if src.startswith(("file:", "http:", "https:", "data:")):
-            return match.group(0)
-        candidate = (base / src).resolve()
-        if not candidate.is_file():
-            return match.group(0)  # missing image stays a harmless broken img
-        return match.group(1) + candidate.as_uri() + match.group(3)
-
-    return IMAGE_SRC_RE.sub(replace, html)
-
-
-MERMAID_BOOT = """
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-  var nodes = document.querySelectorAll('pre > code.language-mermaid');
-  if (!nodes.length || !window.mermaid) { return; }
-  mermaid.initialize({ startOnLoad: false, theme: 'default',
-    securityLevel: 'loose', fontFamily: 'Carlito, "Segoe UI", sans-serif' });
-  Array.prototype.forEach.call(nodes, function (node) {
-    var pre = node.parentNode;
-    var holder = document.createElement('div');
-    holder.className = 'mermaid';
-    holder.textContent = node.textContent;
-    try {
-      mermaid.mermaidAPI.render('mermaid-' + Math.random().toString(36).slice(2),
-        holder.textContent, function (svg) {
-          holder.innerHTML = svg;
-          if (pre.parentNode) { pre.parentNode.replaceChild(holder, pre); }
-        });
-    } catch (error) {
-      /* Leave the original styled code block intact for a malformed diagram. */
-    }
-  });
-});
-</script>
-"""
-
-
-def render_summary_html(md_path: Path) -> str:
-    """Convert a summary ``.md`` into self-contained, print-ready HTML."""
-    source = Path(md_path)
-    text = source.read_text(encoding="utf-8")
-    body = markdown.markdown(
-        text,
-        extensions=["fenced_code", "tables", "sane_lists", "attr_list"],
-        output_format="html5",
-    )
-    body = _rewrite_images(body, source)
-
-    scripts = ""
-    if "language-mermaid" in body:
-        script_uri = _asset_path(MERMAID_RELATIVE).as_uri()
-        scripts = f'<script src="{script_uri}"></script>\n{MERMAID_BOOT}'
-
-    return (
-        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
-        '<meta charset="utf-8">\n'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        "<style>\n" + _css() + "\n</style>\n"
-        + scripts + "\n</head>\n<body>\n" + body + "\n</body>\n</html>\n"
-    )
-
-
-def find_msedge(override: Path | str | None = None) -> Optional[Path]:
-    """Locate Edge: explicit override, PATH, then standard Windows 11 folders."""
-    if override is not None:
-        candidate = Path(override)
-        return candidate if candidate.is_file() else None
-    for name in ("msedge", "msedge.exe"):
-        located = shutil.which(name)
-        if located:
-            return Path(located)
-    for variable in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
-        root = os.environ.get(variable)
-        if not root:
-            continue
-        candidate = Path(root) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
-        if candidate.is_file():
-            return candidate
-    return None
-
-
 def _warn(message: str, log_cb: Callable[[str], None] | None) -> PdfExportResult:
-    """Emit one user-safe warning and a failed result; never raise to the caller."""
     text = message if message.startswith("[WARN]") else "[WARN] " + message
     if log_cb:
         log_cb(text)
     return PdfExportResult(False, None, text)
 
 
+def _markdown(text: str) -> str:
+    return markdown.markdown(
+        text,
+        extensions=["fenced_code", "tables", "sane_lists", "attr_list"],
+        output_format="html5",
+    )
+
+
+def _resolve_images(body: str, md_path: Path, archive: fitz.Archive) -> str:
+    """Copy readable local images into the archive; leave missing ones intact."""
+    counter = [0]
+    base = md_path.resolve().parent
+
+    def replace(match: re.Match[str]) -> str:
+        src = match.group(2)
+        if src.startswith(("file:", "http:", "https:", "data:", "mermaid-", "asset-")):
+            return match.group(0)
+        candidate = (base / src).resolve()
+        if not candidate.is_file():
+            return match.group(0)
+        counter[0] += 1
+        name = f"asset-{counter[0]}{candidate.suffix.lower() or '.png'}"
+        try:
+            archive.add(candidate.read_bytes(), name)
+        except OSError:
+            return match.group(0)
+        return match.group(1) + name + match.group(3)
+
+    return IMAGE_SRC_RE.sub(replace, body)
+
+
+def build_html(
+    md_text: str,
+    md_path: Path,
+    archive: fitz.Archive,
+    fetcher: Callable[[str], Optional[bytes]] | None = None,
+) -> str:
+    """Convert Markdown to HTML, extracting Mermaid blocks before markdown."""
+    fetch = fetcher or fetch_mermaid_png
+    chunks: list[str] = []
+    cursor = 0
+    diagram_index = 0
+    for match in MERMAID_RE.finditer(md_text):
+        chunks.append(_markdown(md_text[cursor:match.start()]))
+        source = match.group(1).strip()
+        diagram_index += 1
+        png = fetch(source)
+        if png:
+            name = f"mermaid-{diagram_index}.png"
+            archive.add(bytes(png), name)
+            chunks.append(
+                f'<div class="mermaid"><img src="{name}" alt="Mermaid diagram"></div>'
+            )
+        else:
+            chunks.append(
+                '<div class="mermaid"><pre><code>' + html_lib.escape(source) + '</code></pre></div>'
+            )
+        cursor = match.end()
+    chunks.append(_markdown(md_text[cursor:]))
+    body = _resolve_images("".join(chunks), md_path, archive)
+    return (
+        "<!DOCTYPE html><html><head><meta charset='utf-8'><style>"
+        + CSS + "</style></head><body>" + body + "</body></html>"
+    )
+
+
 def export_markdown_to_pdf(
     md_path: Path,
     pdf_path: Optional[Path] = None,
-    edge_path: Optional[Path] = None,
     timeout: int = 60,
     log_cb: Optional[Callable[[str], None]] = None,
 ) -> PdfExportResult:
-    """Print a summary ``.md`` to PDF with headless Edge; never harm the ``.md``."""
+    """Render a summary ``.md`` to PDF in-process; never harm the ``.md``."""
     source = Path(md_path)
     destination = Path(pdf_path) if pdf_path is not None else source.with_suffix(".pdf")
-
     try:
-        html = render_summary_html(source)
-    except (OSError, UnicodeError, ValueError) as exc:
+        text = source.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
         return _warn(f"PDF export skipped, summary Markdown is intact: {exc}", log_cb)
 
-    edge = find_msedge(edge_path)
-    if edge is None:
-        return _warn("Microsoft Edge was not found; kept the Markdown summary.", log_cb)
+    archive = fitz.Archive()
+    for filename in FONT_FILES:
+        font_path = _asset_path("fonts/" + filename)
+        if font_path.is_file():
+            archive.add(font_path.read_bytes(), filename)
 
-    work_dir = tempfile.mkdtemp(prefix="yttranscript-pdf-")
-    # Keep the source stem (spaces and [Tag] brackets included) in the temp
-    # HTML name so Path.as_uri() encoding is exercised on real filenames.
-    temp_html = Path(work_dir) / f"{source.stem[:80]}.html"
-    temp_pdf = Path(work_dir) / "summary.pdf"
-    temporary_target = destination.with_name(destination.name + ".tmp")
-    options: dict[str, object] = {
-        "timeout": timeout,
-        "stdout": subprocess.PIPE,
-        "stderr": subprocess.PIPE,
-        "text": True,
-        "encoding": "utf-8",
-        "errors": "replace",
-    }
-    if sys.platform == "win32":
-        options["creationflags"] = subprocess.CREATE_NO_WINDOW
-
-    def diagnostic(text: Any) -> str:
-        return " ".join(str(text or "").split())[-400:]
-
+    temporary_target: Path | None = None
     try:
-        temp_html.write_text(html, encoding="utf-8")
-        diagnostics: list[str] = []
-
-        for mode in EDGE_HEADLESS_MODES:
-            # A brand-new profile per attempt prevents an already-running Edge
-            # or Startup Boost from hijacking the headless print into its own
-            # window, and leaves no lock behind for the fallback mode. The whole
-            # work_dir (profiles included) is removed in the finally block.
-            profile = Path(tempfile.mkdtemp(dir=work_dir, prefix="profile-"))
-            command = [
-                str(edge),
-                mode,
-                "--disable-gpu",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--disable-extensions",
-                "--allow-file-access-from-files",
-                f"--user-data-dir={profile}",
-                "--print-to-pdf-no-header",
-            ]
-            if "language-mermaid" in html:
-                command.append("--virtual-time-budget=6000")
-            command.extend([f"--print-to-pdf={temp_pdf}", temp_html.resolve().as_uri()])
-
-            try:
-                completed = subprocess.run(command, **options)  # type: ignore[arg-type]
-            except subprocess.TimeoutExpired as exc:
-                try:
-                    log_error("-", f"[WARN] PDF export timed out after {timeout}s: {diagnostic(exc.stderr)}")
-                except Exception:
-                    pass
-                raise
-
-            # Edge can exit before its print child finishes writing the file.
-            deadline = time.monotonic() + PDF_WRITE_WAIT_SEC
-            while not temp_pdf.is_file() and time.monotonic() < deadline:
-                time.sleep(PDF_WRITE_POLL_SEC)
-            if temp_pdf.is_file():
-                break
-            diagnostics.append(
-                f"{mode} exit={completed.returncode} stderr={diagnostic(completed.stderr)}"
-            )
-            temp_pdf.unlink(missing_ok=True)
-        else:
-            report = " | ".join(diagnostics)
-            try:
-                log_error("-", f"[WARN] PDF export produced no PDF: {report}")
-            except Exception:
-                pass
-            return _warn(
-                f"Microsoft Edge produced no PDF; kept the Markdown summary. Diagnostics: {report}",
-                log_cb,
-            )
-
-        if temp_pdf.stat().st_size == 0:
-            try:
-                log_error("-", "[WARN] PDF export produced an empty PDF; kept the Markdown summary.")
-            except Exception:
-                pass
-            return _warn("Microsoft Edge produced an empty PDF; kept the Markdown summary.", log_cb)
-        with open(temp_pdf, "rb") as handle:
-            if handle.read(5) != b"%PDF-":
-                try:
-                    log_error("-", "[WARN] PDF export produced an invalid PDF; kept the Markdown summary.")
-                except Exception:
-                    pass
-                return _warn("Microsoft Edge produced an invalid PDF; kept the Markdown summary.", log_cb)
-
+        html = build_html(text, source, archive)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(temp_pdf, temporary_target)
+        handle, temp_name = tempfile.mkstemp(
+            dir=destination.parent, prefix=".yt-pdf-", suffix=".tmp"
+        )
+        os.close(handle)
+        temporary_target = Path(temp_name)
+
+        writer = fitz.DocumentWriter(str(temporary_target))
+        story = fitz.Story(html=html, user_css=CSS, archive=archive, em=11)
+        more = True
+        while more:
+            device = writer.begin_page(PAGE_RECT)
+            more, _filled = story.place(PAGE_RECT)
+            story.draw(device)
+            writer.end_page()
+        writer.close()
+        del writer  # release the Windows file handle before replace/unlink
+
+        if temporary_target.stat().st_size == 0 or not temporary_target.read_bytes().startswith(b"%PDF-"):
+            return _warn("PDF render produced an empty or invalid file; kept the Markdown.", log_cb)
         os.replace(temporary_target, destination)
+        temporary_target = None
         return PdfExportResult(True, destination, "PDF exported successfully.")
-    except subprocess.TimeoutExpired:
-        return _warn(f"Microsoft Edge timed out after {timeout}s; kept the Markdown summary.", log_cb)
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+    except Exception as exc:
         return _warn(f"PDF export failed: {exc}; kept the Markdown summary.", log_cb)
     finally:
-        shutil.rmtree(work_dir, ignore_errors=True)
-        if temporary_target.exists():
-            temporary_target.unlink(missing_ok=True)
+        if temporary_target is not None:
+            try:
+                temporary_target.unlink(missing_ok=True)
+            except OSError:
+                pass

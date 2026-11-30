@@ -297,11 +297,10 @@ def render_markdown(
 
 
 def log_warning(video_id: str, message: str) -> None:
-    """Append a non-fatal warning without using the ERROR severity."""
-    ensure_layout()
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    with open(ERROR_LOG_PATH, "a", encoding="utf-8", newline="\n") as handle:
-        handle.write(f"[{timestamp}] [WARN] [{video_id or '-'}] {message}\n")
+    """Append a non-fatal, scrubbed warning (thin adapter to error_log)."""
+    from error_log import record_warn  # local import avoids a module cycle
+
+    record_warn(message, video_id=video_id or "-")
 
 
 def download_thumbnail(

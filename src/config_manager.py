@@ -64,7 +64,7 @@ TEMP_DIR = DATA_DIR / "temp"
 CONFIG_PATH = DATA_DIR / "config.json"
 PROMPTS_PATH = DATA_DIR / "prompts.json"
 ARCHIVE_PATH = DATA_DIR / "archive.txt"
-ERROR_LOG_PATH = DATA_DIR / "error.log"
+ERROR_LOG_PATH = app_root() / "error.log"  # portable root, never data/ or _internal/
 YTDLP_PATH = BIN_DIR / "yt-dlp.exe"
 
 
@@ -262,13 +262,10 @@ def append_archive(video_id: str) -> bool:
 
 
 def log_error(video_id: str, message: str) -> None:
-    """Append one timestamped UTF-8 error record."""
-    ensure_layout()
-    safe_id = str(video_id).strip() or "-"
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    line = f"[{timestamp}] [ERROR] [{safe_id}] {message}\n"
-    with open(ERROR_LOG_PATH, "a", encoding="utf-8", newline="\n") as handle:
-        handle.write(line)
+    """Append one scrubbed ERROR record (thin adapter to error_log)."""
+    from error_log import record_error  # local import avoids a module cycle
+
+    record_error(message, video_id=video_id)
 
 
 def cleanup_temp(video_id: str | None = None) -> None:

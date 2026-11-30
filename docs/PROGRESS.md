@@ -358,3 +358,13 @@
 - **Locked decisions:** remove Edge entirely; PyMuPDF `fitz.Story`/`fitz.Archive` with bundled Carlito fonts; PNG-only Mermaid via `mermaid.ink` → `POST kroki.io/mermaid/png` → styled code fallback; lazy, portable-root, secret-scrubbed `error.log`; single-warning dedup preserved.
 - **Files modified (docs only):** `docs/PRD_v1.1_AI_Summary.md`, `AGENTS.md`, `docs/PROGRESS.md`.
 - **Stop gate:** no `src/`, `tests/`, `requirements.txt`, `YTTranscript.spec`, or packaging edits in this commit. The Stage 2 & Stage 3 TDD breakdown is in the commit report for Architect review.
+
+---
+
+## Pure-Python PDF pivot — Stage 2 (complete runtime, TDD)
+
+- **Branch:** `feat/AI-Summary`; installed `pymupdf==2.2` via `py -3.12 -m pip install pymupdf` and pinned it in `requirements.txt`. All six bundled TTFs confirmed in `assets/fonts/`.
+- **Files added:** `src/secret_safety.py`, `src/error_log.py`, `tests/test_error_log.py`.
+- **Files modified:** `src/summarizer.py` (alias to `secret_safety.sanitize`), `src/config_manager.py` and `src/exporters.py` (delegate to `error_log`), `src/pdf_exporter.py` (full pure-Python rewrite), `tests/test_stage_c.py` (Edge tests replaced by PNG/PyMuPDF tests), `tests/test_stage_d.py` (fixture message), `docs/PROGRESS.md`.
+- **Interfaces:** `error_log.log_path()/record_warn()/record_error()` are lazy, portable-root and scrubbed; `fetch_mermaid_png()` is injectable and PNG-only; `PdfExportResult` / `export_markdown_to_pdf()` are preserved.
+- **Verification:** `py -3.12 -m py_compile` OK; full suite **71/71 PASS**; literal grep of `src/` + `tests/` shows zero Edge/headless/user-data-dir/browser-JS references. Packaging files (`YTTranscript.spec`, `scripts/package_portable.py`, `assets/js/mermaid.min.js`) untouched — Stage 3.

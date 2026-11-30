@@ -18,6 +18,7 @@ import requests
 from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN, atomic_write_text, normalize_config, resolve_output_dir
 from exporters import build_summary_path, discover_transcripts
 from prompt_manager import SAME_LANGUAGE_RULE, load_presets
+from secret_safety import sanitize as _scrub
 
 # Used when the caller supplies an unnormalized config or a custom limit.
 CHUNK_FLOOR = AI_CHUNK_MIN
@@ -115,15 +116,8 @@ class FetchModelsResult:
 # ---------------------------------------------------------------------------
 
 def _sanitize_error(text: Any, api_key: Any) -> str:
-    """Remove every spelling of the API key from a string before exposing it."""
-    safe = str(text if text is not None else "")
-    key = str(api_key or "").strip()
-    if not key:
-        return safe
-    for spelling in (f"Bearer {key}", key, requests.utils.quote(key, safe="")):
-        if spelling:
-            safe = safe.replace(spelling, "[REDACTED]")
-    return safe
+    """Backward-compatible alias of :func:`secret_safety.sanitize`."""
+    return _scrub(text, str(api_key or ""))
 
 
 def _is_cancelled(cancel_event: Any) -> bool:

@@ -8,6 +8,7 @@ import subprocess
 import types
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -328,6 +329,56 @@ class SingleWarningTests(unittest.TestCase):
             )
         self.assertTrue(ok)
         self.assertEqual(logs, ["[WARN] Edge missing"])
+
+    def test_gui_pdf_failure_emits_one_clean_warning(self):
+        # The old GUI passed log_cb to the exporter AND emitted pdf.message,
+        # producing "[WARN] [WARN] ..." and "[WARN] [PDF] [WARN] ...". Both
+        # paths must now emit exactly one clean message.
+        import gui  # noqa: E402  (imports Tk, deferred until needed)
+
+        emitted: list[tuple[str, str]] = []
+
+        class FakeApp:
+            closed = False
+            ai_log = object()
+
+            def schedule(self, callback):
+                callback()
+
+            def _append_to(self, widget, message, level="OK"):
+                emitted.append((message, level))
+
+            def set_ai_status(self, *args, **kwargs):
+                pass
+
+            def _summary_finished(self, counts):
+                pass
+
+        worker = gui.SummaryWorker(
+            FakeApp(),
+            [Path("summary.md")],
+            {"ai_export_pdf": True, "ai_selected_preset": None},
+            None,
+            None,
+            threading.Event(),
+        )
+        failure = pdf_exporter.PdfExportResult(
+            False, None, "[WARN] Microsoft Edge produced no PDF; kept the Markdown summary."
+        )
+        with patch.object(
+            gui.summarizer, "summarize_file",
+            return_value=types.SimpleNamespace(
+                status="success", summary_path=Path("summary.md"), message=""
+            ),
+        ), patch.object(gui.pdf_exporter, "export_markdown_to_pdf", return_value=failure):
+            worker.run()
+
+        pdf_lines = [item for item in emitted if "produced no PDF" in item[0]]
+        self.assertEqual(len(pdf_lines), 1)
+        message, level = pdf_lines[0]
+        self.assertEqual(level, "WARN")
+        self.assertTrue(message.startswith("[PDF] "))
+        self.assertNotIn("[WARN]", message)
 
 
 @unittest.skipUnless(pdf_exporter.find_msedge() is not None, "msedge.exe not found")

@@ -29,8 +29,10 @@
 | D | v1.1 UI & pipeline (`gui.py`, `orchestration.py`) | **done** | 2026-11-30 | `py_compile` + imports OK; 48/48 tests PASS; 6 screenshots at 1100x720 / 960x640, zero clipping |
 | E | Package & release prep | **done** | 2026-11-30 | 48/48 tests PASS; v1.1 bundle + ZIP built; hygiene audit clean; isolated frozen launch + Mermaid PDF PASS |
 | F | `feat/model-dropdown` | **done** | 2026-11-30 | 61/61 tests PASS; editable model combobox + Fetch Models; geometry PASS at 1100x720 / 960x640 |
+| G | Edge PDF hardening `9db1f5e` + `65e7461` | **done** | 2026-11-30 | 72/72 tests PASS; isolated profiles, headless fallback, single-warning dedup; live `%PDF-` smoke PASS |
+| H | Pure-Python PDF pivot (Stage 1 docs) | **done** | 2026-11-30 | docs-only audit + locked decisions; TDD breakdown below; zero source/test edits |
 
-**Resume here:** `feat/model-dropdown` is approved and being merged into `main`; after the merge, refresh the portable bundle and stop (no push, no branch deletion). v1.1 remains tagged at `v1.1` on the earlier merge commit `1211ba5`.
+**Resume here:** Stage 1 of the Pure-Python PDF pivot is committed on `feat/AI-Summary`. **STOP for Architect review of the Stage 2 & Stage 3 TDD breakdown** — no code, tests, requirements, spec or packaging edits until approved. `main` is at `65e7461`; v1.1 remains tagged at `1211ba5`.
 
 **Stage 0 kickoff notes:** three implementation details supplied by the user (private font registration in `main.py`, glob-based caption discovery in `ytdlp_engine.py`, and `--no-playlist` handling for `watch?v=` URLs) are recorded in [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) Round 6 and folded into the relevant stage contracts of [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
@@ -345,3 +347,14 @@
 - **Investigation:** Edge can return `returncode=0` almost immediately without writing a PDF (startup boost / an already-open Edge hijacking the print), and the old code checked the output instantly and omitted `stderr` diagnostics. Two callers also re-logged the already `[WARN]`-prefixed PDF message, producing `[WARN] [WARN] ...` and `[WARN] [PDF] [WARN] ...`.
 - **Fix:** brand-new isolated `--user-data-dir` per attempt, HTML temp filename preserves the source stem so `Path.resolve().as_uri()` encodes spaces/brackets, explicit modern flags (`--headless`, `--disable-gpu`, `--disable-extensions`, `--print-to-pdf-no-header`, ...), primary `--headless=new` with automatic fallback to `--headless`, short polling for the PDF file after process exit, and `returncode`/`stderr` diagnostics written to `data/error.log`. Callers now strip the prefix and emit exactly one warning line.
 - **Verified:** `py_compile` OK; full suite **71/71 PASS**; live smoke with a background Edge window and the exact `... [Exhaustive].md` filename produced a 55,876-byte `%PDF-` file in ~0.94 s with zero warnings. Portable bundle rebuilt.
+- **Follow-up commits:** `9db1f5e` folded in a per-attempt fresh profile; `65e7461` added `test_gui_pdf_failure_emits_one_clean_warning`. Final suite **72/72 PASS**; rebuilt ZIP 54,298,779 bytes.
+
+---
+
+## Pure-Python PDF pivot — Stage 1: audit + docs (docs-only commit)
+
+- **Branch:** `feat/AI-Summary` from `main` (`65e7461`), zero unmerged commits, fast-forwarded cleanly.
+- **Audit findings:** `ERROR_LOG_PATH = DATA_DIR / "error.log"` resolves from `app_root()` (frozen → `Path(sys.executable).resolve().parent`, dev → repo root), so it is already portable-root correct but currently lives under `data/`; `log_error()` calls `ensure_layout()` and appends with `"a"` (lazy file creation, but no scrubbing and no centralized WARN/ERROR API). Writers: `config_manager.log_error`, `exporters.log_warning`, `gui` (batch/startup/crash), `main` (crash guard), `updater`, `ytdlp_engine`, and `pdf_exporter` diagnostics. No `_sanitize_error()` call on that path. Edge/mermaid assets are referenced in `src/pdf_exporter.py`, `tests/test_stage_c.py`, `YTTranscript.spec`, `scripts/package_portable.py`, `README.md`, and this PRD/PROGRESS. `py -3.12` reports `fitz`/`pymupdf` **not installed** (read-only check; install deferred to Stage 2).
+- **Locked decisions:** remove Edge entirely; PyMuPDF `fitz.Story`/`fitz.Archive` with bundled Carlito fonts; PNG-only Mermaid via `mermaid.ink` → `POST kroki.io/mermaid/png` → styled code fallback; lazy, portable-root, secret-scrubbed `error.log`; single-warning dedup preserved.
+- **Files modified (docs only):** `docs/PRD_v1.1_AI_Summary.md`, `AGENTS.md`, `docs/PROGRESS.md`.
+- **Stop gate:** no `src/`, `tests/`, `requirements.txt`, `YTTranscript.spec`, or packaging edits in this commit. The Stage 2 & Stage 3 TDD breakdown is in the commit report for Architect review.

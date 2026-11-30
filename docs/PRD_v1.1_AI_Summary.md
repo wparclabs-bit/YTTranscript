@@ -7,6 +7,11 @@ This document is the normative reference for the v1.1 AI-summary feature. The v1
 normative for download, caption, anti-429, and portable-storage behaviour not superseded here.
 All v1.0 guardrails in `AGENTS.md` still apply.
 
+> **Approved pivot (2026-11-30):** PDF export is now **Pure-Python** (`PyMuPDF` / `fitz`),
+> not Microsoft Edge. Mermaid diagrams are fetched as **PNG** from `mermaid.ink` with
+> `kroki.io` fallback, and never as SVG (MuPDF drops `<foreignObject>` labels). No browser
+> harness, `mermaid.min.js`, or `--headless` flags remain in the shipping app.
+
 ---
 
 ## 1. Scope & principles
@@ -14,8 +19,8 @@ All v1.0 guardrails in `AGENTS.md` still apply.
 - Add AI-generated transcripts summaries to the portable Windows 11 app without changing how
   captions are fetched. Download behaviour (native-language-only captions, sequential queue,
   10-video cap, sleep flags, 45–75 s cooldown) is unchanged.
-- One optional, OpenAI-compatible HTTP client using `requests`. **No AI SDKs or heavy
-  dependencies**; Edge is used only for optional PDF export and is already on Windows 11.
+- One optional, OpenAI-compatible HTTP client using `requests`. **No AI SDKs**, no browser
+  runtime, and no heavy binaries. PDF export uses the pure-Python `PyMuPDF` (`fitz`) wheel.
 - Everything stays portable: inputs/outputs resolve from `app_root()`; `data/` and `Output/`
   are never written to `%APPDATA%`, `LocalAppData`, `ProgramData`, or the registry.
 - The API key is a local secret: never print, log, or persist it anywhere except the ignored
@@ -86,14 +91,27 @@ gitignored). The UI provides **Save** and **Reset Default** for the editable pro
 - Mermaid diagrams are emitted **only when the content describes a workflow, architecture, or
   structured comparison** (never as decoration).
 
-## 6. Export pipeline
+## 6. Export pipeline (Pure-Python PDF — locked)
 
 - Always generate the rich `.md` summary (with conditional Mermaid fenced blocks).
-- Optional `.pdf` export uses the Windows 11 built-in `msedge.exe --headless=new` with an
-  isolated temporary profile. Rendering uses offline `assets/js/mermaid.min.js` and bundled
-  `Host Grotesk`, `Carlito`, and `JetBrains Mono` fonts; no CDN or runtime downloads.
-- If Edge or PDF rendering fails, log `[WARN]` and keep the `.md` — a failed PDF never fails the
-  summary or the download.
+- Optional `.pdf` export is rendered entirely in-process with **PyMuPDF** (`fitz.Story` +
+  `fitz.Archive`), using the bundled `Carlito-Regular/Bold/Italic/BoldItalic.ttf` fonts for
+  Unicode/Indonesian text, tables, blockquotes, wrapped code blocks and pagination. No
+  `msedge.exe`, no `--headless`, no `--user-data-dir`, no browser discovery.
+- Mermaid diagrams are **PNG-only**: request from `https://mermaid.ink/png/<base64>` first,
+  fall back to `POST https://kroki.io/mermaid/png`, then to a cleanly styled code block.
+  Enforce 10–15 s HTTP timeouts, validate `\x89PNG\r\n\x1a\n` magic bytes, and never fail the
+  PDF when a diagram fails — emit one concise `[WARN]` and embed the source fallback. SVG is
+  explicitly forbidden because MuPDF drops Mermaid's `<foreignObject>` text labels.
+- `assets/js/mermaid.min.js` is obsolete and is removed from the source tree, the spec and the
+  packaging script. `Host Grotesk` and `JetBrains Mono` remain for the desktop UI; all four
+  Carlito TTFs remain bundled for PDF typography.
+- `error.log` invariants: path is the portable root (`Path(sys.executable).resolve().parent`
+  when frozen, else repo root) — never inside `_internal/`; the file is created **lazily** only
+  when a `[WARN]`/`[ERROR]` is recorded; every line passes through `_sanitize_error()` so API
+  keys and bearer headers can never be logged. PDF warnings are emitted once (no
+  `[WARN] [WARN]` duplication).
+- Any PDF failure keeps the `.md` intact and never aborts the summary or download batch.
 
 ## 7. UI changes
 
@@ -131,6 +149,7 @@ Each stage ends with `py_compile`, import checks and automated tests, a commit o
 |---|---|---|
 | **A — Foundation** | Layout, config schema, prompt presets | `exporters.py` path helpers (new `Transcript/`, shared `assets/`, summary `[Tag]` paths, legacy + new discovery), `config_manager.py` AI defaults/normalization, new `prompt_manager.py` with 5 presets + `data/prompts.json` + reset. No `summarizer.py`, PDF, or `gui.py` changes. |
 | **B — AI Engine** | Client + Map-Reduce | New `summarizer.py`: generic chat-completions client, connection test, chunking, same-language enforcement, preset rendering. No PDF or UI wiring. |
-| **C — PDF & Mermaid Engine** | Offline rendering | New PDF exporter: Edge headless with isolated profile, offline Mermaid JS + bundled fonts, `[WARN]` fallback. No UI wiring. |
+| **C — PDF & Mermaid Engine** | Pure-Python rendering | (Superseded) Edge + offline JS build; **approved replacement:** PyMuPDF `fitz.Story`/`fitz.Archive` with bundled Carlito fonts, PNG Mermaid via `mermaid.ink` → `kroki.io` → styled code fallback, lazy scrubbed `error.log`. No UI wiring. |
 | **D — UI & Pipeline Wiring** | Tabs 1–3, job lock | `gui.py` tabs/settings, auto-summarize during cooldown, manual summarization, shared single-job lock, pipeline integration. |
-| **E — Package & Merge** | Portable build + merge | Update packaging script for `assets/js/` + new fonts, full verification, merge `feat/AI-Summary` → `main`. |
+| **E — Package & Merge** | Portable build + merge | Portable verification and merge `feat/AI-Summary` → `main`; packaging assets updated to drop `assets/js/mermaid.min.js` and bundle PyMuPDF wheels/binaries. |
+| **C2 — Pure-Python pivot** | Stage 2 + Stage 3 | TDD breakdown in `docs/PROGRESS.md`: Stage 2 = `error.log` seam + PNG Mermaid fetch fallback; Stage 3 = PyMuPDF rendering, spec/requirements/packaging changes, frozen verification. |

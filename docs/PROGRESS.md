@@ -328,3 +328,11 @@
 - **Files modified:** `src/gui.py`, `docs/PROGRESS.md`; **tests updated:** `tests/test_model_dropdown.py` (+2 persistence cases, +2 controls in geometry check).
 - **Change:** added a visible **Save AI Settings** button in the AI Provider & Export card next to **Test Connection**, calling the same `_apply_settings()` / `save_config()` path as all other Tab 2 saves; wired the editable Model combobox `command` so dropdown selection persists immediately (with chunk-limit clamping) and shows a secret-safe `Saved AI settings` inline confirmation. Existing save behavior is unchanged.
 - **Verification:** `py_compile` all `src/*.py` OK; full suite **63/63 PASS**; geometry checks at **1100×720** and **960×640** pass with zero clipping; visual capture of the scrolled AI card confirmed clean alignment.
+
+---
+
+## Close-button fix + AI persistence regression — **done** (on `main`)
+
+- **Files modified:** `src/gui.py`, `docs/PROGRESS.md`; **tests updated:** `tests/test_model_dropdown.py` (+3 close/daemon tests).
+- **Root cause:** cancelling *all* pending `after()` scripts broke CustomTkinter's `destroy()` (`can't delete Tcl command`), and `quit()` was never called. Fix: track only our own `after(0, ...)` IDs, cancel those defensively, then call `quit()` followed by `destroy()` unconditionally at the end of `on_close()`; every teardown step is wrapped in `try/except`. All five worker types (`BatchWorker`, `SummaryWorker`, update, Test Connection, Fetch Models) are `daemon=True`.
+- **Verified:** the registered `WM_DELETE_WINDOW` handler destroys the window both idle and busy; full suite **66/66 PASS**; `py_compile` OK; 1100×720 / 960×640 geometry still clean. `Save AI Settings` + dropdown auto-save persist key/model with chunk clamping and no key leakage. Portable bundle rebuilt after the fix.

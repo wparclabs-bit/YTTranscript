@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tkinter as tk
 import tempfile
 import unittest
 from pathlib import Path
@@ -289,6 +290,76 @@ class AiSettingsSaveTests(unittest.TestCase):
         self.assertEqual(saved["ai_api_key"], SENTINEL)
         self.assertIn("Saved AI settings", self.app.connection_status_label.cget("text"))
         self.assertNotIn(SENTINEL, self.app.connection_status_label.cget("text"))
+
+
+@unittest.skipUnless(sys.platform == "win32", "Tk checks run on the Windows desktop")
+class CloseButtonTests(unittest.TestCase):
+    def setUp(self):
+        import config_manager
+        import gui
+        import prompt_manager as pm
+
+        self.gui = gui
+        prompt_file = Path(tempfile.gettempdir()) / "close_button_prompts.json"
+        for patcher in (
+            patch.object(gui, "load_config", return_value=(dict(config_manager.DEFAULT_CONFIG), [])),
+            patch.object(gui, "read_archive", return_value=set()),
+            patch.object(gui, "save_config", side_effect=lambda value: dict(value)),
+            patch.object(pm, "PROMPTS_PATH", prompt_file),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(prompt_file.unlink, missing_ok=True)
+        self.app = gui.App(perform_version_check=False)
+        self.app.update_idletasks()
+        self.app.update()
+
+    def _assert_destroyed(self) -> None:
+        try:
+            exists = self.app.winfo_exists()
+        except tk.TclError:
+            exists = 0  # Tk interpreter destroyed with the window
+        self.assertEqual(exists, 0)
+
+    def test_close_destroys_window_when_idle(self):
+        self.app.on_close()
+        self.app.update_idletasks()
+        self.app.update()
+        self._assert_destroyed()
+
+    def test_close_destroys_window_while_busy(self):
+        self.app.job_controller.try_acquire("download")
+        self.app.batch_running = True
+        self.app.summary_running = True
+        self.app.fetching_models = True
+        self.app.testing_connection = True
+        self.app.cancel_event.set()
+        self.app.ai_cancel_event.set()
+        self.app.on_close()
+        self.app.update_idletasks()
+        self.app.update()
+        self._assert_destroyed()
+
+    def test_all_background_threads_are_daemon(self):
+        workers = [
+            self.gui.BatchWorker(self.app, [], self.app.config,
+                                 self.app.cancel_event, self.app.pause_event),
+            self.gui.SummaryWorker(self.app, [], self.app.config, "exhaustive",
+                                   None, self.app.ai_cancel_event),
+        ]
+        self.assertTrue(all(worker.daemon for worker in workers))
+
+        with patch.object(self.gui.threading, "Thread") as thread_cls:
+            self.app.on_update()
+            self.app.job_controller.release("update")
+            self.app.on_test_connection()
+            self.app._connection_finished(True, "Connection OK")
+            self.app.on_fetch_models()
+        app_threads = [call for call in thread_cls.call_args_list if "daemon" in call.kwargs]
+        self.assertGreaterEqual(len(app_threads), 3)
+        for call in app_threads:
+            self.assertTrue(call.kwargs["daemon"], call)
+        self.app.on_close()
 
 
 if __name__ == "__main__":

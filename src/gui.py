@@ -369,6 +369,7 @@ class App(ctk.CTk):
         # Tk is single-threaded: workers only enqueue; the main thread pumps
         # the queue and re-schedules each callback with after(0, ...).
         self._ui_queue: queue.Queue[Callable[[], None]] = queue.Queue()
+        self._after_ids: set[str] = set()
         self.cancel_event = threading.Event()
         self.pause_event = threading.Event()
         self.worker: BatchWorker | None = None
@@ -412,7 +413,8 @@ class App(ctk.CTk):
             except queue.Empty:
                 break
             try:
-                self.after(0, callback)
+                script_id = self.after(0, callback)
+                self._after_ids.add(script_id)
             except (RuntimeError, tk.TclError):
                 pass
         self.after(100, self._pump_ui_queue)
@@ -1192,20 +1194,34 @@ class App(ctk.CTk):
 
     # -- clean exit ----------------------------------------------------------
     def on_close(self) -> None:
+        """Always quit and destroy the window, even if teardown steps fail."""
         self.closed = True
-        self.cancel_event.set()
-        self.ai_cancel_event.set()
-        if self.batch_running:
-            engine.cancel()
+        for event in (getattr(self, "cancel_event", None), getattr(self, "ai_cancel_event", None)):
+            try:
+                if event is not None:
+                    event.set()
+            except Exception:
+                pass
         try:
-            for pending in self.tk.call("after", "info"):
+            if self.batch_running:
+                engine.cancel()
+        except Exception:
+            pass
+        try:
+            for pending in tuple(self._after_ids):
                 try:
                     self.after_cancel(pending)
-                except (RuntimeError, tk.TclError):
+                except Exception:
                     pass
-        except (RuntimeError, tk.TclError):
+        except Exception:
+            pass
+        # quit() must precede destroy(): CustomTkinter's destroy otherwise
+        # raises "can't delete Tcl command" and leaves the window on screen.
+        try:
+            self.quit()
+        except Exception:
             pass
         try:
             self.destroy()
-        except (RuntimeError, tk.TclError):
+        except Exception:
             pass

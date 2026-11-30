@@ -2,6 +2,7 @@
 dist/
 build/
 *.spec
+!YTTranscript.spec
 
 # Python bytecode
 __pycache__/

@@ -4,26 +4,26 @@ Build first, then run: python scripts/package_portable.py
 
 The script creates dist/YTTranscript/ from the PyInstaller output plus only
 the files a shipped app needs, audits exclusions, and writes
-dist/YTTranscript-Portable-win64.zip with a top-level YTTranscript/ folder.
+dist/YTTranscript-v1.1-Portable-win64.zip with a top-level YTTranscript/ folder.
+
+No user state ships: data/ and Output/ are created empty, and config.json /
+prompts.json / error.log / archive.txt are regenerated on first launch.
 """
 
 from __future__ import annotations
 
-import json
 import shutil
-import sys
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
 
-from config_manager import DEFAULT_CONFIG  # noqa: E402
 
 DIST = ROOT / "dist"
 PORTABLE = DIST / "YTTranscript"
-ARCHIVE = DIST / "YTTranscript-Portable-win64.zip"
-FORBIDDEN_DIRS = {"src", "docs", ".taste-skill", "build", "__pycache__"}
+ARCHIVE = DIST / "YTTranscript-v1.1-Portable-win64.zip"
+FORBIDDEN_DIRS = {"src", "docs", ".taste-skill", "build", "__pycache__", "tests", "temp"}
+FORBIDDEN_FILES = {"config.json", "prompts.json", "error.log", "archive.txt"}
 
 
 def assemble() -> None:
@@ -42,24 +42,34 @@ def assemble() -> None:
     for font in sorted((ROOT / "assets" / "fonts").glob("*.ttf")):
         shutil.copy2(font, fonts_dst / font.name)
 
+    js_dst = PORTABLE / "assets" / "js"
+    js_dst.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / "assets" / "js" / "mermaid.min.js", js_dst / "mermaid.min.js")
+
+    # Fresh, empty writable folders: the app regenerates all state on first run.
     (PORTABLE / "Output").mkdir(parents=True, exist_ok=True)
     (PORTABLE / "data").mkdir(parents=True, exist_ok=True)
-    (PORTABLE / "data" / "config.json").write_text(
-        json.dumps(DEFAULT_CONFIG, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
-    (PORTABLE / "data" / "archive.txt").write_text("", encoding="utf-8")
 
 
 def audit() -> None:
-    """Fail if dev-only folders leaked into the portable folder."""
+    """Fail if dev files or user state leaked into the portable folder."""
     found = sorted(
         str(path.relative_to(PORTABLE))
         for path in PORTABLE.rglob("*")
         if path.is_dir() and path.name in FORBIDDEN_DIRS
     )
     assert not found, f"forbidden directories present: {found}"
+    leaked = sorted(
+        str(path.relative_to(PORTABLE))
+        for path in PORTABLE.rglob("*")
+        if path.is_file() and path.name in FORBIDDEN_FILES
+    )
+    assert not leaked, f"user/runtime state present in package: {leaked}"
     assert (PORTABLE / "README.md").is_file(), "README.md missing from portable folder"
+    assert (PORTABLE / "YTTranscript.exe").is_file(), "frozen executable missing"
+    assert (PORTABLE / "data" / "config.json").exists() is False
+    assert (PORTABLE / "assets" / "js" / "mermaid.min.js").is_file()
+    assert len(list((PORTABLE / "assets" / "fonts").glob("*.ttf"))) >= 6
 
 
 def zip_portable() -> None:

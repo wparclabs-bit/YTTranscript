@@ -358,7 +358,7 @@ class App(ctk.CTk):
         self.colors = {**DEFAULT_TOKENS["palette"], **palette}
         self.display_font, self.mono_font = resolve_font_families()
 
-        self.title("YT Transcript Downloader (Portable)")
+        self.title("YT Transcript Downloader (Portable) v1.1")
         self.geometry("1100x720")
         self.minsize(960, 640)
         self.grid_columnconfigure(0, weight=1)
@@ -482,7 +482,7 @@ class App(ctk.CTk):
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", padx=3 * GRID, pady=(2 * GRID, GRID))
         header.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(header, text="YT Transcript Downloader (Portable)", font=self._font(20)).grid(
+        ctk.CTkLabel(header, text="YT Transcript Downloader (Portable) v1.1", font=self._font(20)).grid(
             row=0, column=0, sticky="w"
         )
         self.version_label = ctk.CTkLabel(header, text="yt-dlp: checking...", font=self._font(12, mono=True), text_color=muted)

@@ -27,8 +27,9 @@
 | B | v1.1 AI engine (`summarizer.py`) | **done** | 2026-11-30 | `py_compile` + imports OK; 22/22 tests PASS (13 Stage A + 9 mocked Stage B) |
 | C | v1.1 PDF & Mermaid (`pdf_exporter.py`) | **done** | 2026-11-30 | `py_compile` + imports OK; 35/35 tests PASS; live Edge PDF 94,427 B with rendered Mermaid |
 | D | v1.1 UI & pipeline (`gui.py`, `orchestration.py`) | **done** | 2026-11-30 | `py_compile` + imports OK; 48/48 tests PASS; 6 screenshots at 1100x720 / 960x640, zero clipping |
+| E | Package & release prep | **done** | 2026-11-30 | 48/48 tests PASS; v1.1 bundle + ZIP built; hygiene audit clean; isolated frozen launch + Mermaid PDF PASS |
 
-**Resume here:** v1.1 Stage D is committed on `feat/AI-Summary` — next is **Stage E (Package & Merge)**, only after review. The v1.0 release remains **complete and signed off**; `dist/YTTranscript/` and `dist/YTTranscript-Portable-win64.zip` are ready to ship.
+**Resume here:** v1.1 Stage E is complete on `feat/AI-Summary` — **ready for final pre-merge sign-off**. Do **not** merge to `main` or tag until the reviewer approves. The v1.0 release remains signed off; ship `dist/YTTranscript-v1.1-Portable-win64.zip` after sign-off.
 
 **Stage 0 kickoff notes:** three implementation details supplied by the user (private font registration in `main.py`, glob-based caption discovery in `ytdlp_engine.py`, and `--no-playlist` handling for `watch?v=` URLs) are recorded in [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) Round 6 and folded into the relevant stage contracts of [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
@@ -292,4 +293,18 @@
 - **Verification:** `py_compile` all `src/*.py` OK; imports OK; full `unittest discover` **48/48 PASS** (13 Stage A + 9 Stage B + 13 Stage C + 13 Stage D); zero live network calls in Stage D tests. Real Tk geometry test at **1100×720** and **960×640** across all 3 tabs: `minsize=(960,640)`, all key controls mapped with positive dimensions and no right/bottom clipping (Tab 2 checked against its scroll canvas), fixed CTkTabview row-weight drift so the tab strip stays at the top. Six PNG captures in gitignored `data/temp/stage_d_screenshots/` were visually reviewed: clean alignment, readable hierarchy, no clipped text/buttons.
 - **Edge cases handled:** summary error or `[WARN]` PDF never aborts the download batch; cancellation across cooldown, chunks and window close; overlapping job starts rejected; API key scrubbed from logs/status; lock released on exceptions; stale `after()` callbacks cancelled on close.
 - **Not touched:** PyInstaller `.spec`/build scripts, `README.md`, and Stage A–C modules (`exporters.py`, `config_manager.py`, `prompt_manager.py`, `summarizer.py`, `pdf_exporter.py`).
-- **Next:** Stage E — Package & Merge, after review.
+- **Next (at the time):** Stage E — Package & Merge, after review.
+
+---
+
+## v1.1 — Stage E — Packaging & Release Prep — **done** (this commit)
+
+- **Date:** 2026-11-30
+- **Files modified:** `requirements.txt`, `README.md`, `YTTranscript.spec` (now explicitly tracked via a `!YTTranscript.spec` exception in `.gitignore`), `scripts/package_portable.py`, `src/gui.py` and `src/updater.py` (v1.1 title / User-Agent only), `docs/PROGRESS.md`.
+- **Requirements audit:** `customtkinter`, `Pillow`, `requests`, `markdown==3.11.4` cover every third-party import; `yt-dlp` remains the external swappable `bin/yt-dlp.exe`, not a pip dependency.
+- **Build:** `pyinstaller --noconfirm --clean YTTranscript.spec` (spec bundles all 6 fonts, offline `mermaid.min.js`, and hiddenimports for `fenced_code`, `tables`, `sane_lists`, `attr_list`), then `python scripts/package_portable.py`.
+- **Artifacts:** `dist/YTTranscript/` — 1,063 files / 90,587,863 bytes (86.4 MiB), exe 6,923,534 bytes; `dist/YTTranscript-v1.1-Portable-win64.zip` — 54,294,122 bytes (51.8 MiB), 1,140 entries, `testzip()` clean.
+- **Hygiene audit:** all four `Carlito-*.ttf`, `HostGrotesk-Variable.ttf`, `JetBrainsMono-Variable.ttf` and `assets/js/mermaid.min.js` present (both at portable root and in `_internal/`); zero `config.json`, `prompts.json`, `error.log`, `archive.txt`, screenshots, `Output/` files, `tests/` or `.git/` entries. `data/` and `Output/` ship empty.
+- **Isolated frozen verification (outside the repo, `%TEMP%\yttranscript_v11_smoke\`, deleted afterward):** frozen exe stayed running for 10 s with window title `YT Transcript Downloader (Portable) v1.1`, no `error.log`, auto-created `data/config.json` (all 8 v1.1 defaults) and `data/prompts.json` (5 preset IDs). Bundled-asset PDF smoke resolved fonts/Mermaid from `_internal/assets/`, exported a valid bilingual summary PDF with table, `[02:15]` and thumbnail (**74,950 bytes**, `%PDF-1.4`), and Edge DOM confirmed `<div class="mermaid"><svg…>` with no surviving raw code block.
+- **Verification:** `py_compile` all `src/*.py` OK; full suite **48/48 PASS** (13 A + 9 B + 13 C + 13 D).
+- **Status:** ready for final review. **Not merged to `main`, no tag created.**

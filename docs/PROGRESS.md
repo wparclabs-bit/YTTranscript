@@ -28,8 +28,9 @@
 | C | v1.1 PDF & Mermaid (`pdf_exporter.py`) | **done** | 2026-11-30 | `py_compile` + imports OK; 35/35 tests PASS; live Edge PDF 94,427 B with rendered Mermaid |
 | D | v1.1 UI & pipeline (`gui.py`, `orchestration.py`) | **done** | 2026-11-30 | `py_compile` + imports OK; 48/48 tests PASS; 6 screenshots at 1100x720 / 960x640, zero clipping |
 | E | Package & release prep | **done** | 2026-11-30 | 48/48 tests PASS; v1.1 bundle + ZIP built; hygiene audit clean; isolated frozen launch + Mermaid PDF PASS |
+| F | `feat/model-dropdown` | **done** | 2026-11-30 | 61/61 tests PASS; editable model combobox + Fetch Models; geometry PASS at 1100x720 / 960x640 |
 
-**Resume here:** v1.1 Stage E is complete on `feat/AI-Summary` — **ready for final pre-merge sign-off**. Do **not** merge to `main` or tag until the reviewer approves. The v1.0 release remains signed off; ship `dist/YTTranscript-v1.1-Portable-win64.zip` after sign-off.
+**Resume here:** `feat/model-dropdown` is complete and awaiting review. `main` remains at the v1.1 merge/tag (`1211ba5`, `v1.1`); do not push or merge this branch until approved.
 
 **Stage 0 kickoff notes:** three implementation details supplied by the user (private font registration in `main.py`, glob-based caption discovery in `ytdlp_engine.py`, and `--no-playlist` handling for `watch?v=` URLs) are recorded in [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) Round 6 and folded into the relevant stage contracts of [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
@@ -308,3 +309,14 @@
 - **Isolated frozen verification (outside the repo, `%TEMP%\yttranscript_v11_smoke\`, deleted afterward):** frozen exe stayed running for 10 s with window title `YT Transcript Downloader (Portable) v1.1`, no `error.log`, auto-created `data/config.json` (all 8 v1.1 defaults) and `data/prompts.json` (5 preset IDs). Bundled-asset PDF smoke resolved fonts/Mermaid from `_internal/assets/`, exported a valid bilingual summary PDF with table, `[02:15]` and thumbnail (**74,950 bytes**, `%PDF-1.4`), and Edge DOM confirmed `<div class="mermaid"><svg…>` with no surviving raw code block.
 - **Verification:** `py_compile` all `src/*.py` OK; full suite **48/48 PASS** (13 A + 9 B + 13 C + 13 D).
 - **Status:** ready for final review. **Not merged to `main`, no tag created.**
+
+---
+
+## `feat/model-dropdown` — Fetch Models + editable model dropdown — **done**
+
+- **Date:** 2026-11-30
+- **Branch:** `feat/model-dropdown` from `main` (`v1.1`), one commit, no merge.
+- **Files modified:** `src/summarizer.py` (`FetchModelsResult`, `_build_models_url`, `fetch_models`), `src/gui.py` (editable `CTkComboBox` for Model + `Fetch Models` button, background fetch with shared busy-state and secret-safe inline status), `docs/PROGRESS.md`.
+- **Files created:** `tests/test_model_dropdown.py` (13 mocked/Tk tests).
+- **Verification:** `py_compile` all `src/*.py` OK; full suite **61/61 PASS** (48 existing + 13 new). Geometry checks at **1100×720** and **960×640** confirm the Model combobox and Fetch Models button map with positive dimensions and no right-edge clipping inside the scrollable Tab 2; a visual capture of the scrolled AI settings row confirmed clean alignment.
+- **Notes:** `_build_models_url()` handles OpenAI, OpenRouter, Gemini, Ollama, LM Studio, trailing slashes and stray `/chat/completions`; model IDs are normalized (`models/` prefix stripped), deduplicated and case-insensitively sorted; blank API keys omit `Authorization`; all errors are scrubbed before reaching the UI. Fetch is disabled during any active job or Test Connection, and preserves typed custom models on success.

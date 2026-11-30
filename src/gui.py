@@ -377,6 +377,7 @@ class App(ctk.CTk):
         self.updating = False
         self.summary_running = False
         self.testing_connection = False
+        self.fetching_models = False
         self.ai_cancel_event = threading.Event()
         self.ai_thread: threading.Thread | None = None
         self.ai_selection: Path | list[Path] | None = None
@@ -649,9 +650,20 @@ class App(ctk.CTk):
         self.key_toggle_button.grid(row=row, column=2, sticky="w", padx=(GRID, 0))
         row += 1
         ctk.CTkLabel(parent, text="Model", font=self._font(12)).grid(row=row, column=0, sticky="w")
-        self.model_entry = ctk.CTkEntry(parent, width=260, font=self._font(12, mono=True))
-        self.model_entry.insert(0, str(self.config.get("ai_model", "")))
-        self.model_entry.grid(row=row, column=1, sticky="ew")
+        saved_model = str(self.config.get("ai_model", "")).strip()
+        self.model_combobox = ctk.CTkComboBox(
+            parent,
+            values=[saved_model] if saved_model else [],
+            state="normal",
+            width=260,
+            font=self._font(12, mono=True),
+        )
+        self.model_combobox.set(saved_model)
+        self.model_combobox.grid(row=row, column=1, sticky="ew")
+        # Backward-compatible alias for older geometry/smoke scripts.
+        self.model_entry = self.model_combobox
+        self.fetch_models_button = self._secondary_button(parent, "Fetch Models", self.on_fetch_models, 11)
+        self.fetch_models_button.grid(row=row, column=2, sticky="w", padx=(GRID, 0))
         row += 1
         ctk.CTkLabel(parent, text="Chunk Char Limit (8,000-120,000)", font=self._font(12)).grid(row=row, column=0, sticky="w")
         self.chunk_entry = ctk.CTkEntry(parent, width=100, font=self._font(12, mono=True))
@@ -670,7 +682,7 @@ class App(ctk.CTk):
         self.settings_widgets = [
             self.min_entry, self.max_entry, self.archive_check, self.strip_check,
             self.pause_entry, self.cookies_entry, self.api_base_entry, self.api_key_entry,
-            self.model_entry, self.chunk_entry, self.pdf_check,
+            self.model_combobox, self.chunk_entry, self.pdf_check,
         ]
 
     def _build_ai_tab(self, parent: ctk.CTkFrame) -> None:
@@ -773,7 +785,7 @@ class App(ctk.CTk):
                 "ai_auto_summarize": bool(self.auto_var.get()),
                 "ai_api_base_url": self.api_base_entry.get().strip(),
                 "ai_api_key": self.api_key_entry.get().strip(),
-                "ai_model": self.model_entry.get().strip(),
+                "ai_model": self.model_combobox.get().strip(),
                 "ai_selected_preset": selected_preset,
                 "ai_chunk_char_limit": coerce_chunk_limit(self.chunk_entry.get()),
                 "ai_export_pdf": bool(self.pdf_var.get()),
@@ -790,7 +802,9 @@ class App(ctk.CTk):
         self.update_button.configure(state=state)
         self.start_button.configure(state=state)
         self.generate_button.configure(state=state)
-        self.test_button.configure(state="disabled" if self.testing_connection else state)
+        busy = self.testing_connection or self.fetching_models
+        self.test_button.configure(state="disabled" if busy else state)
+        self.fetch_models_button.configure(state="disabled" if busy else state)
 
     def _refresh_engine_version(self) -> None:
         try:
@@ -1031,6 +1045,7 @@ class App(ctk.CTk):
         config = self._apply_settings()
         self.testing_connection = True
         self.test_button.configure(state="disabled")
+        self.fetch_models_button.configure(state="disabled")
         self.connection_status_label.configure(text="Status: Testing connection...")
 
         def worker() -> None:
@@ -1051,11 +1066,53 @@ class App(ctk.CTk):
     def _connection_finished(self, ok: bool, message: str) -> None:
         safe = scrub(message, self.config)
         self.testing_connection = False
-        self.test_button.configure(
-            state="disabled" if self.job_controller.is_active() else "normal"
+        active = self.job_controller.is_active()
+        self.test_button.configure(state="disabled" if active else "normal")
+        self.fetch_models_button.configure(
+            state="disabled" if active or self.fetching_models else "normal"
         )
         self.connection_status_label.configure(text=f"Status: {safe}")
         self.append_log(f"Connection test: {safe}", "OK" if ok else "WARN")
+
+    def on_fetch_models(self) -> None:
+        if self.job_controller.is_active() or self.fetching_models or self.testing_connection:
+            self.append_log("Fetch Models rejected - another request or job is active", "WARN")
+            return
+        config = self._apply_settings()
+        self.fetching_models = True
+        self.fetch_models_button.configure(state="disabled")
+        self.test_button.configure(state="disabled")
+        self.connection_status_label.configure(text="Status: Fetching models...")
+
+        def worker() -> None:
+            result = None
+            try:
+                result = summarizer.fetch_models(
+                    config["ai_api_base_url"], config["ai_api_key"]
+                )
+            except Exception as exc:
+                result = summarizer.FetchModelsResult(False, [], f"Model fetch failed: {exc}")
+            finally:
+                self.schedule(lambda: self._models_finished(result))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _models_finished(self, result: summarizer.FetchModelsResult | None) -> None:
+        if result is None:
+            result = summarizer.FetchModelsResult(False, [], "Model fetch failed")
+        safe = scrub(result.message, self.config)
+        if result.ok and result.models:
+            self.model_combobox.configure(values=result.models)
+            if not self.model_combobox.get().strip():
+                self.model_combobox.set(result.models[0])
+        self.fetching_models = False
+        active = self.job_controller.is_active()
+        self.fetch_models_button.configure(
+            state="disabled" if active or self.testing_connection else "normal"
+        )
+        self.test_button.configure(state="disabled" if active else "normal")
+        self.connection_status_label.configure(text=f"Status: {safe}")
+        self.append_log(f"Fetch models: {safe}", "OK" if result.ok else "WARN")
 
     def on_generate(self) -> None:
         if not self.job_controller.try_acquire("summary"):

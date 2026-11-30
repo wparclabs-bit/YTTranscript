@@ -1,7 +1,12 @@
-"""Markdown exporter and best-effort thumbnail conversion.
+"""Markdown exporter, v1.1 output layout and best-effort thumbnail conversion.
 
 The Markdown file is the only required output; the thumbnail is optional. A
 failed image never costs a transcript or an archive entry.
+
+v1.1 keeps each channel in ``Output/<Channel>/`` with three segregated folders:
+``Transcript/`` for new transcripts, ``Summary/`` for AI summaries and
+``assets/`` for thumbnails shared by both. Legacy v1.0 ``Output/<Channel>/*.md``
+transcripts are never moved or rewritten and remain discoverable.
 """
 
 from __future__ import annotations
@@ -33,6 +38,11 @@ RESERVED_NAMES = {
     *(f"LPT{i}" for i in range(1, 10)),
 }
 MAX_COMPONENT_LEN = 80
+MAX_PATH_LEN = 240
+TRANSCRIPT_SUBDIR = "Transcript"
+SUMMARY_SUBDIR = "Summary"
+ASSETS_SUBDIR = "assets"
+DISCOVERY_EXCLUDED_DIRS = {SUMMARY_SUBDIR.lower(), ASSETS_SUBDIR.lower(), "__pycache__"}
 
 
 def yaml_quote(value: Any) -> str:
@@ -68,14 +78,138 @@ def sanitize_component(
 
 
 def format_date(upload_date: Any) -> str:
-    """Parse YYYYMMDD into YYYY-MM-DD, falling back to today."""
+    """Return YYYY-MM-DD from YYYYMMDD or an already-formatted date."""
     raw = str(upload_date or "").strip()
+    if len(raw) == 10 and raw[4] == "-" and raw[7] == "-":
+        try:
+            return datetime.strptime(raw, "%Y-%m-%d").strftime("%Y-%m-%d")
+        except ValueError:
+            pass
     if len(raw) == 8 and raw.isdigit():
         try:
             return datetime.strptime(raw, "%Y%m%d").strftime("%Y-%m-%d")
         except ValueError:
             pass
     return date.today().strftime("%Y-%m-%d")
+
+
+def channel_dir_for(root: Path | str, channel: Any) -> Path:
+    """Resolve the sanitized channel folder without creating it."""
+    return Path(root) / sanitize_component(channel, fallback="Unknown Channel")
+
+
+def transcript_dir_for(root: Path | str, channel: Any) -> Path:
+    """Resolve ``Output/<Channel>/Transcript/``."""
+    return channel_dir_for(root, channel) / TRANSCRIPT_SUBDIR
+
+
+def summary_dir_for(root: Path | str, channel: Any) -> Path:
+    """Resolve ``Output/<Channel>/Summary/`` (created by the summary writer)."""
+    return channel_dir_for(root, channel) / SUMMARY_SUBDIR
+
+
+def assets_dir_for(root: Path | str, channel: Any) -> Path:
+    """Resolve the shared ``Output/<Channel>/assets/`` folder."""
+    return channel_dir_for(root, channel) / ASSETS_SUBDIR
+
+
+def _fitted_path(
+    root: Path | str,
+    channel: Any,
+    subdir: str,
+    published: Any,
+    title: Any,
+    *,
+    tag: str | None = None,
+    extension: str = ".md",
+    max_len: int = MAX_PATH_LEN,
+) -> Path:
+    """Build a sanitized dated path, trimming the title to fit ``max_len``."""
+    directory = channel_dir_for(root, channel) / subdir
+    prefix = f"{format_date(published)} - "
+    suffix = f" [{sanitize_component(tag, fallback='Custom', max_len=40)}]" if tag is not None else ""
+    ext = extension if str(extension).startswith(".") else f".{extension}"
+    title_part = sanitize_component(title, fallback="Untitled", max_len=MAX_COMPONENT_LEN)
+
+    budget = max_len - len(str(directory)) - 1 - len(prefix) - len(suffix) - len(ext)
+    if budget < 1:
+        # Degenerate root/channel path: keep a minimal name rather than fail.
+        title_part = "X"
+    else:
+        title_part = title_part[:budget].rstrip(". ") or "Untitled"[:budget].rstrip(". ") or "X"
+    return directory / f"{prefix}{title_part}{suffix}{ext}"
+
+
+def build_transcript_path(
+    root: Path | str,
+    channel: Any,
+    published: Any,
+    title: Any,
+    *,
+    extension: str = ".md",
+    max_len: int = MAX_PATH_LEN,
+) -> Path:
+    """Build ``Output/<Channel>/Transcript/<YYYY-MM-DD - Title>.md``."""
+    return _fitted_path(
+        root, channel, TRANSCRIPT_SUBDIR, published, title,
+        extension=extension, max_len=max_len,
+    )
+
+
+def build_summary_path(
+    root: Path | str,
+    channel: Any,
+    published: Any,
+    title: Any,
+    tag: Any,
+    *,
+    extension: str = ".md",
+    max_len: int = MAX_PATH_LEN,
+) -> Path:
+    """Build ``Output/<Channel>/Summary/<YYYY-MM-DD - Title [Tag]>.md/.pdf``."""
+    return _fitted_path(
+        root, channel, SUMMARY_SUBDIR, published, title,
+        tag=str(tag if tag is not None else ""), extension=extension, max_len=max_len,
+    )
+
+
+def discover_transcripts(source: Any) -> list[Path]:
+    """Find transcript ``.md`` files from a file, a list of files, or a folder.
+
+    Supports both the v1.1 ``Output/<Channel>/Transcript/*.md`` layout and
+    legacy v1.0 ``Output/<Channel>/*.md`` files. A folder may be an ``Output``
+    root or a single channel folder. Anything under ``Summary/`` or ``assets/``
+    is ignored. Results are de-duplicated and returned in path order.
+    """
+    if source is None:
+        return []
+    candidates = source if isinstance(source, (list, tuple, set, frozenset)) else [source]
+    found: list[Path] = []
+    seen: set[str] = set()
+
+    def add(path: Path) -> None:
+        if path.suffix.lower() != ".md" or str(path) in seen:
+            return
+        seen.add(str(path))
+        found.append(path)
+
+    for candidate in candidates:
+        path = Path(candidate)
+        if path.is_dir():
+            for child in sorted(path.rglob("*.md"), key=lambda item: item.as_posix().lower()):
+                parts = [part.lower() for part in child.relative_to(path).parts]
+                if any(part in DISCOVERY_EXCLUDED_DIRS for part in parts[:-1]):
+                    continue
+                # <dir>/*.md, <dir>/Transcript/*.md, <Output>/<channel>/*.md,
+                # <Output>/<channel>/Transcript/*.md — helper folders excluded above.
+                if len(parts) in (1, 2):
+                    add(child)
+                elif len(parts) == 3 and parts[1] == TRANSCRIPT_SUBDIR.lower():
+                    add(child)
+        elif path.is_file():
+            if not any(part.lower() in DISCOVERY_EXCLUDED_DIRS for part in path.parts[:-1]):
+                add(path)
+    return found
 
 
 def _has_chapters(grouped: list[dict[str, Any]]) -> bool:
@@ -121,7 +255,8 @@ def render_markdown(
         "",
     ]
     if thumbnail_saved:
-        frontmatter.extend([f"![Thumbnail](assets/{video_id}.jpg)", ""])
+        # Transcripts live in Transcript/; thumbnails stay shared in assets/.
+        frontmatter.extend([f"![Thumbnail](../assets/{video_id}.jpg)", ""])
 
     chapters = _has_chapters(grouped)
     if chapters:
@@ -213,13 +348,12 @@ def write_all(
     )
     title = sanitize_component(_metadata_text(metadata, "title"), fallback="Untitled")
     published = format_date(metadata.get("upload_date"))
-    base_name = f"{published} - {title}"
 
     root = Path(output_root) if output_root else resolve_output_dir(config)
-    channel_dir = root / channel
-    channel_dir.mkdir(parents=True, exist_ok=True)
+    transcript_dir = transcript_dir_for(root, channel)
+    transcript_dir.mkdir(parents=True, exist_ok=True)
 
-    thumbnail = download_thumbnail(metadata, video_id, channel_dir / "assets")
+    thumbnail = download_thumbnail(metadata, video_id, assets_dir_for(root, channel))
     markdown = render_markdown(
         metadata,
         grouped,
@@ -229,7 +363,7 @@ def write_all(
         cues=cues,
     )
 
-    written = {"md": channel_dir / f"{base_name}.md"}
+    written = {"md": build_transcript_path(root, channel, published, title)}
     atomic_write_text(written["md"], markdown)
 
     append_archive(video_id)
@@ -237,5 +371,7 @@ def write_all(
     return {
         **written,
         "thumbnail": thumbnail,
-        "channel_dir": channel_dir,
+        "channel_dir": channel_dir_for(root, channel),
+        "transcript_dir": transcript_dir,
+        "summary_dir": summary_dir_for(root, channel),
     }

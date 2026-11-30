@@ -1,0 +1,10 @@
+# Runtime dependencies for YTTranscript v1.1 (no AI SDKs, no heavy binaries)
+# Install with: python -m pip install -r requirements.txt
+customtkinter>=5.2
+Pillow>=10
+requests>=2.31
+markdown==3.11.4
+
+# yt-dlp is NOT a pip dependency: it ships as the swappable external binary
+# bin/yt-dlp.exe (downloaded and SHA-256 verified separately). Node.js, Deno
+# and ffmpeg are deliberately not required.

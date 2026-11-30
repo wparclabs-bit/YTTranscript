@@ -20,6 +20,9 @@ APP_FOLDER_NAME = "YTTranscript"
 
 HARD_MAX_BATCH = 10
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+AI_PRESET_IDS = ("exhaustive", "brief", "study", "sop", "custom")
+AI_CHUNK_MIN = 8000
+AI_CHUNK_MAX = 120000
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "cooldown_min_sec": 45,
@@ -30,6 +33,16 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "output_dir": "Output",
     "strip_non_speech": True,
     "paragraph_pause_sec": 1.5,
+    # v1.1 AI summary settings. Old config.json files stay valid: missing keys
+    # are defaulted here and legacy keys are migrated in normalize_config().
+    "ai_auto_summarize": False,
+    "ai_api_base_url": "https://api.openai.com/v1",
+    "ai_api_key": "",
+    "ai_model": "gpt-4o-mini",
+    "ai_selected_preset": "exhaustive",
+    "ai_chunk_char_limit": 30000,
+    "ai_export_pdf": True,
+    "ai_overwrite_existing": False,
 }
 
 
@@ -49,6 +62,7 @@ BIN_DIR = app_root() / "bin"
 DATA_DIR = app_root() / "data"
 TEMP_DIR = DATA_DIR / "temp"
 CONFIG_PATH = DATA_DIR / "config.json"
+PROMPTS_PATH = DATA_DIR / "prompts.json"
 ARCHIVE_PATH = DATA_DIR / "archive.txt"
 ERROR_LOG_PATH = DATA_DIR / "error.log"
 YTDLP_PATH = BIN_DIR / "yt-dlp.exe"
@@ -91,6 +105,18 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
         if key in raw:
             config[key] = raw[key]
 
+    # Migrate early v1.1 config keys without dropping or breaking old files.
+    if "ai_auto_summarize" not in raw and "ai_summary_enabled" in raw:
+        config["ai_auto_summarize"] = raw["ai_summary_enabled"]
+        warnings.append("ai_summary_enabled was migrated to ai_auto_summarize")
+    if "ai_api_base_url" not in raw and "ai_api_endpoint" in raw:
+        endpoint = str(raw["ai_api_endpoint"] or "").strip()
+        config["ai_api_base_url"] = (
+            endpoint.removesuffix("/chat/completions").rstrip("/")
+            or DEFAULT_CONFIG["ai_api_base_url"]
+        )
+        warnings.append("ai_api_endpoint was migrated to ai_api_base_url")
+
     for key in ("cooldown_min_sec", "cooldown_max_sec"):
         try:
             config[key] = int(config[key])
@@ -117,7 +143,7 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
         config["max_batch_size"] = HARD_MAX_BATCH
         warnings.append(f"max_batch_size exceeded the hard cap of {HARD_MAX_BATCH}; clamped")
 
-    for key in ("use_archive", "strip_non_speech"):
+    for key in ("use_archive", "strip_non_speech", "ai_auto_summarize", "ai_export_pdf", "ai_overwrite_existing"):
         value = config[key]
         if isinstance(value, bool):
             continue
@@ -139,6 +165,35 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
     if config["paragraph_pause_sec"] < 0:
         config["paragraph_pause_sec"] = 0.0
         warnings.append("paragraph_pause_sec was negative; clamped to 0")
+
+    for key in ("ai_api_base_url", "ai_api_key", "ai_model"):
+        config[key] = str(config[key] or "").strip()
+    config["ai_api_base_url"] = config["ai_api_base_url"].rstrip("/") or DEFAULT_CONFIG["ai_api_base_url"]
+    config["ai_model"] = config["ai_model"] or DEFAULT_CONFIG["ai_model"]
+    # The API key may legitimately be empty (local Ollama / LM Studio). It is
+    # never included in a warning or log message.
+
+    preset = config["ai_selected_preset"].strip().lower() if isinstance(config["ai_selected_preset"], str) else ""
+    if preset in AI_PRESET_IDS:
+        config["ai_selected_preset"] = preset
+    else:
+        config["ai_selected_preset"] = DEFAULT_CONFIG["ai_selected_preset"]
+        if preset:
+            warnings.append(
+                f"ai_selected_preset was unknown; reset to {DEFAULT_CONFIG['ai_selected_preset']}"
+            )
+
+    try:
+        config["ai_chunk_char_limit"] = int(config["ai_chunk_char_limit"])
+    except (TypeError, ValueError):
+        config["ai_chunk_char_limit"] = DEFAULT_CONFIG["ai_chunk_char_limit"]
+        warnings.append("ai_chunk_char_limit was not a number; reset to default")
+    if config["ai_chunk_char_limit"] < AI_CHUNK_MIN:
+        config["ai_chunk_char_limit"] = AI_CHUNK_MIN
+        warnings.append(f"ai_chunk_char_limit was below {AI_CHUNK_MIN}; clamped")
+    elif config["ai_chunk_char_limit"] > AI_CHUNK_MAX:
+        config["ai_chunk_char_limit"] = AI_CHUNK_MAX
+        warnings.append(f"ai_chunk_char_limit exceeded {AI_CHUNK_MAX}; clamped")
 
     return config, warnings
 

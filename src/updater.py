@@ -16,7 +16,7 @@ from config_manager import BIN_DIR, YTDLP_PATH, log_error
 API_URL = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 CHECKSUM_URL = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS"
 HEADERS = {
-    "User-Agent": "YTTranscript-Portable/1.0",
+    "User-Agent": "YTTranscript-Portable/1.1",
     "Accept": "application/vnd.github+json",
 }
 TIMEOUT = 20

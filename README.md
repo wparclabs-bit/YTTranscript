@@ -1,6 +1,6 @@
-# YTTranscript — Portable YouTube Transcript Downloader
+# YTTranscript v1.1 — Portable YouTube Transcript & AI Summary Downloader
 
-A zero-install Windows 11 desktop app that saves a YouTube video's **original-language captions** as a rich Markdown transcript and a local JPG thumbnail. Everything stays inside one folder you can copy, move, or share.
+A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with an optional PDF export. Everything stays inside one folder you can copy, move, or share.
 
 ---
 
@@ -8,132 +8,126 @@ A zero-install Windows 11 desktop app that saves a YouTube video's **original-la
 
 - Windows 11 (x64)
 - No administrator rights, no install, no `ffmpeg`, no Node.js, no cloud service
-- Internet access for YouTube and for the optional `yt-dlp.exe` updater
+- Internet access for YouTube and, optionally, an OpenAI-compatible AI provider
+- Microsoft Edge (already on Windows 11) only if you enable PDF export
 
 ---
 
-## 1. Run the app
+## 1. Quick start
 
-1. Extract `YTTranscript-Portable-win64.zip` anywhere — a local disk or a USB drive.
-2. **Use the folder that contains `_internal\`, `bin\`, `data\`, `Output\`, and `README.md`.** Do **not** run the `YTTranscript.exe` found in a `build\` folder — that is a PyInstaller intermediate and will fail with `Failed to load Python DLL ... python312.dll`.
-3. **Keep the folder intact.** `YTTranscript.exe` looks for `bin/`, `data/`, `Output/`, `assets/`, and `_internal/` beside itself. Do not move the `.exe` out of the folder.
-3. Double-click **`YTTranscript.exe`**.
-4. Windows SmartScreen may say "Windows protected your PC". Click **More info → Run anyway**. This is expected for a new, unsigned portable executable.
-
-Correct layout check before launching:
+1. Extract **`YTTranscript-v1.1-Portable-win64.zip`** anywhere (local disk or USB drive).
+2. Use the folder containing `_internal\`, `bin\`, `data\`, `Output\`, `assets\`, and `README.md`. Do **not** run the `.exe` from a `build\` folder — that is a PyInstaller intermediate and will fail with `python312.dll` errors.
+3. Double-click **`YTTranscript.exe`**. On first launch, `data/config.json`, `data/prompts.json`, and `data/archive.txt` are created from safe defaults; no API key is ever shipped.
+4. Windows SmartScreen may warn about an unsigned portable executable: **More info → Run anyway**.
 
 ```text
 YTTranscript/
 ├── YTTranscript.exe
-├── _internal/python312.dll   <-- must exist here
-├── bin/yt-dlp.exe
-├── data/config.json
+├── _internal/python312.dll          <-- must exist here
+├── bin/yt-dlp.exe                   # swappable external engine
+├── assets/fonts/*.ttf               # Host Grotesk, Carlito x4, JetBrains Mono
+├── assets/js/mermaid.min.js         # offline diagram renderer
+├── data/                            # created at first launch; stays local
 ├── Output/
-├── assets/fonts/
 └── README.md
 ```
 
-### Folder layout
+---
+
+## 2. Output layout (v1.1)
 
 ```text
-YTTranscript/
-├── README.md                # this file
-├── YTTranscript.exe         # the application
-├── bin/
-│   └── yt-dlp.exe           # swappable download engine
-├── assets/fonts/            # bundled fonts (private, no system install)
-├── data/
-│   ├── config.json          # your settings
-│   ├── archive.txt          # downloaded video IDs (auto-resume)
-│   ├── error.log            # warnings and failures
-│   └── temp/                # short-lived caption downloads (created at runtime)
-└── Output/
-    └── {Channel Name}/
-        ├── assets/
-        │   └── {video_id}.jpg
-        └── YYYY-MM-DD - Video Title.md
+Output/<Channel>/
+├── Transcript/
+│   └── YYYY-MM-DD - Video Title.md          # ALL new transcripts
+├── Summary/
+│   ├── YYYY-MM-DD - Video Title [Exhaustive].md
+│   └── YYYY-MM-DD - Video Title [Exhaustive].pdf   # optional
+└── assets/
+    └── <video_id>.jpg                       # shared thumbnail
 ```
 
-Open **Output** from the Download Queue tab with **Open Output Folder**, or browse to `Output/<Channel Name>/` directly.
-
-### Basic use
-
-1. On the **Download Queue** tab, paste YouTube URLs (videos, Shorts, playlists, channels) or use **Load .txt File** (one URL per line; `#` lines are ignored).
-2. Click **Start Batch**. Up to 10 new videos are processed sequentially.
-3. Use **Pause** to hold after the current video finishes, **Cancel** to stop immediately, and the activity log to follow progress.
-
-Each video produces one `.md` file: a clean, readable transcript with frontmatter, chapter headings (when the video has chapters), a local thumbnail link, and clickable `[MM:SS]` timestamps that jump back to that moment on YouTube. At the end, a `## Verbatim Transcript` section keeps every original cue as a line-by-line `[MM:SS] text` record, so no caption detail is lost. Plain-text and `.srt` files are not produced.
+- New transcripts link to the shared thumbnail with `![Thumbnail](../assets/<video_id>.jpg)`.
+- Each preset writes its own `[Tag]` filename, so different summaries never overwrite each other.
+- **Backward compatible:** v1.0 transcripts at `Output/<Channel>/*.md` are never moved or rewritten; the AI Summary tab finds both layouts and skips `Summary/` and `assets/`.
 
 ---
 
-## 2. Update `bin/yt-dlp.exe`
+## 3. Download Queue tab (Tab 1)
 
-### Built-in updater (recommended)
+Paste YouTube URLs (videos, Shorts, playlists, channels) or load a `.txt` file. Up to **10 new videos** are processed **sequentially** with a randomized **45–75 s cooldown**, `--sleep-requests 1.5 --sleep-subtitles 5`, native-language captions only (manual first), and an archive-based skip list. A 429 response halts the queue immediately.
 
-1. Open the **Settings & Maintenance** tab.
-2. Click **Check & Update yt-dlp.exe**.
-3. The app reads the installed version, checks the latest GitHub release, downloads the new binary, verifies its **SHA-256** against the official `SHA2-256SUMS`, and atomically replaces `bin/yt-dlp.exe`.
-4. Nothing is replaced if the checksum does not match. If the file is locked, close any running `yt-dlp.exe` process and try again.
+- `[ ] Auto-Summarize` (unchecked by default) runs the selected preset during the existing cooldown window; only the unused cooldown time remains before the next video. The last video has no trailing cooldown.
+- Summary or PDF failures are logged as `[WARN]` and never stop the download batch.
+- **Pause**, **Cancel**, and **Open Output Folder** behave as before. Only one job (download, summary, or update) can run at a time.
 
-The update button is disabled while a batch is running so the engine cannot be replaced mid-download.
-
-### Manual replacement
-
-1. Close the app.
-2. Download `yt-dlp.exe` (Windows x64) from <https://github.com/yt-dlp/yt-dlp/releases/latest>.
-3. Replace `bin/yt-dlp.exe` with the downloaded file. Keep the filename exactly `yt-dlp.exe`.
-4. Restart the app; the version shown in the title bar updates automatically.
-
-Optionally verify the download yourself: compare its SHA-256 to the `yt-dlp.exe` line in the release's `SHA2-256SUMS` file.
+Each transcript is a clean `.md` with frontmatter, chapter headings, clickable `[MM:SS]` links, and a `## Verbatim Transcript` section. Plain-text and `.srt` files are not produced.
 
 ---
 
-## 3. Use a `cookies.txt` file (optional)
+## 4. AI Summary tab (Tab 3)
 
-Some videos need a signed-in session. To supply cookies safely:
+Select transcript **File(s)** or a **Folder** (a channel folder or `Output/` root); the app shows the discovered count. Choose a preset, optionally edit its prompt, then click **Generate Summary**.
 
-1. Open a **private window** (Chrome/Edge InPrivate or Firefox Private Window) and sign in to YouTube with the account that can access the captions you want.
-2. Install a cookie-export extension that writes the **Netscape `cookies.txt`** format (for example "Get cookies.txt LOCALLY" or "cookies.txt").
-3. While still on `youtube.com` in that private window, export the cookies and save the file as **`data/cookies.txt`** inside the YTTranscript folder.
-4. In the app, open **Settings & Maintenance → Optional Authentication**, set **Cookies Path** to `data/cookies.txt` (use **Browse** or type the path), then click **Start Batch**.
+| Preset | File tag | Purpose |
+|---|---|---|
+| Exhaustive Analyst | `[Exhaustive]` | Auto-classifies Instructional / Discussion / Keynote; executive summary, in-depth breakdown with `[MM:SS]` citations, 5–10 data points, action checklist, conditional Mermaid. |
+| Executive Brief | `[Brief]` | Core thesis, 3–5 key pillars, strategic implications, top 3 actions. |
+| Deep Study Notes | `[Study Notes]` | Concepts, mental models, examples, glossary, optional concept map. |
+| Actionable SOP / Playbook | `[SOP]` | Prerequisites, exact tools/commands, timestamped steps, verification checklist. |
+| Custom Prompt | `[Custom]` | Editable starter template. |
 
-Notes:
-
-- Only a file that exists is used; a missing path is ignored with a log entry.
-- A cookies file contains session credentials. Keep it private and never share it inside a distributed archive. A private window limits what gets written to disk.
-
----
-
-## 4. Rate-limit protection and troubleshooting
-
-The app is deliberately gentle with YouTube:
-
-- **10-video cap** per batch — no more than 10 new videos at a time.
-- **Sequential queue** — one worker thread, never parallel downloads.
-- **45–75 second randomized cooldown** between videos (adjustable, never inverted, maximum stays 10).
-- **Sub-request throttling** — every engine call includes `--sleep-requests 1.5 --sleep-subtitles 5`.
-- **Original language only** — creator captions first, then native auto-generated captions; no wildcards and no machine translations.
-- **Auto-resume** — successful IDs are written to `data/archive.txt` and skipped on later runs. Clearing the archive in Settings lets you re-download them.
-- **HTTP 429 circuit breaker** — a 429 response immediately halts the queue and alerts you. Do not retry in a tight loop; wait a while before starting again.
-
-### Where to look when something goes wrong
-
-| Symptom | What to do |
-|---|---|
-| `Failed to load Python DLL ... python312.dll` | You launched the intermediate `build\YTTranscript\YTTranscript.exe`. Delete that copy and run the exe from the extracted ZIP / `dist\YTTranscript\`, which must contain `_internal\python312.dll`. |
-| "No original captions" | The video has no original-language track; it is skipped, not failed. |
-| HTTP 429 / queue halted | Wait several minutes, then retry with fewer videos. Check `data/error.log`. |
-| Private or deleted video | Cannot be fetched; the error is logged and the queue continues. |
-| Thumbnail missing | The image is best-effort; the `.md` transcript is still saved. Check `data/error.log` for `[WARN]`. |
-| Update says "file is locked" | Close any running `yt-dlp.exe`, then retry. |
-| Settings look wrong | `data/config.json` is regenerated from defaults if missing or corrupt. |
-
-All warnings and failures go to **`data/error.log`** with a timestamp, severity, video ID, and message. Share that file when reporting a problem.
+- **Save Prompt** writes your edit to `data/prompts.json`; **Reset Default** restores the built-in text. Unsaved edits are still used when you click Generate.
+- **Map-Reduce** summarization kicks in automatically above the configurable character limit (default `30,000`, clamped to `8,000–120,000`), preserving `[MM:SS]` timestamps and exact figures.
+- Output strictly matches the **transcript's language** — never translated.
+- `[ ] Overwrite existing` is unchecked by default: an existing summary with the same tag is skipped with zero API calls; a different tag creates a new file.
+- Progress, per-file results, `[WARN]` fallbacks, and a `Succeeded / Skipped / Failed / Cancelled` summary appear in the AI activity log. **Stop** cancels between chunks.
 
 ---
 
-## Privacy and portability
+## 5. Settings & Maintenance tab (Tab 2)
+
+The settings tab scrolls so every control is reachable at small window sizes. New v1.1 section: **AI Provider & Export Settings**.
+
+- **API Base URL** — point at any OpenAI-compatible endpoint, e.g.:
+  - OpenAI `https://api.openai.com/v1`
+  - OpenRouter `https://openrouter.ai/api/v1`
+  - Gemini (OpenAI compatibility) `https://generativelanguage.googleapis.com/v1beta/openai`
+  - Local Ollama `http://localhost:11434/v1` or LM Studio `http://localhost:1234/v1`
+- **API Key** — masked by default with a **Show/Hide** toggle. Local servers accept a blank key. Your key is never written to logs, status messages, or the distributed archive.
+- **Model** — any model id offered by the chosen provider (default `gpt-4o-mini`).
+- **Test Connection** — a tiny background probe that verifies URL, auth, and model together without freezing the UI.
+- **Chunk Char Limit** — clamped to `8,000–120,000` on save; the clamped value is shown back in the field.
+- **`[x] Also export PDF`** — enabled by default.
+
+The built-in updater still verifies `yt-dlp.exe` with SHA-256 before replacing it; updates cannot overlap downloads or summaries.
+
+---
+
+## 6. Offline PDF export
+
+When enabled, each successful `.md` summary is printed with built-in Windows 11 **Microsoft Edge** in headless mode (`--headless=new`, isolated temporary profile, `CREATE_NO_WINDOW`). Styling uses bundled `Host Grotesk`, `Carlito`, and `JetBrains Mono` fonts, plus offline `assets/js/mermaid.min.js` for diagrams — no CDN, no downloads, no extra binaries.
+
+A malformed Mermaid diagram falls back to a styled code block; if Edge is missing, times out, or produces an invalid file, a `[WARN]` is logged and the `.md` summary remains intact.
+
+---
+
+## 7. Privacy and portability
 
 - Nothing is written to `%APPDATA%`, `LocalAppData`, `ProgramData`, or the Windows Registry.
-- The bundled fonts are registered privately for this process only; no system font install occurs.
-- Settings, archive, logs, and outputs all live beside `YTTranscript.exe`.
+- Bundled fonts are registered privately for the process only; no system font install occurs.
+- Settings, prompts, archive, logs, and outputs live beside `YTTranscript.exe`. The release ZIP contains **no** config, prompts, API keys, screenshots, or generated output.
+
+---
+
+## 8. Build from source (developers)
+
+```powershell
+python -m pip install -r requirements.txt
+pyinstaller --noconfirm --clean --onedir --windowed --name YTTranscript --collect-all customtkinter --paths src --exclude-module numpy src/main.py
+python scripts/package_portable.py
+```
+
+The spec (`YTTranscript.spec`) bundles all fonts, `assets/js/mermaid.min.js`, and hidden imports for the Markdown extensions. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits exclusions, and writes **`dist/YTTranscript-v1.1-Portable-win64.zip`**.
+
+Run tests with `python -m unittest discover -s tests`. Source layout: `src/` modules, `docs/` specifications and progress, `tests/` unit suites, `assets/` bundled fonts and Mermaid script.

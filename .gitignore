@@ -2,6 +2,7 @@
 dist/
 build/
 *.spec
+!YTTranscript.spec
 
 # Python bytecode
 __pycache__/
@@ -14,7 +15,12 @@ bin/yt-dlp.exe
 Output/
 data/temp/
 data/error.log
+error.log
 data/archive.txt
+
+# Local secrets: API keys, user-edited prompts and personal settings must never be committed
+data/config.json
+data/prompts.json
 
 # Dev-only design tooling and browser caches
 .taste-skill/

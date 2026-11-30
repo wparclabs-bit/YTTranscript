@@ -2,7 +2,7 @@
 
 **Purpose:** survive interruptions. This file is the authoritative record of what has been done, what is in flight, and exactly where to resume. It is updated at the end of every stage and immediately on any interruption.
 
-**Last updated:** 2026-11-30 — release v1.1 (Markdown-only) complete.
+**Last updated:** 2026-11-30 — v1.1 `feat/AI-Summary` Stage B complete (Stages A + B committed). The v1.0 release below remains signed off.
 
 > Note: historical stage entries below describe the original v1.0 three-format plan. Current behaviour is **PRD v1.1**: one rich `.md` per video with a `## Verbatim Transcript` section, plus an optional thumbnail. See `IMPLEMENTATION_DECISIONS.md` Rounds 7–8.
 
@@ -23,8 +23,13 @@
 | 7 | `main.py` | **done** | 2026-11-30 | `py_compile` OK; import OK; launch smoke PASS (fonts registered, exact fallback palette, crash guard, exit 0) |
 | 8 | Package (`dist/YTTranscript/`) | **done** | 2026-11-30 | build OK; exclusions PASS; 1043 files / 74.7 MiB; zip 45.9 MiB; frozen exe launched |
 | 9 | Final verification | **done** | 2026-11-30 | live pipeline PASS; file audit PASS; visual review PASS; release audit PASS |
+| A | v1.1 foundation (`0657261`) | **done** | 2026-11-30 | `py_compile` + imports OK; 13/13 Stage A tests PASS; layout, config schema, 5 presets |
+| B | v1.1 AI engine (`summarizer.py`) | **done** | 2026-11-30 | `py_compile` + imports OK; 22/22 tests PASS (13 Stage A + 9 mocked Stage B) |
+| C | v1.1 PDF & Mermaid (`pdf_exporter.py`) | **done** | 2026-11-30 | `py_compile` + imports OK; 35/35 tests PASS; live Edge PDF 94,427 B with rendered Mermaid |
+| D | v1.1 UI & pipeline (`gui.py`, `orchestration.py`) | **done** | 2026-11-30 | `py_compile` + imports OK; 48/48 tests PASS; 6 screenshots at 1100x720 / 960x640, zero clipping |
+| E | Package & release prep | **done** | 2026-11-30 | 48/48 tests PASS; v1.1 bundle + ZIP built; hygiene audit clean; isolated frozen launch + Mermaid PDF PASS |
 
-**Resume here:** none — **release complete and signed off**. `dist/YTTranscript/` and `dist/YTTranscript-Portable-win64.zip` are ready to ship.
+**Resume here:** v1.1 Stage E is complete on `feat/AI-Summary` — **ready for final pre-merge sign-off**. Do **not** merge to `main` or tag until the reviewer approves. The v1.0 release remains signed off; ship `dist/YTTranscript-v1.1-Portable-win64.zip` after sign-off.
 
 **Stage 0 kickoff notes:** three implementation details supplied by the user (private font registration in `main.py`, glob-based caption discovery in `ytdlp_engine.py`, and `--no-playlist` handling for `watch?v=` URLs) are recorded in [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) Round 6 and folded into the relevant stage contracts of [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
@@ -239,3 +244,67 @@
 - **Status:** **release ready (Markdown-only).**
 - **Follow-up (Round 8):** the rich `.md` layout was kept unchanged and a `## Verbatim Transcript` section with raw `[MM:SS] text` cues was appended inside the same file; the package was rebuilt again after that change.
   - Verification: `py_compile` + import OK; unit check confirmed frontmatter/TOC/heading/link layout unchanged and 2/2 raw cues appended; live video re-run produced one `.md` (6,755 B) with all 61 cues in the verbatim section plus one `.jpg`. Final package rebuilt; frozen exe launched; clean data/Output/audits; ZIP SHA-256 `4909e764f6cba49f4b2cbfc757a03ef46a0cabb8f9e0612c6646d6d497b94f3f`, 48,169,522 bytes, `YTTranscript/README.md` present, `testzip()` clean.
+
+---
+
+## v1.1 — Stage A — Foundation — **done** (`0657261`)
+
+- **Date:** 2026-11-30
+- **Prep commit `ff1c984`:** `.gitignore` hardened (`data/prompts.json`, `error.log`), `docs/PRD_v1.1_AI_Summary.md` created, `AGENTS.md` v1.1 guardrails added.
+- **Files created/modified:** `src/exporters.py` (segregated `Transcript/`, `Summary/`, shared `assets/`; `../assets/` thumbnail links; sanitized ≤240-char `[Tag]` paths; legacy + new transcript discovery), `src/config_manager.py` (8 AI defaults, normalization/clamps, legacy key migration, `PROMPTS_PATH`), `src/prompt_manager.py` (5 built-in presets, load/edit/save/reset, auto-created `data/prompts.json`), `tests/test_stage_a.py`.
+- **Verification:** `py_compile` all `src/*.py` OK; imports OK; `unittest discover` **13/13 PASS**.
+- **Notes:** legacy v1.0 `Output/<Channel>/*.md` transcripts are never moved or rewritten; `data/prompts.json` is gitignored with defaults in code.
+- **Next:** Stage B.
+
+---
+
+## v1.1 — Stage B — AI Engine — **done** (this commit)
+
+- **Date:** 2026-11-30
+- **Files created:** `src/summarizer.py`, `tests/test_stage_b.py`.
+- **Files modified:** `docs/PROGRESS.md`.
+- **Scope:** `ParsedTranscript`, `SummaryResult`, `ConnectionTestResult`; generic OpenAI-compatible `requests` client with secret-safe errors; `test_connection()` probe; transcript `.md` reader for new/legacy/plain layouts; paragraph/timestamp-aware chunking with hard-slice fallback; single-pass and Map-Reduce with bounded hierarchical reduce (max 2 extra levels); strict same-language instruction in map and reduce prompts; cancellation checks before every API call and before writing; overwrite/skip before any HTTP call; atomic UTF-8 summary writer; `summarize_file()` and batch `summarize_paths()`.
+- **Verification:** `py_compile` all `src/*.py` OK; imports OK; `unittest discover` **22/22 PASS** (13 Stage A + 9 Stage B); 100% mocked HTTP — no live network calls; sentinel API key never appears in returned messages or callback logs.
+- **Edge cases handled:** YAML-quoted frontmatter, timestamped chunk boundaries, transient `429/500/502/503/504` retry with backoff and fast-fail `400/401/403/404`, empty API key for Ollama/LM Studio, already-complete `/chat/completions` URLs, missing thumbnails, event/callable/bool cancellation, legacy and new channel layouts in batch discovery.
+- **Not touched:** `gui.py`, `pdf_exporter.py` (Stage C), `requirements.txt`, and all Stage A contracts.
+- **Next (at the time):** Stage C — PDF & Mermaid Engine, after review.
+
+---
+
+## v1.1 — Stage C — PDF & Mermaid Engine — **done** (this commit)
+
+- **Date:** 2026-11-30
+- **Files created:** `src/pdf_exporter.py`, `tests/test_stage_c.py`, four Carlito OFL TTFs in `assets/fonts/`, pinned offline `assets/js/mermaid.min.js` (Mermaid 8.14.0 UMD/IIFE, classic `<script>` compatible), `requirements.txt` (adds pure-Python `markdown==3.11.4`, installed in the active environment).
+- **Files modified:** `docs/PROGRESS.md`.
+- **Scope:** `PdfExportResult`; resource resolution with `sys._MEIPASS` / `app_root()` fallback; Markdown → styled HTML via `markdown` (`fenced_code`, `tables`, `sane_lists`, `attr_list`); absolute `file:///` rewriting of existing relative thumbnails; six bundled `@font-face` declarations (Host Grotesk / Carlito × 4 / JetBrains Mono) with Segoe UI + Microsoft YaHei fallbacks and no Times New Roman; print CSS (`@page`, wrapping tables, break-avoid rules); Mermaid script + boot injected only for diagram blocks with per-diagram `try/catch` fallback to a styled code block; headless Edge export with isolated temp profile, `CREATE_NO_WINDOW`, timeout, `%PDF-` validation and atomic target replacement; `[WARN]` fallback that never modifies the `.md`.
+- **Verification:** `py_compile` all `src/*.py` OK; imports OK; full `unittest discover` **35/35 PASS** (13 Stage A + 9 Stage B + 13 Stage C). Live Edge tests **ran** (msedge.exe found at the standard Windows 11 path): valid bilingual Markdown + table + `[MM:SS]` + thumbnail + flowchart produced a **94,427-byte** PDF; DOM dump confirmed `<div class="mermaid"><svg…>` and no surviving raw Mermaid code block; intentionally broken Mermaid still produced a **93,543-byte** PDF; no temporary profile directories remained.
+- **Edge cases handled:** missing/broken thumbnails, no-diagram summaries, malformed Mermaid, missing Edge, non-zero exit, timeout, empty/invalid PDF output, unreadable Markdown, cross-drive atomic copy, frozen-bundle asset locations.
+- **Not touched:** `gui.py`, `src/summarizer.py`, `src/exporters.py`, `src/config_manager.py`, `src/prompt_manager.py`, PyInstaller `.spec`/build scripts.
+- **Next (at the time):** Stage D — UI & Pipeline Wiring, after review.
+
+---
+
+## v1.1 — Stage D — UI & Pipeline Wiring — **done** (this commit)
+
+- **Date:** 2026-11-30
+- **Files created:** `src/orchestration.py` (shared `JobController`, cooldown-window runner, secret-safe AI/PDF failure isolation, prompt/chunk helpers), `tests/test_stage_d.py`.
+- **Files modified:** `src/gui.py`, `docs/PROGRESS.md`.
+- **Scope:** one thread-safe job lock across Tab 1 downloads, Tab 3 summaries and Tab 2 updates with defensive rejection and `finally` release; every UI change routed through the existing `schedule()`/`after(0, ...)` queue; Tab 1 `Auto-Summarize` + preset selector running inside the remaining 45–75 s cooldown (no trailing cooldown for the last video); Tab 2 wrapped in `CTkScrollableFrame` with AI provider/export settings, masked API key + Show/Hide toggle, background Test Connection, clamped chunk limit, PDF checkbox; new Tab 3 with file/folder discovery, 5 presets, editable prompt with Save/Reset Default, unsaved-prompt pass-through, overwrite checkbox, progress/status/log and Stop; `minsize(960, 640)` and private font/palette language preserved.
+- **Verification:** `py_compile` all `src/*.py` OK; imports OK; full `unittest discover` **48/48 PASS** (13 Stage A + 9 Stage B + 13 Stage C + 13 Stage D); zero live network calls in Stage D tests. Real Tk geometry test at **1100×720** and **960×640** across all 3 tabs: `minsize=(960,640)`, all key controls mapped with positive dimensions and no right/bottom clipping (Tab 2 checked against its scroll canvas), fixed CTkTabview row-weight drift so the tab strip stays at the top. Six PNG captures in gitignored `data/temp/stage_d_screenshots/` were visually reviewed: clean alignment, readable hierarchy, no clipped text/buttons.
+- **Edge cases handled:** summary error or `[WARN]` PDF never aborts the download batch; cancellation across cooldown, chunks and window close; overlapping job starts rejected; API key scrubbed from logs/status; lock released on exceptions; stale `after()` callbacks cancelled on close.
+- **Not touched:** PyInstaller `.spec`/build scripts, `README.md`, and Stage A–C modules (`exporters.py`, `config_manager.py`, `prompt_manager.py`, `summarizer.py`, `pdf_exporter.py`).
+- **Next (at the time):** Stage E — Package & Merge, after review.
+
+---
+
+## v1.1 — Stage E — Packaging & Release Prep — **done** (this commit)
+
+- **Date:** 2026-11-30
+- **Files modified:** `requirements.txt`, `README.md`, `YTTranscript.spec` (now explicitly tracked via a `!YTTranscript.spec` exception in `.gitignore`), `scripts/package_portable.py`, `src/gui.py` and `src/updater.py` (v1.1 title / User-Agent only), `docs/PROGRESS.md`.
+- **Requirements audit:** `customtkinter`, `Pillow`, `requests`, `markdown==3.11.4` cover every third-party import; `yt-dlp` remains the external swappable `bin/yt-dlp.exe`, not a pip dependency.
+- **Build:** `pyinstaller --noconfirm --clean YTTranscript.spec` (spec bundles all 6 fonts, offline `mermaid.min.js`, and hiddenimports for `fenced_code`, `tables`, `sane_lists`, `attr_list`), then `python scripts/package_portable.py`.
+- **Artifacts:** `dist/YTTranscript/` — 1,063 files / 90,587,863 bytes (86.4 MiB), exe 6,923,534 bytes; `dist/YTTranscript-v1.1-Portable-win64.zip` — 54,294,122 bytes (51.8 MiB), 1,140 entries, `testzip()` clean.
+- **Hygiene audit:** all four `Carlito-*.ttf`, `HostGrotesk-Variable.ttf`, `JetBrainsMono-Variable.ttf` and `assets/js/mermaid.min.js` present (both at portable root and in `_internal/`); zero `config.json`, `prompts.json`, `error.log`, `archive.txt`, screenshots, `Output/` files, `tests/` or `.git/` entries. `data/` and `Output/` ship empty.
+- **Isolated frozen verification (outside the repo, `%TEMP%\yttranscript_v11_smoke\`, deleted afterward):** frozen exe stayed running for 10 s with window title `YT Transcript Downloader (Portable) v1.1`, no `error.log`, auto-created `data/config.json` (all 8 v1.1 defaults) and `data/prompts.json` (5 preset IDs). Bundled-asset PDF smoke resolved fonts/Mermaid from `_internal/assets/`, exported a valid bilingual summary PDF with table, `[02:15]` and thumbnail (**74,950 bytes**, `%PDF-1.4`), and Edge DOM confirmed `<div class="mermaid"><svg…>` with no surviving raw code block.
+- **Verification:** `py_compile` all `src/*.py` OK; full suite **48/48 PASS** (13 A + 9 B + 13 C + 13 D).
+- **Status:** ready for final review. **Not merged to `main`, no tag created.**

@@ -188,8 +188,13 @@ class BatchWorker(threading.Thread):
             self._schedule(lambda: self.app.append_log(f"[AI] {scrub(message, config)}", "AI"))
 
         def log(message: str) -> None:
-            level = "WARN" if "[WARN]" in message else "AI"
-            self._schedule(lambda: self.app.append_log(scrub(message, config), level))
+            clean = scrub(message, config)
+            level = "WARN" if clean.startswith("[WARN]") else "AI"
+            self._schedule(
+                lambda clean=clean, level=level: self.app.append_log(
+                    clean.removeprefix("[WARN] "), level
+                )
+            )
 
         def work() -> None:
             run_post_download_ai(
@@ -331,13 +336,11 @@ class SummaryWorker(threading.Thread):
                     self._emit(f"Saved: {result.summary_path}", "OK")
                     if self.config.get("ai_export_pdf"):
                         try:
-                            pdf = pdf_exporter.export_markdown_to_pdf(
-                                result.summary_path,
-                                log_cb=lambda message="": self._emit(
-                                    message, "WARN" if "[WARN]" in message else "AI"
-                                ),
+                            pdf = pdf_exporter.export_markdown_to_pdf(result.summary_path)
+                            self._emit(
+                                f"[PDF] {pdf.message.removeprefix('[WARN] ')}",
+                                "OK" if pdf.ok else "WARN",
                             )
-                            self._emit(f"[PDF] {pdf.message}", "OK" if pdf.ok else "WARN")
                         except Exception as exc:
                             self._emit(f"[WARN] PDF export failed: {exc}; Markdown intact", "WARN")
                 elif status == "skipped":

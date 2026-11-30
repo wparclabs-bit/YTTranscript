@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import types
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,7 @@ SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+import orchestration  # noqa: E402
 import pdf_exporter  # noqa: E402
 
 VIDEO_ID = "demo123"
@@ -129,6 +131,9 @@ class PdfExportTests(unittest.TestCase):
         self.fake_edge = Path(tempfile.gettempdir()) / "ytc-msedge.exe"
         self.fake_edge.write_bytes(b"fake")
         self.addCleanup(self.fake_edge.unlink, missing_ok=True)
+        wait_patcher = patch.object(pdf_exporter, "PDF_WRITE_WAIT_SEC", 0.0)
+        wait_patcher.start()
+        self.addCleanup(wait_patcher.stop)
 
     def _run_success(self, cmd, **kwargs):
         self.cmd = cmd
@@ -151,8 +156,9 @@ class PdfExportTests(unittest.TestCase):
         self.assertEqual(logs, [])
         for token in (
             "--headless=new", "--disable-gpu", "--no-first-run",
-            "--no-default-browser-check", "--allow-file-access-from-files",
-            "--no-pdf-header-footer", "--virtual-time-budget=6000",
+            "--no-default-browser-check", "--disable-extensions",
+            "--allow-file-access-from-files", "--print-to-pdf-no-header",
+            "--virtual-time-budget=6000",
         ):
             self.assertIn(token, self.cmd)
         for prefix in ("--user-data-dir=", "--print-to-pdf="):
@@ -239,6 +245,90 @@ class PdfExportTests(unittest.TestCase):
         self.assertTrue(result.message.startswith("[WARN]"))
         run.assert_not_called()
 
+    def test_uri_encodes_spaces_and_brackets_and_profile_is_fresh(self):
+        named = self.summary_dir / "2026-01-12 - EXPORT QnA [Exhaustive].md"
+        named.write_text(self.original, encoding="utf-8")
+        seen: list[list[str]] = []
+
+        def capture(cmd, **kwargs):
+            seen.append(list(cmd))
+            destination = next(a.split("=", 1)[1] for a in cmd if a.startswith("--print-to-pdf="))
+            Path(destination).write_bytes(b"%PDF-1.4\n" + b"x" * 2048)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with patch.object(pdf_exporter, "find_msedge", return_value=self.fake_edge), \
+             patch.object(pdf_exporter.subprocess, "run", side_effect=capture):
+            result = pdf_exporter.export_markdown_to_pdf(named, named.with_suffix(".pdf"))
+            result2 = pdf_exporter.export_markdown_to_pdf(named, named.with_suffix(".pdf"))
+        self.assertTrue(result.ok and result2.ok)
+        uri = seen[0][-1]
+        self.assertTrue(uri.startswith("file:///"), uri)
+        self.assertIn("%20", uri)
+        self.assertIn("%5B", uri)
+        self.assertIn("%5D", uri)
+        profiles = [next(a for a in cmd if a.startswith("--user-data-dir=")) for cmd in seen]
+        self.assertNotEqual(profiles[0], profiles[1])
+        self.assertTrue(all(not Path(p.split("=", 1)[1]).exists() for p in profiles))
+
+    def test_falls_back_to_plain_headless_when_new_mode_writes_no_pdf(self):
+        calls: list[list[str]] = []
+
+        def fake(cmd, **kwargs):
+            calls.append(list(cmd))
+            if cmd[1] == "--headless=new":
+                return subprocess.CompletedProcess(cmd, 0, "", "no output")
+            destination = next(a.split("=", 1)[1] for a in cmd if a.startswith("--print-to-pdf="))
+            Path(destination).write_bytes(b"%PDF-1.4\n" + b"x" * 2048)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with patch.object(pdf_exporter, "find_msedge", return_value=self.fake_edge), \
+             patch.object(pdf_exporter.subprocess, "run", side_effect=fake):
+            result = pdf_exporter.export_markdown_to_pdf(self.md_path, self.pdf_path)
+        self.assertTrue(result.ok)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][1], "--headless=new")
+        self.assertEqual(calls[1][1], "--headless")
+        # Each headless mode gets its own clean profile, so a lock left by the
+        # first attempt cannot make the fallback exit without writing a PDF.
+        profiles = [next(a for a in cmd if a.startswith("--user-data-dir=")) for cmd in calls]
+        self.assertNotEqual(profiles[0], profiles[1])
+        self.assertTrue(all(not Path(p.split("=", 1)[1]).exists() for p in profiles))
+
+    def test_failure_logs_stderr_and_returncode_to_error_log(self):
+        def failing(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 23, "", "edge diagnostic detail")
+
+        with patch.object(pdf_exporter, "find_msedge", return_value=self.fake_edge), \
+             patch.object(pdf_exporter.subprocess, "run", side_effect=failing), \
+             patch.object(pdf_exporter, "log_error") as log_error:
+            result = pdf_exporter.export_markdown_to_pdf(
+                self.md_path, self.pdf_path, log_cb=lambda message: None
+            )
+        self.assertFalse(result.ok)
+        self.assertEqual(result.message.count("[WARN]"), 1)
+        report = " ".join(str(call) for call in log_error.call_args_list)
+        self.assertIn("23", report)
+        self.assertIn("edge diagnostic detail", report)
+
+
+class SingleWarningTests(unittest.TestCase):
+    def test_pdf_failure_is_logged_once(self):
+        logs: list[str] = []
+        with patch.object(
+            orchestration, "export_markdown_to_pdf",
+            return_value=pdf_exporter.PdfExportResult(False, None, "[WARN] Edge missing"),
+        ):
+            ok = orchestration.run_post_download_ai(
+                Path("summary.md"),
+                {"ai_export_pdf": True},
+                log_cb=logs.append,
+                summarize_fn=lambda *a, **k: types.SimpleNamespace(
+                    status="success", summary_path=Path("summary.md"), message=""
+                ),
+            )
+        self.assertTrue(ok)
+        self.assertEqual(logs, ["[WARN] Edge missing"])
+
 
 @unittest.skipUnless(pdf_exporter.find_msedge() is not None, "msedge.exe not found")
 class LiveEdgeTests(unittest.TestCase):
@@ -320,6 +410,27 @@ not valid syntax >>>
 """
         _, _, result = self._export("2026-11-30 - Broken Diagram [Brief].md", broken)
         self.assertTrue(result.ok, result.message)
+
+    def test_live_pdf_with_edge_already_running_and_bracketed_path(self):
+        edge = pdf_exporter.find_msedge()
+        background_profile = Path(tempfile.mkdtemp(prefix="ytc-bg-edge-"))
+        self.addCleanup(shutil.rmtree, background_profile, True)
+        background = subprocess.Popen(
+            [str(edge), "--no-first-run", f"--user-data-dir={background_profile}", "about:blank"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0,
+        )
+        self.addCleanup(lambda: background.terminate() if background.poll() is None else None)
+        import time
+        time.sleep(1.0)
+        _, pdf_path, result = self._export(
+            "2026-01-12 - EXPORT QnA with Nicholas Dennis 11 Januari 2026 [Exhaustive].md",
+            _summary_markdown(),
+        )
+        self.assertTrue(result.ok, result.message)
+        self.assertGreater(pdf_path.stat().st_size, 0)
+        background.terminate()
+        background.wait(timeout=10)
 
 
 if __name__ == "__main__":

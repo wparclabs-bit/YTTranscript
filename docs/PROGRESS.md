@@ -336,3 +336,12 @@
 - **Files modified:** `src/gui.py`, `docs/PROGRESS.md`; **tests updated:** `tests/test_model_dropdown.py` (+3 close/daemon tests).
 - **Root cause:** cancelling *all* pending `after()` scripts broke CustomTkinter's `destroy()` (`can't delete Tcl command`), and `quit()` was never called. Fix: track only our own `after(0, ...)` IDs, cancel those defensively, then call `quit()` followed by `destroy()` unconditionally at the end of `on_close()`; every teardown step is wrapped in `try/except`. All five worker types (`BatchWorker`, `SummaryWorker`, update, Test Connection, Fetch Models) are `daemon=True`.
 - **Verified:** the registered `WM_DELETE_WINDOW` handler destroys the window both idle and busy; full suite **66/66 PASS**; `py_compile` OK; 1100×720 / 960×640 geometry still clean. `Save AI Settings` + dropdown auto-save persist key/model with chunk clamping and no key leakage. Portable bundle rebuilt after the fix.
+
+---
+
+## Headless Edge PDF hardening — **done** (on `main`)
+
+- **Files modified:** `src/pdf_exporter.py`, `src/gui.py`, `src/orchestration.py`, `docs/PROGRESS.md`; **tests updated:** `tests/test_stage_c.py` (+5 cases).
+- **Investigation:** Edge can return `returncode=0` almost immediately without writing a PDF (startup boost / an already-open Edge hijacking the print), and the old code checked the output instantly and omitted `stderr` diagnostics. Two callers also re-logged the already `[WARN]`-prefixed PDF message, producing `[WARN] [WARN] ...` and `[WARN] [PDF] [WARN] ...`.
+- **Fix:** brand-new isolated `--user-data-dir` per attempt, HTML temp filename preserves the source stem so `Path.resolve().as_uri()` encodes spaces/brackets, explicit modern flags (`--headless`, `--disable-gpu`, `--disable-extensions`, `--print-to-pdf-no-header`, ...), primary `--headless=new` with automatic fallback to `--headless`, short polling for the PDF file after process exit, and `returncode`/`stderr` diagnostics written to `data/error.log`. Callers now strip the prefix and emit exactly one warning line.
+- **Verified:** `py_compile` OK; full suite **71/71 PASS**; live smoke with a background Edge window and the exact `... [Exhaustive].md` filename produced a 55,876-byte `%PDF-` file in ~0.94 s with zero warnings. Portable bundle rebuilt.

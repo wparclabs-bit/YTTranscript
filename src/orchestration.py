@@ -151,10 +151,11 @@ def run_post_download_ai(
     summary_path = getattr(result, "summary_path", None)
     if config.get("ai_export_pdf") and summary_path:
         try:
-            pdf = (pdf_fn or export_markdown_to_pdf)(summary_path, log_cb=say)
+            # pdf_exporter already puts [WARN] in its message; log it once here.
+            pdf = (pdf_fn or export_markdown_to_pdf)(summary_path)
             if not getattr(pdf, "ok", False):
                 detail = scrub(getattr(pdf, "message", "PDF export failed"), config)
-                say(detail if detail.startswith("[WARN]") else "[WARN] " + detail)
+                say("[WARN] " + detail.removeprefix("[WARN] "))
         except Exception as exc:
             say("[WARN] PDF export failed; Markdown summary is intact: " + scrub(exc, config))
     return True

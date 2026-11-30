@@ -14,15 +14,19 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import markdown
 
-from config_manager import app_root
+from config_manager import app_root, log_error
 
 MERMAID_RELATIVE = "js/mermaid.min.js"
+EDGE_HEADLESS_MODES = ("--headless=new", "--headless")
+PDF_WRITE_WAIT_SEC = 3.0
+PDF_WRITE_POLL_SEC = 0.1
 FONT_FILES = {
     "host": "HostGrotesk-Variable.ttf",
     "carlito": "Carlito-Regular.ttf",
@@ -251,46 +255,92 @@ def export_markdown_to_pdf(
         return _warn("Microsoft Edge was not found; kept the Markdown summary.", log_cb)
 
     work_dir = tempfile.mkdtemp(prefix="yttranscript-pdf-")
-    temp_html = Path(work_dir) / "summary.html"
+    # Keep the source stem (spaces and [Tag] brackets included) in the temp
+    # HTML name so Path.as_uri() encoding is exercised on real filenames.
+    temp_html = Path(work_dir) / f"{source.stem[:80]}.html"
     temp_pdf = Path(work_dir) / "summary.pdf"
-    profile = Path(work_dir) / "profile"
     temporary_target = destination.with_name(destination.name + ".tmp")
+    options: dict[str, object] = {
+        "timeout": timeout,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+    }
+    if sys.platform == "win32":
+        options["creationflags"] = subprocess.CREATE_NO_WINDOW
+
+    def diagnostic(text: Any) -> str:
+        return " ".join(str(text or "").split())[-400:]
+
     try:
         temp_html.write_text(html, encoding="utf-8")
-        command = [
-            str(edge),
-            "--headless=new",
-            "--disable-gpu",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--allow-file-access-from-files",
-            f"--user-data-dir={profile}",
-            "--no-pdf-header-footer",
-        ]
-        if "language-mermaid" in html:
-            command.append("--virtual-time-budget=6000")
-        command.extend([f"--print-to-pdf={temp_pdf}", temp_html.as_uri()])
+        diagnostics: list[str] = []
 
-        options: dict[str, object] = {
-            "timeout": timeout,
-            "stdout": subprocess.PIPE,
-            "stderr": subprocess.PIPE,
-            "text": True,
-            "encoding": "utf-8",
-            "errors": "replace",
-        }
-        if sys.platform == "win32":
-            options["creationflags"] = subprocess.CREATE_NO_WINDOW
+        for mode in EDGE_HEADLESS_MODES:
+            # A brand-new profile per attempt prevents an already-running Edge
+            # or Startup Boost from hijacking the headless print into its own
+            # window, and leaves no lock behind for the fallback mode. The whole
+            # work_dir (profiles included) is removed in the finally block.
+            profile = Path(tempfile.mkdtemp(dir=work_dir, prefix="profile-"))
+            command = [
+                str(edge),
+                mode,
+                "--disable-gpu",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-extensions",
+                "--allow-file-access-from-files",
+                f"--user-data-dir={profile}",
+                "--print-to-pdf-no-header",
+            ]
+            if "language-mermaid" in html:
+                command.append("--virtual-time-budget=6000")
+            command.extend([f"--print-to-pdf={temp_pdf}", temp_html.resolve().as_uri()])
 
-        completed = subprocess.run(command, **options)  # type: ignore[arg-type]
-        if completed.returncode != 0:
-            detail = " ".join(str(completed.stderr or "").split())[-300:]
-            return _warn(f"Microsoft Edge failed (exit {completed.returncode}): {detail}", log_cb)
+            try:
+                completed = subprocess.run(command, **options)  # type: ignore[arg-type]
+            except subprocess.TimeoutExpired as exc:
+                try:
+                    log_error("-", f"[WARN] PDF export timed out after {timeout}s: {diagnostic(exc.stderr)}")
+                except Exception:
+                    pass
+                raise
 
-        if not temp_pdf.is_file() or temp_pdf.stat().st_size == 0:
-            return _warn("Microsoft Edge produced no PDF; kept the Markdown summary.", log_cb)
+            # Edge can exit before its print child finishes writing the file.
+            deadline = time.monotonic() + PDF_WRITE_WAIT_SEC
+            while not temp_pdf.is_file() and time.monotonic() < deadline:
+                time.sleep(PDF_WRITE_POLL_SEC)
+            if temp_pdf.is_file():
+                break
+            diagnostics.append(
+                f"{mode} exit={completed.returncode} stderr={diagnostic(completed.stderr)}"
+            )
+            temp_pdf.unlink(missing_ok=True)
+        else:
+            report = " | ".join(diagnostics)
+            try:
+                log_error("-", f"[WARN] PDF export produced no PDF: {report}")
+            except Exception:
+                pass
+            return _warn(
+                f"Microsoft Edge produced no PDF; kept the Markdown summary. Diagnostics: {report}",
+                log_cb,
+            )
+
+        if temp_pdf.stat().st_size == 0:
+            try:
+                log_error("-", "[WARN] PDF export produced an empty PDF; kept the Markdown summary.")
+            except Exception:
+                pass
+            return _warn("Microsoft Edge produced an empty PDF; kept the Markdown summary.", log_cb)
         with open(temp_pdf, "rb") as handle:
             if handle.read(5) != b"%PDF-":
+                try:
+                    log_error("-", "[WARN] PDF export produced an invalid PDF; kept the Markdown summary.")
+                except Exception:
+                    pass
                 return _warn("Microsoft Edge produced an invalid PDF; kept the Markdown summary.", log_cb)
 
         destination.parent.mkdir(parents=True, exist_ok=True)

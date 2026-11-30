@@ -26,8 +26,9 @@
 | A | v1.1 foundation (`0657261`) | **done** | 2026-11-30 | `py_compile` + imports OK; 13/13 Stage A tests PASS; layout, config schema, 5 presets |
 | B | v1.1 AI engine (`summarizer.py`) | **done** | 2026-11-30 | `py_compile` + imports OK; 22/22 tests PASS (13 Stage A + 9 mocked Stage B) |
 | C | v1.1 PDF & Mermaid (`pdf_exporter.py`) | **done** | 2026-11-30 | `py_compile` + imports OK; 35/35 tests PASS; live Edge PDF 94,427 B with rendered Mermaid |
+| D | v1.1 UI & pipeline (`gui.py`, `orchestration.py`) | **done** | 2026-11-30 | `py_compile` + imports OK; 48/48 tests PASS; 6 screenshots at 1100x720 / 960x640, zero clipping |
 
-**Resume here:** v1.1 Stage C is committed on `feat/AI-Summary` — next is **Stage D (UI & Pipeline Wiring)**, only after review. The v1.0 release remains **complete and signed off**; `dist/YTTranscript/` and `dist/YTTranscript-Portable-win64.zip` are ready to ship.
+**Resume here:** v1.1 Stage D is committed on `feat/AI-Summary` — next is **Stage E (Package & Merge)**, only after review. The v1.0 release remains **complete and signed off**; `dist/YTTranscript/` and `dist/YTTranscript-Portable-win64.zip` are ready to ship.
 
 **Stage 0 kickoff notes:** three implementation details supplied by the user (private font registration in `main.py`, glob-based caption discovery in `ytdlp_engine.py`, and `--no-playlist` handling for `watch?v=` URLs) are recorded in [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) Round 6 and folded into the relevant stage contracts of [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
@@ -278,4 +279,17 @@
 - **Verification:** `py_compile` all `src/*.py` OK; imports OK; full `unittest discover` **35/35 PASS** (13 Stage A + 9 Stage B + 13 Stage C). Live Edge tests **ran** (msedge.exe found at the standard Windows 11 path): valid bilingual Markdown + table + `[MM:SS]` + thumbnail + flowchart produced a **94,427-byte** PDF; DOM dump confirmed `<div class="mermaid"><svg…>` and no surviving raw Mermaid code block; intentionally broken Mermaid still produced a **93,543-byte** PDF; no temporary profile directories remained.
 - **Edge cases handled:** missing/broken thumbnails, no-diagram summaries, malformed Mermaid, missing Edge, non-zero exit, timeout, empty/invalid PDF output, unreadable Markdown, cross-drive atomic copy, frozen-bundle asset locations.
 - **Not touched:** `gui.py`, `src/summarizer.py`, `src/exporters.py`, `src/config_manager.py`, `src/prompt_manager.py`, PyInstaller `.spec`/build scripts.
-- **Next:** Stage D — UI & Pipeline Wiring, after review.
+- **Next (at the time):** Stage D — UI & Pipeline Wiring, after review.
+
+---
+
+## v1.1 — Stage D — UI & Pipeline Wiring — **done** (this commit)
+
+- **Date:** 2026-11-30
+- **Files created:** `src/orchestration.py` (shared `JobController`, cooldown-window runner, secret-safe AI/PDF failure isolation, prompt/chunk helpers), `tests/test_stage_d.py`.
+- **Files modified:** `src/gui.py`, `docs/PROGRESS.md`.
+- **Scope:** one thread-safe job lock across Tab 1 downloads, Tab 3 summaries and Tab 2 updates with defensive rejection and `finally` release; every UI change routed through the existing `schedule()`/`after(0, ...)` queue; Tab 1 `Auto-Summarize` + preset selector running inside the remaining 45–75 s cooldown (no trailing cooldown for the last video); Tab 2 wrapped in `CTkScrollableFrame` with AI provider/export settings, masked API key + Show/Hide toggle, background Test Connection, clamped chunk limit, PDF checkbox; new Tab 3 with file/folder discovery, 5 presets, editable prompt with Save/Reset Default, unsaved-prompt pass-through, overwrite checkbox, progress/status/log and Stop; `minsize(960, 640)` and private font/palette language preserved.
+- **Verification:** `py_compile` all `src/*.py` OK; imports OK; full `unittest discover` **48/48 PASS** (13 Stage A + 9 Stage B + 13 Stage C + 13 Stage D); zero live network calls in Stage D tests. Real Tk geometry test at **1100×720** and **960×640** across all 3 tabs: `minsize=(960,640)`, all key controls mapped with positive dimensions and no right/bottom clipping (Tab 2 checked against its scroll canvas), fixed CTkTabview row-weight drift so the tab strip stays at the top. Six PNG captures in gitignored `data/temp/stage_d_screenshots/` were visually reviewed: clean alignment, readable hierarchy, no clipped text/buttons.
+- **Edge cases handled:** summary error or `[WARN]` PDF never aborts the download batch; cancellation across cooldown, chunks and window close; overlapping job starts rejected; API key scrubbed from logs/status; lock released on exceptions; stale `after()` callbacks cancelled on close.
+- **Not touched:** PyInstaller `.spec`/build scripts, `README.md`, and Stage A–C modules (`exporters.py`, `config_manager.py`, `prompt_manager.py`, `summarizer.py`, `pdf_exporter.py`).
+- **Next:** Stage E — Package & Merge, after review.

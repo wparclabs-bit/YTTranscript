@@ -30,7 +30,7 @@
 | E | Package & release prep | **done** | 2026-11-30 | 48/48 tests PASS; v1.1 bundle + ZIP built; hygiene audit clean; isolated frozen launch + Mermaid PDF PASS |
 | F | `feat/model-dropdown` | **done** | 2026-11-30 | 61/61 tests PASS; editable model combobox + Fetch Models; geometry PASS at 1100x720 / 960x640 |
 
-**Resume here:** `feat/model-dropdown` is complete and awaiting review. `main` remains at the v1.1 merge/tag (`1211ba5`, `v1.1`); do not push or merge this branch until approved.
+**Resume here:** `feat/model-dropdown` is approved and being merged into `main`; after the merge, refresh the portable bundle and stop (no push, no branch deletion). v1.1 remains tagged at `v1.1` on the earlier merge commit `1211ba5`.
 
 **Stage 0 kickoff notes:** three implementation details supplied by the user (private font registration in `main.py`, glob-based caption discovery in `ytdlp_engine.py`, and `--no-playlist` handling for `watch?v=` URLs) are recorded in [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) Round 6 and folded into the relevant stage contracts of [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
@@ -315,7 +315,7 @@
 ## `feat/model-dropdown` — Fetch Models + editable model dropdown — **done**
 
 - **Date:** 2026-11-30
-- **Branch:** `feat/model-dropdown` from `main` (`v1.1`), one commit, no merge.
+- **Branch:** `feat/model-dropdown` from `main` (`v1.1`); change commit `8d64268`, approved for merge into `main` on 2026-11-30.
 - **Files modified:** `src/summarizer.py` (`FetchModelsResult`, `_build_models_url`, `fetch_models`), `src/gui.py` (editable `CTkComboBox` for Model + `Fetch Models` button, background fetch with shared busy-state and secret-safe inline status), `docs/PROGRESS.md`.
 - **Files created:** `tests/test_model_dropdown.py` (13 mocked/Tk tests).
 - **Verification:** `py_compile` all `src/*.py` OK; full suite **61/61 PASS** (48 existing + 13 new). Geometry checks at **1100×720** and **960×640** confirm the Model combobox and Fetch Models button map with positive dimensions and no right-edge clipping inside the scrollable Tab 2; a visual capture of the scrolled AI settings row confirmed clean alignment.

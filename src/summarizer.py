@@ -44,6 +44,7 @@ TRANSIENT_STATUSES = {429, 500, 502, 503, 504}
 FATAL_STATUSES = {400, 401, 403, 404}
 SUMMARIZE_TIMEOUT = (15, 180)
 PROBE_TIMEOUT = (10, 25)
+MODELS_TIMEOUT = (10, 25)
 VIDEO_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
 THUMBNAIL_RE = re.compile(r"(?:\.\./)?assets/([A-Za-z0-9_-]{11})\.jpg", re.IGNORECASE)
 YAML_ESCAPE_RE = re.compile(r"\\(.)")
@@ -99,6 +100,16 @@ class ConnectionTestResult:
     status_code: Optional[int] = None
 
 
+@dataclass
+class FetchModelsResult:
+    """Outcome of an OpenAI-compatible ``/models`` discovery request."""
+
+    ok: bool
+    models: list[str]
+    message: str
+    status_code: Optional[int] = None
+
+
 # ---------------------------------------------------------------------------
 # Secret safety and request plumbing
 # ---------------------------------------------------------------------------
@@ -137,6 +148,88 @@ def build_endpoint(base_url: Any) -> str:
     if url.endswith("/chat/completions"):
         return url
     return url + "/chat/completions"
+
+
+def _build_models_url(base_url: str) -> str:
+    """Return a clean ``/models`` URL for any OpenAI-compatible provider."""
+    url = str(base_url or "").strip().rstrip("/")
+    if not url:
+        raise ValueError("API Base URL is required.")
+    suffix = "/chat/completions"
+    if url.endswith(suffix):
+        url = url[:-len(suffix)].rstrip("/")
+    if url.endswith("/models"):
+        return url
+    return url + "/models"
+
+
+def fetch_models(
+    base_url: str,
+    api_key: str = "",
+    timeout: tuple[int, int] | int = MODELS_TIMEOUT,
+) -> FetchModelsResult:
+    """Discover model IDs from a standard ``/models`` endpoint; never leak the key."""
+    key = str(api_key or "").strip()
+    try:
+        url = _build_models_url(base_url)
+    except ValueError as exc:
+        return FetchModelsResult(False, [], _sanitize_error(exc, key))
+
+    headers = {"Accept": "application/json"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    try:
+        response = requests.get(url, headers=headers, timeout=timeout)
+        try:
+            status_code = int(response.status_code)
+        except (TypeError, ValueError, AttributeError):
+            status_code = None
+        if status_code is not None and status_code >= 400:
+            detail = _sanitize_error(getattr(response, "text", ""), key)
+            message = f"Provider returned HTTP {status_code}"
+            return FetchModelsResult(
+                False, [], f"{message}: {detail}".rstrip(": ") if detail else message, status_code
+            )
+
+        try:
+            payload = response.json()
+        except (ValueError, TypeError) as exc:
+            return FetchModelsResult(
+                False, [], _sanitize_error(f"Malformed model list: {exc}", key), status_code
+            )
+
+        if isinstance(payload, dict):
+            raw = payload.get("data")
+            if raw is None:
+                raw = payload.get("models")
+        elif isinstance(payload, list):
+            raw = payload
+        else:
+            raw = None
+        if not isinstance(raw, list):
+            return FetchModelsResult(
+                False, [], "Malformed model list: expected a list of models.", status_code
+            )
+
+        models: list[str] = []
+        seen: set[str] = set()
+        for item in raw:
+            model_id = item.get("id") if isinstance(item, dict) else item
+            model_id = str(model_id or "").strip()
+            if model_id.startswith("models/"):
+                model_id = model_id[len("models/"):].strip()
+            if not model_id or model_id in seen:
+                continue
+            seen.add(model_id)
+            models.append(model_id)
+        models.sort(key=str.lower)
+        if not models:
+            return FetchModelsResult(False, [], "No models were returned by the provider.", status_code)
+        return FetchModelsResult(True, models, f"Found {len(models)} model(s).", status_code)
+    except requests.exceptions.RequestException as exc:
+        return FetchModelsResult(False, [], _sanitize_error(f"Network error: {exc}", key))
+    except Exception as exc:
+        return FetchModelsResult(False, [], _sanitize_error(f"Model request failed: {exc}", key))
 
 
 def _headers(api_key: Any) -> dict[str, str]:

@@ -1,6 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_dynamic_libs
 
 ROOT = Path(SPECPATH)  # noqa: F821 - provided by PyInstaller when executing the spec
 
@@ -12,7 +12,12 @@ hiddenimports = []
 # Writable state (data/, Output/) stays beside the exe via config_manager.app_root().
 for font in sorted((ROOT / "assets" / "fonts").glob("*.ttf")):
     datas.append((str(font), "assets/fonts"))
-datas.append((str(ROOT / "assets" / "js" / "mermaid.min.js"), "assets/js"))
+
+# Pure-Python PDF runtime: the native extension is picked up by static import
+# analysis; collect only the dynamic libs, not the whole package (which drags
+# in optional layout/test data and hundreds of unrelated files).
+binaries += collect_dynamic_libs("pymupdf")
+hiddenimports += ["pymupdf", "pymupdf.mupdf"]
 
 # Markdown extensions are loaded by name from strings; make them explicit.
 hiddenimports += [
@@ -36,7 +41,11 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['numpy'],
+    excludes=[
+        'numpy', 'onnxruntime', 'networkx', 'pymupdf_layout', 'pymupdf4llm',
+        # Optional PyMuPDF helpers (to_pandas) must not drag in heavy extras.
+        'pandas', 'pyarrow', 'jedi', 'pydantic', 'pydantic_core',
+    ],
     noarchive=False,
     optimize=0,
 )

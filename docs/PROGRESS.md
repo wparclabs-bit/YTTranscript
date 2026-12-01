@@ -29,8 +29,10 @@
 | D | v1.1 UI & pipeline (`gui.py`, `orchestration.py`) | **done** | 2026-11-30 | `py_compile` + imports OK; 48/48 tests PASS; 6 screenshots at 1100x720 / 960x640, zero clipping |
 | E | Package & release prep | **done** | 2026-11-30 | 48/48 tests PASS; v1.1 bundle + ZIP built; hygiene audit clean; isolated frozen launch + Mermaid PDF PASS |
 | F | `feat/model-dropdown` | **done** | 2026-11-30 | 61/61 tests PASS; editable model combobox + Fetch Models; geometry PASS at 1100x720 / 960x640 |
+| G | Edge PDF hardening `9db1f5e` + `65e7461` | **done** | 2026-11-30 | 72/72 tests PASS; isolated profiles, headless fallback, single-warning dedup; live `%PDF-` smoke PASS |
+| H | Pure-Python PDF pivot (Stage 1 docs) | **done** | 2026-11-30 | docs-only audit + locked decisions; TDD breakdown below; zero source/test edits |
 
-**Resume here:** `feat/model-dropdown` is approved and being merged into `main`; after the merge, refresh the portable bundle and stop (no push, no branch deletion). v1.1 remains tagged at `v1.1` on the earlier merge commit `1211ba5`.
+**Resume here:** Stage 1 of the Pure-Python PDF pivot is committed on `feat/AI-Summary`. **STOP for Architect review of the Stage 2 & Stage 3 TDD breakdown** — no code, tests, requirements, spec or packaging edits until approved. `main` is at `65e7461`; v1.1 remains tagged at `1211ba5`.
 
 **Stage 0 kickoff notes:** three implementation details supplied by the user (private font registration in `main.py`, glob-based caption discovery in `ytdlp_engine.py`, and `--no-playlist` handling for `watch?v=` URLs) are recorded in [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) Round 6 and folded into the relevant stage contracts of [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
@@ -345,3 +347,108 @@
 - **Investigation:** Edge can return `returncode=0` almost immediately without writing a PDF (startup boost / an already-open Edge hijacking the print), and the old code checked the output instantly and omitted `stderr` diagnostics. Two callers also re-logged the already `[WARN]`-prefixed PDF message, producing `[WARN] [WARN] ...` and `[WARN] [PDF] [WARN] ...`.
 - **Fix:** brand-new isolated `--user-data-dir` per attempt, HTML temp filename preserves the source stem so `Path.resolve().as_uri()` encodes spaces/brackets, explicit modern flags (`--headless`, `--disable-gpu`, `--disable-extensions`, `--print-to-pdf-no-header`, ...), primary `--headless=new` with automatic fallback to `--headless`, short polling for the PDF file after process exit, and `returncode`/`stderr` diagnostics written to `data/error.log`. Callers now strip the prefix and emit exactly one warning line.
 - **Verified:** `py_compile` OK; full suite **71/71 PASS**; live smoke with a background Edge window and the exact `... [Exhaustive].md` filename produced a 55,876-byte `%PDF-` file in ~0.94 s with zero warnings. Portable bundle rebuilt.
+- **Follow-up commits:** `9db1f5e` folded in a per-attempt fresh profile; `65e7461` added `test_gui_pdf_failure_emits_one_clean_warning`. Final suite **72/72 PASS**; rebuilt ZIP 54,298,779 bytes.
+
+---
+
+## Pure-Python PDF pivot — Stage 1: audit + docs (docs-only commit)
+
+- **Branch:** `feat/AI-Summary` from `main` (`65e7461`), zero unmerged commits, fast-forwarded cleanly.
+- **Audit findings:** `ERROR_LOG_PATH = DATA_DIR / "error.log"` resolves from `app_root()` (frozen → `Path(sys.executable).resolve().parent`, dev → repo root), so it is already portable-root correct but currently lives under `data/`; `log_error()` calls `ensure_layout()` and appends with `"a"` (lazy file creation, but no scrubbing and no centralized WARN/ERROR API). Writers: `config_manager.log_error`, `exporters.log_warning`, `gui` (batch/startup/crash), `main` (crash guard), `updater`, `ytdlp_engine`, and `pdf_exporter` diagnostics. No `_sanitize_error()` call on that path. Edge/mermaid assets are referenced in `src/pdf_exporter.py`, `tests/test_stage_c.py`, `YTTranscript.spec`, `scripts/package_portable.py`, `README.md`, and this PRD/PROGRESS. `py -3.12` reports `fitz`/`pymupdf` **not installed** (read-only check; install deferred to Stage 2).
+- **Locked decisions:** remove Edge entirely; PyMuPDF `fitz.Story`/`fitz.Archive` with bundled Carlito fonts; PNG-only Mermaid via `mermaid.ink` → `POST kroki.io/mermaid/png` → styled code fallback; lazy, portable-root, secret-scrubbed `error.log`; single-warning dedup preserved.
+- **Files modified (docs only):** `docs/PRD_v1.1_AI_Summary.md`, `AGENTS.md`, `docs/PROGRESS.md`.
+- **Stop gate:** no `src/`, `tests/`, `requirements.txt`, `YTTranscript.spec`, or packaging edits in this commit. The Stage 2 & Stage 3 TDD breakdown is in the commit report for Architect review.
+
+---
+
+## Pure-Python PDF pivot — Stage 2 (complete runtime, TDD)
+
+- **Branch:** `feat/AI-Summary`; installed `pymupdf==2.2` via `py -3.12 -m pip install pymupdf` and pinned it in `requirements.txt`. All six bundled TTFs confirmed in `assets/fonts/`.
+- **Files added:** `src/secret_safety.py`, `src/error_log.py`, `tests/test_error_log.py`.
+- **Files modified:** `src/summarizer.py` (alias to `secret_safety.sanitize`), `src/config_manager.py` and `src/exporters.py` (delegate to `error_log`), `src/pdf_exporter.py` (full pure-Python rewrite), `tests/test_stage_c.py` (Edge tests replaced by PNG/PyMuPDF tests), `tests/test_stage_d.py` (fixture message), `docs/PROGRESS.md`.
+- **Interfaces:** `error_log.log_path()/record_warn()/record_error()` are lazy, portable-root and scrubbed; `fetch_mermaid_png()` is injectable and PNG-only; `PdfExportResult` / `export_markdown_to_pdf()` are preserved.
+- **Verification:** `py -3.12 -m py_compile` OK; full suite **71/71 PASS**; literal grep of `src/` + `tests/` shows zero Edge/headless/user-data-dir/browser-JS references. Packaging files (`YTTranscript.spec`, `scripts/package_portable.py`, `assets/js/mermaid.min.js`) untouched at Stage 2.
+
+---
+
+## Pure-Python PDF pivot — Stage 3 (packaging + release) — **done**
+
+- **Cleanup:** uninstalled full `pymupdf` plus `pymupdf-layout`, `pymupdf4llm`, `onnxruntime`, `flatbuffers`; installed/pinned `pymupdf-lite==2.2` (19.9 MB wheel, no layout deps). Replaced `import pymupdf as fitz` with `import pymupdf` in `src/pdf_exporter.py` and `tests/test_stage_c.py`. Repo-wide grep for `edge_path` → zero matches.
+- **Files modified:** `requirements.txt`, `src/pdf_exporter.py`, `tests/test_stage_c.py`, `YTTranscript.spec`, `scripts/package_portable.py`, `README.md`, `docs/PROGRESS.md`.
+- **Files deleted:** `assets/js/mermaid.min.js` (obsolete browser harness).
+- **Spec:** bundles all six fonts and PyMuPDF's native `_mupdf.pyd`/`mupdfcpp64.dll` via `collect_dynamic_libs`; excludes `numpy`, `onnxruntime`, `networkx`, `pymupdf_layout`, `pymupdf4llm`, plus optional `pandas`/`pyarrow`/`jedi`/`pydantic` helpers that PyMuPDF's `to_pandas()` would otherwise drag in (initial `collect_all` produced 228 MiB / 8,291 files; final spec 90.7 MiB).
+- **Verification:** `py -3.12 -m py_compile` OK; full suite **71/71 PASS**; built bundle has 1,056 files / 90.7 MiB in `_internal`, zero onnx/pandas/pyarrow; no `assets/js/`.
+- **Frozen verification:** extracted ZIP copy launched `YTTranscript.exe` cleanly (auto-created `config.json` + `prompts.json`, no `error.log`); bundled `_MEIPASS` fonts resolved and a bracketed Indonesian Markdown + table + timestamp + thumbnail + Mermaid PNG rendered to a valid **1,476,974-byte `%PDF-`** in 0.11 s with **no `error.log`** created.
+- **Artifacts:** `dist/YTTranscript/` (1,065 files / 124.0 MiB) and `dist/YTTranscript-v1.1-Portable-win64.zip` (**73,161,106 bytes**), `testzip()` clean, hygiene audit PASS (empty `Output/` ZIP entry only).
+
+---
+
+## Stage 4 — PDF diagram titles, layout hygiene & prompt rules — **done**
+
+- **Files modified:** `src/prompt_manager.py`, `src/pdf_exporter.py`, `tests/test_stage_c.py`, `docs/PROGRESS.md`.
+- **Prompt rules:** the built-in `Exhaustive` (and `Study Notes`) presets now require **one workflow per `mermaid` block**, a mandatory `### <Judul Diagram>` heading immediately above every block, vertical `flowchart TD` with short labels (<=12 nodes), and a blank line before every list. Existing `data/prompts.json` is never overwritten — users who customized prompts must click **Reset Default** in Tab 3 to receive the updated built-in text.
+- **Exporter:** a preceding `###`/`####` heading (or Mermaid frontmatter `title:`, or `%% title:` comment) is consumed and rendered as a `<figcaption class="mermaid-title">` inside one `<figure class="mermaid-figure">` together with the PNG/fallback code — atomic, `break-inside: avoid`, A4-sized (`max-height: 210mm`). Untitled diagrams get `Diagram Alur` (single) or `Diagram 1`, `Diagram 2`, ... (multiple). Headings gained `break-after: avoid`; tight lists are normalized with a blank line outside fenced code; body font stack gained explicit symbol fallbacks after Carlito.
+- **Verification:** `py -3.12 -m py_compile` OK; full suite **78/78 PASS** (+7 new TDD cases). Live smoke on a two-diagram Indonesian fixture with `≠` and tight lists: valid **758,355-byte `%PDF-`**, both titles rendered above their diagrams on the same page, `≠` extractable, no `error.log`.
+- **Note (superseded by Stage 6):** `mermaid.ink` now requests `?type=png&bgColor=FFFFFF&scale=2` with an executive theme directive and `kroki.io` fallback.
+
+---
+
+## Stage 5 — PDF margins, Mermaid auto-repair & diagram page guards — **done**
+
+- **Files modified:** `src/pdf_exporter.py`, `src/prompt_manager.py` (the actual preset module; there is no `src/prompts.py`), `tests/test_stage_c.py`, `docs/PROGRESS.md`.
+- **Margins:** `MEDIABOX = pymupdf.paper_rect("a4")`, `MARGIN_X = 54`, `MARGIN_Y = 52`; `WHERE = Rect(54, 52, 541, 790)` is now passed to `story.place()` on every page (full A4 goes to `begin_page`). Body 10.5pt / 1.48 line height, 8pt paragraph spacing, list indentation/margins, `.meta-box` card and bounded hero image added.
+- **Sanitizer:** `sanitize_mermaid_source()` collapses newlines inside `[...]/{...}/(...)` into `<br/>`, rewrites `X Ya --> Y` and `0 -- Tidak --> J` into `-->|Label|` form, removes `B1 [Label]` spacing, and preserves valid `A -->|Ya| B`. Applied before PNG encoding; the source `.md` is never mutated.
+- **Figures:** consecutive `## 5. Diagram Alur` + `### Diagram Alur` with matching normalized text collapse to one caption; `.mermaid-figure` now forces a fresh page (`break-before: page`), clamps images to `max-height: 165mm`, and compacts fallback `<pre>` blocks, so caption + diagram stay together.
+- **Verification:** `py -3.12 -m py_compile` OK; full suite **82/82 PASS** (+4 new TDD cases + prompt assertions). Live-style smoke on the exact broken Indonesian fixture: valid **2,078,260-byte `%PDF-`**, single `Diagram Alur` title, `≠` extractable, tight list rendered, sanitized source verified at the fetch seam, `min x0 = 54.0 pt` and `min right space = 162.9 pt` on all text blocks, no `error.log`.
+
+---
+
+## Stage 6 — Crisp diagrams, one-shot LLM repair & preset auto-refresh — **done**
+
+- **Files modified:** `src/pdf_exporter.py`, `src/summarizer.py`, `src/orchestration.py`, `src/gui.py`, `src/prompt_manager.py`, `tests/test_stage_c.py`, `docs/PROGRESS.md`; **created:** `tests/test_stage_6_diagrams.py`.
+- **Theme/high-DPI:** injects a single `%%{init:...}%%` executive theme (blue-slate palette, Arial 14px, basis curves) and requests `type=png&bgColor=FFFFFF&scale=2`; figure cards use `#E2E8F0` borders, centered captions, `max-height: 155mm`, `break-inside: avoid`, and only tall PNGs (>350 px) force a fresh page so compact diagrams can share one page.
+- **Sanitizer:** now repairs post-arrow bare labels, unclosed `|...|` pipes, orphan continuation arrows (attaching prior source/target), `$...$` LaTeX wrappers, stray single-token lines and inner double quotes in labels, on top of all Stage 5 rules; Mermaid header lines are exempt.
+- **One-shot repair:** `repair_fn(source, error)` is called at most once on HTTP 400/invalid syntax (never offline), supplied by `summarizer.repair_mermaid()` via `temperature=0`, `max_retries=0`, 10–15 s timeout; wired from Tab 3 and cooldown auto-summarize exports.
+- **Preset auto-refresh:** `BUILTIN_PROMPTS_VERSION = 2` stored in `prompts.json`; unmodified built-ins refresh to new 6–10-node / 3–6-word rules with a valid `flowchart TD` template, while customized built-ins and user-created presets are preserved. Reset Default clears the customized flag.
+- **Verification:** `py -3.12 -m py_compile` OK; full suite **87/87 PASS** (+5 new TDD cases). Mocked high-DPI smoke (1280×720 PNG) produced a 2,858,099-byte PDF with no `error.log`; two-diagram fixture embedded two PNG figures with no `<pre>` fallback and `min x0 = 54.0 pt`. Live `mermaid.ink`/`kroki.io` were unreachable in this environment, so live PNG dimensions came from the mocked `scale=2`-sized fixture; URL/theme parameters are asserted in unit tests.
+
+---
+
+## Stage 7 — Bound diagram titles, literal quotes & compact pagination — **done**
+
+- **Date:** 2026-12-01
+- **Branch:** `feat/AI-Summary`; strict TDD red → green → refactor (8 red failures first, then all green).
+- **Files modified:** `src/pdf_exporter.py`, `src/prompt_manager.py`, `tests/test_stage_c.py`, `tests/test_stage_6_diagrams.py`, `docs/PROGRESS.md`.
+- **Title capture:** `_diagram_title_before()` now consumes the line immediately before a `mermaid` fence (blank lines ignored) when it is a `##`/`###`/`####` heading, a standalone `**bold**`/`__bold__` line, or a short (<=100 char) colon-titled `Diagram ...`/`Alur ...` label; a duplicate preceding `##` heading is collapsed. The full title is emitted as `<figcaption>` inside the same `<figure>`, never orphaned and never duplicated. Built-in `Exhaustive`/`Study Notes` prompts now demand `### <Judul Diagram>` and explicitly forbid bold-only/bare-label titles; `BUILTIN_PROMPTS_VERSION = 3` refreshes unmodified built-ins.
+- **Quote fix:** `sanitize_mermaid_source()` keeps valid outer `["..."]` labels, downgrades only nested double quotes to `'...'`, and unwraps LLM-emitted outer `['...']` labels — no literal apostrophes around node text. `QUOTED_LABEL_RE` is now non-greedy so multiple labels on one line are handled independently.
+- **Compact sizing:** `.mermaid-figure` uses `8pt 0 10pt 0` margins and `6pt 8pt` padding; images use `max-width: 96%; max-height: 105mm` and no forced `page-break-before`. Story ignores `max-height`, so a `.tall` class (added only when the scaled PNG genuinely exceeds 105 mm) supplies `height: 105mm` — compact figures keep their natural size and two can share an A4 page. Mermaid theme tightened to `nodeSpacing: 28`, `rankSpacing: 32`, `padding: 10`, `fontSize: 13px`; `scale=2` preserved.
+- **Glyphs/prose:** before Story layout, `≠ → !=`, `÷ → /`, `≈ → ~` and inline `$...$` wrappers are stripped, so math stays visible and no raw dollar signs leak into body text.
+- **Verification:** `py -3.12 -m py_compile` OK (13 files); full suite **91/91 PASS** (+4 new Stage 7 TDD cases). Mocked `scale=2` smoke (3 diagrams with `###`/`**bold**`/`Diagram 3:` titles, nested/outer quotes, `≠`/`÷`/`$L/C$`) rendered a valid **1,046,728-byte** PDF: all 3 titles inside their cards, double-quoted labels intact, no literal outer apostrophes, two compact diagrams on page 1 and the tall one intact on page 2, visible `!=`/`/`/`~`/`L/C`, zero `error.log` bytes added.
+- **Release rebuild:** `py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec` + `py -3.12 scripts/package_portable.py` → `dist/YTTranscript/` 1,065 files / 124.0 MiB and `dist/YTTranscript-v1.1-Portable-win64.zip` **73,171,581 bytes**; `testzip()` clean, 6 fonts at portable root, no `assets/js/`, no `config.json`/`prompts.json`/`error.log`/`archive.txt`, no `src/`/`tests/`/`docs/` or heavy optional deps.
+- **Stop gate:** one commit on `feat/AI-Summary`; no merge to `main`, no tag move, no push.
+
+---
+
+## Stage 8 — Atomic diagram cards, orphan heading guard & math/LaTeX cleanup — **done**
+
+- **Date:** 2026-12-02
+- **Branch:** `feat/AI-Summary`; strict TDD red → green → refactor (3 red failures first, then all green).
+- **Files modified:** `src/pdf_exporter.py`, `tests/test_stage_c.py`, `docs/PROGRESS.md`.
+- **Atomic cards:** new `compose_diagram_card_png(diagram_png_bytes, title)` rasterizes title banner + divider + scale=2 PNG into one PNG at `Matrix(2,2)` using bundled `Carlito-Bold.ttf` (fallback `hebo`). `build_html` embeds only the composited PNG inside `<figure class="mermaid-figure">` (no separate `<figcaption>` on PNG success); the `<figcaption>` is retained only for the offline `<pre>` fallback. Story can no longer split a caption from its image because they are one replaced element.
+- **Section heading guard:** an H2 immediately preceding a diagram (e.g. `## 5. Diagram`) gets `class="diagram-section-heading"` with `page-break-before: always; break-before: page;`, but only when it is not the first content, so no blank page is created. The heading therefore opens the same page as Diagram 1.
+- **Math/LaTeX cleanup:** `_normalize_html_prose` is now code/pre-aware and expands the glyph map (`×→x`, `÷→/`, `≠→!=`, `≈→~`, `≤→<=`, `≥→>=`, `→→->`, `←→<-`). `_strip_inline_latex` (via `_translate_latex`) unwraps `$...$` while translating `\\rightarrow/\\to`, `\\times`, `\\div`, `\\approx`, `\\neq`, `\\le/\\ge`, `\\text{...}` and `~`, and preserves lone currency values like `$50`/`$100` (no matching closing `$`).
+- **CSS:** `.mermaid-figure img` tightened to `max-height: 96mm`.
+- **Verification:** `py -3.12 -m py_compile` OK (13 files); full suite **94/94 PASS** (+3 new Stage 8 TDD cases). Live smoke (long text + `## 5. Diagram` + 3 compact diagrams + `×` and `$gr\rightarrow50,7~USD/kg$`) rendered a valid **3,570,375-byte** PDF: `5. Diagram` on page 2 with all 3 cards, every card ~141 pt tall (title banner composited), `Persentase x total`, `gr -> 50,7 USD/kg -> 50.700`, `$50`/`$100` preserved, `min x0 = 54.0`, zero `error.log` bytes added.
+- **Stop gate:** one commit on `feat/AI-Summary`; no merge to `main`, no tag move, no push.
+
+---
+
+## v1.1 — Final release record — **done**
+
+- **Scope:** this section closes out the pure-Python PDF pivot and AI-summary work on `feat/AI-Summary` before the final merge to `main`.
+- **Pivot commits:** Stage 1 `033419f` (docs/spec alignment), Stage 2 `219d4be` (pure-Python PyMuPDF runtime, PNG Mermaid, scrubbed `error.log`), Stage 3 `f54d537` (packaging, drop Edge JS + heavy extras).
+- **Refinement commits:** Stage 4 `f42b7c2` (per-diagram titles, orphan heading guard, prompt/layout polish), Stage 5 `9aa4b4d` (PDF margins, Mermaid sanitizer, page guards), Stage 6 `22bd183` (high-DPI theme, one-shot LLM repair, preset auto-refresh), Stage 7 `ca9f879` (bound bold/plain titles, literal single-quote fix, compact pagination), Stage 8 `ccb31ee` (atomic composited diagram cards, diagram-section heading guard, full math/LaTeX cleanup).
+- **Final verification:** `py -3.12 -m py_compile` on all 13 `src/*.py` OK; full suite `py -3.12 -m unittest discover -s tests -p "test*.py"` **94/94 PASS** with zero skips.
+- **Release artifact:** `dist/YTTranscript-v1.1-Portable-win64.zip` — **73,175,536 bytes**, `testzip()` clean; `dist/YTTranscript/` = 1,065 files / 124.0 MiB. Hygiene: 6 fonts at portable root, no `assets/js/`, no `config.json`/`prompts.json`/`error.log`/`archive.txt`, no `src/`/`tests/`/`docs/`, no onnx/pandas/pyarrow. Frozen exe embeds the Stage 8 compositor and heading guard.
+- **Known limitation:** live `mermaid.ink`/`kroki.io` endpoints were unreachable in this environment; PNG rendering was verified with mocked `scale=2` fixtures and exact URL/theme unit assertions. Live rendering still needs a network-enabled machine.
+

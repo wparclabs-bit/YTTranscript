@@ -18,6 +18,7 @@ import requests
 from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN, atomic_write_text, normalize_config, resolve_output_dir
 from exporters import build_summary_path, discover_transcripts
 from prompt_manager import SAME_LANGUAGE_RULE, load_presets
+from secret_safety import sanitize as _scrub
 
 # Used when the caller supplies an unnormalized config or a custom limit.
 CHUNK_FLOOR = AI_CHUNK_MIN
@@ -115,15 +116,8 @@ class FetchModelsResult:
 # ---------------------------------------------------------------------------
 
 def _sanitize_error(text: Any, api_key: Any) -> str:
-    """Remove every spelling of the API key from a string before exposing it."""
-    safe = str(text if text is not None else "")
-    key = str(api_key or "").strip()
-    if not key:
-        return safe
-    for spelling in (f"Bearer {key}", key, requests.utils.quote(key, safe="")):
-        if spelling:
-            safe = safe.replace(spelling, "[REDACTED]")
-    return safe
+    """Backward-compatible alias of :func:`secret_safety.sanitize`."""
+    return _scrub(text, str(api_key or ""))
 
 
 def _is_cancelled(cancel_event: Any) -> bool:
@@ -253,6 +247,7 @@ def _chat_completion(
     cancel_event: Any = None,
     max_retries: int = 3,
     backoff_sec: float = 0.5,
+    temperature: float | None = None,
 ) -> str:
     """POST one chat completion with bounded retry; return clean message text."""
     payload: dict[str, Any] = {
@@ -262,6 +257,8 @@ def _chat_completion(
             {"role": "user", "content": user_text},
         ],
     }
+    if temperature is not None:
+        payload["temperature"] = temperature
     if max_tokens is not None:
         payload["max_tokens"] = max_tokens
     headers = _headers(api_key)
@@ -318,6 +315,35 @@ def _chat_completion(
         if not isinstance(content, str) or not content.strip():
             raise ProviderError("Provider returned an empty response.", status_code)
         return content.strip()
+
+
+def repair_mermaid(source: str, error: str, config: dict[str, Any]) -> Optional[str]:
+    """One-shot, best-effort LLM repair of invalid Mermaid syntax."""
+    key = str(config.get("ai_api_key") or "").strip()
+    if not key:
+        return None  # local providers without a key are skipped, never blocking export
+    system = (
+        "Fix the Mermaid syntax error below. Return ONLY valid flowchart TD code "
+        "with max 10 nodes, no markdown fences, no commentary."
+    )
+    user = (
+        f"Mermaid syntax error:\n{_sanitize_error(error, key)[:500]}\n\n"
+        f"Broken source:\n{source[:2000]}"
+    )
+    try:
+        return _chat_completion(
+            build_endpoint(config.get("ai_api_base_url", "")),
+            key,
+            str(config.get("ai_model") or "gpt-4o-mini"),
+            system,
+            user,
+            timeout=(10, 15),
+            max_tokens=600,
+            max_retries=0,
+            temperature=0,
+        )
+    except Exception:
+        return None
 
 
 def test_connection(

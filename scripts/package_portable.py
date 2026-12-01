@@ -42,10 +42,6 @@ def assemble() -> None:
     for font in sorted((ROOT / "assets" / "fonts").glob("*.ttf")):
         shutil.copy2(font, fonts_dst / font.name)
 
-    js_dst = PORTABLE / "assets" / "js"
-    js_dst.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(ROOT / "assets" / "js" / "mermaid.min.js", js_dst / "mermaid.min.js")
-
     # Fresh, empty writable folders: the app regenerates all state on first run.
     (PORTABLE / "Output").mkdir(parents=True, exist_ok=True)
     (PORTABLE / "data").mkdir(parents=True, exist_ok=True)
@@ -68,7 +64,7 @@ def audit() -> None:
     assert (PORTABLE / "README.md").is_file(), "README.md missing from portable folder"
     assert (PORTABLE / "YTTranscript.exe").is_file(), "frozen executable missing"
     assert (PORTABLE / "data" / "config.json").exists() is False
-    assert (PORTABLE / "assets" / "js" / "mermaid.min.js").is_file()
+    assert not (PORTABLE / "assets" / "js").exists(), "obsolete browser Mermaid asset shipped"
     assert len(list((PORTABLE / "assets" / "fonts").glob("*.ttf"))) >= 6
 
 

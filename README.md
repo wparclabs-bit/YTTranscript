@@ -9,7 +9,7 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 - Windows 11 (x64)
 - No administrator rights, no install, no `ffmpeg`, no Node.js, no cloud service
 - Internet access for YouTube and, optionally, an OpenAI-compatible AI provider
-- Microsoft Edge (already on Windows 11) only if you enable PDF export
+- Optional PDF export is **Pure-Python** (bundled PyMuPDF); no browser is required
 
 ---
 
@@ -26,7 +26,6 @@ YTTranscript/
 ├── _internal/python312.dll          <-- must exist here
 ├── bin/yt-dlp.exe                   # swappable external engine
 ├── assets/fonts/*.ttf               # Host Grotesk, Carlito x4, JetBrains Mono
-├── assets/js/mermaid.min.js         # offline diagram renderer
 ├── data/                            # created at first launch; stays local
 ├── Output/
 └── README.md
@@ -104,11 +103,11 @@ The built-in updater still verifies `yt-dlp.exe` with SHA-256 before replacing i
 
 ---
 
-## 6. Offline PDF export
+## 6. Pure-Python PDF export
 
-When enabled, each successful `.md` summary is printed with built-in Windows 11 **Microsoft Edge** in headless mode (`--headless=new`, isolated temporary profile, `CREATE_NO_WINDOW`). Styling uses bundled `Host Grotesk`, `Carlito`, and `JetBrains Mono` fonts, plus offline `assets/js/mermaid.min.js` for diagrams — no CDN, no downloads, no extra binaries.
+When enabled, each successful `.md` summary is rendered **in-process** with PyMuPDF (`fitz.Story` / `fitz.Archive` / `fitz.DocumentWriter`). Styling uses the bundled `Host Grotesk`, `Carlito` (all four weights), and `JetBrains Mono` fonts — no browser, no CDN, no extra binaries.
 
-A malformed Mermaid diagram falls back to a styled code block; if Edge is missing, times out, or produces an invalid file, a `[WARN]` is logged and the `.md` summary remains intact.
+Mermaid diagrams are requested as **PNG** from `mermaid.ink`, with `kroki.io` as fallback; on timeout, HTTP error, or invalid syntax a cleanly styled code block is embedded instead and one `[WARN]` is recorded. A PDF failure never changes the `.md` summary. Warnings and errors are written lazily to `error.log` beside `YTTranscript.exe`, with API keys scrubbed.
 
 ---
 
@@ -123,11 +122,11 @@ A malformed Mermaid diagram falls back to a styled code block; if Edge is missin
 ## 8. Build from source (developers)
 
 ```powershell
-python -m pip install -r requirements.txt
-pyinstaller --noconfirm --clean --onedir --windowed --name YTTranscript --collect-all customtkinter --paths src --exclude-module numpy src/main.py
-python scripts/package_portable.py
+py -3.12 -m pip install -r requirements.txt
+pyinstaller --noconfirm --clean YTTranscript.spec
+py -3.12 scripts/package_portable.py
 ```
 
-The spec (`YTTranscript.spec`) bundles all fonts, `assets/js/mermaid.min.js`, and hidden imports for the Markdown extensions. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits exclusions, and writes **`dist/YTTranscript-v1.1-Portable-win64.zip`**.
+The spec (`YTTranscript.spec`) bundles all fonts, the PyMuPDF runtime and hidden imports for the Markdown extensions; it excludes the heavy layout-only dependencies. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits exclusions, and writes **`dist/YTTranscript-v1.1-Portable-win64.zip`**.
 
-Run tests with `python -m unittest discover -s tests`. Source layout: `src/` modules, `docs/` specifications and progress, `tests/` unit suites, `assets/` bundled fonts and Mermaid script.
+Run tests with `py -3.12 -m unittest discover -s tests`. Source layout: `src/` modules, `docs/` specifications and progress, `tests/` unit suites, `assets/` bundled fonts only.

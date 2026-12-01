@@ -136,7 +136,7 @@ class PostDownloadAiTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(logs, [])
 
-        failing_pdf = orchestration.PdfExportResult(False, None, "[WARN] Edge missing")
+        failing_pdf = orchestration.PdfExportResult(False, None, "[WARN] PDF export unavailable")
         ok, logs = self._run(pdf=failing_pdf)
         self.assertTrue(ok, "failed PDF must not fail the summary")
         self.assertTrue(any("[WARN]" in item for item in logs))

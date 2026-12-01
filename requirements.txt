@@ -4,6 +4,7 @@ customtkinter>=5.2
 Pillow>=10
 requests>=2.31
 markdown==3.11.4
+pymupdf-lite==2.2
 
 # yt-dlp is NOT a pip dependency: it ships as the swappable external binary
 # bin/yt-dlp.exe (downloaded and SHA-256 verified separately). Node.js, Deno

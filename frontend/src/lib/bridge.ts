@@ -87,6 +87,8 @@ class RealBridge implements Bridge {
   open_archive_file() { return this.call("open_archive_file"); }
   open_path(path: string) { return this.call("open_path", path); }
   reveal_in_explorer(path: string) { return this.call("reveal_in_explorer", path); }
+  open_external_url(url: string) { return this.call("open_external_url", url); }
+  read_clipboard() { return this.call("read_clipboard"); }
   pick_url_txt_file() { return this.call("pick_url_txt_file"); }
   pick_cookies_file() { return this.call("pick_cookies_file"); }
   pick_transcript_files() { return this.call("pick_transcript_files"); }

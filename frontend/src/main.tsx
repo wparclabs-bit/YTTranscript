@@ -4,6 +4,14 @@ import App from "./App";
 import "./index.css";
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
+const runtimeErrors: string[] = [];
+window.__ytStudioErrors = runtimeErrors;
+window.addEventListener("error", (event) => {
+  runtimeErrors.push(event.message || String(event.error ?? "Unknown error"));
+});
+window.addEventListener("unhandledrejection", (event) => {
+  runtimeErrors.push(String(event.reason ?? "Unhandled rejection"));
+});
 
 function waitForPywebview(timeoutMs = 2500): Promise<void> {
   if (window.pywebview) return Promise.resolve();

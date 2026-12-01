@@ -10,7 +10,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { getBridge } from "../lib/bridge";
-import type { LibraryItem, Preset } from "../lib/types";
+import type { JobState, LibraryItem, Preset } from "../lib/types";
 import { Badge, Button, EmptyState, Select, Toggle } from "../components/ui";
 import { MarkdownView } from "../components/MarkdownView";
 
@@ -20,6 +20,7 @@ type DocumentStudioProps = {
   item: LibraryItem | null;
   presets: Preset[];
   theme: Theme;
+  job: JobState | null;
   onJobStarted: () => void;
   onLibraryChanged: () => void;
   onToast: (message: string) => void;
@@ -29,6 +30,7 @@ export function DocumentStudio({
   item,
   presets,
   theme,
+  job,
   onJobStarted,
   onLibraryChanged,
   onToast,
@@ -94,6 +96,7 @@ export function DocumentStudio({
 
   const canSummarize = Boolean(item.transcript_path);
   const pdfPath = selectedSummary?.pdf_path ?? null;
+  const pdfRunning = job?.job === "summary" && job.stage === "exporting_pdf";
 
   const copyMarkdown = async () => {
     if (!markdown) return;
@@ -117,8 +120,7 @@ export function DocumentStudio({
     const result = await bridge.export_single_pdf(selectedSummary.md_path);
     setBusyAction(null);
     if (result.ok) {
-      onToast("PDF exported");
-      onLibraryChanged();
+      onToast("PDF export started");
     } else {
       onToast(result.error ?? "PDF export failed");
     }
@@ -164,6 +166,10 @@ export function DocumentStudio({
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-accent hover:text-accent-hover"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        void bridge.open_external_url(item.url);
+                      }}
                     >
                       YouTube <ExternalLink className="h-3 w-3" />
                     </a>
@@ -193,19 +199,24 @@ export function DocumentStudio({
                   >
                     Open PDF
                   </Button>
-                  <Button size="sm" busy={busyAction === "pdf"} onClick={exportPdf}>
-                    Re-export
+                  <Button
+                    size="sm"
+                    busy={busyAction === "pdf" || pdfRunning}
+                    disabled={pdfRunning}
+                    onClick={exportPdf}
+                  >
+                    {pdfRunning ? "Exporting…" : "Re-export"}
                   </Button>
                 </>
               ) : (
                 <Button
                   size="sm"
                   icon={<FileDown className="h-3.5 w-3.5" />}
-                  busy={busyAction === "pdf"}
-                  disabled={!selectedSummary}
+                  busy={busyAction === "pdf" || pdfRunning}
+                  disabled={!selectedSummary || pdfRunning}
                   onClick={exportPdf}
                 >
-                  Export PDF
+                  {pdfRunning ? "Exporting…" : "Export PDF"}
                 </Button>
               )}
               <Button size="sm" icon={<Clipboard className="h-3.5 w-3.5" />} onClick={copyMarkdown} disabled={!markdown}>

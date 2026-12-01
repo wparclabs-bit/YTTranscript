@@ -1,17 +1,23 @@
-"""Portable PyWebView launcher for the v1.2 React shell.
+"""Portable PyWebView launcher for the v1.2 React Studio.
 
-Forces the Edge WebView2 (Chromium) backend and pins its profile/cache to
-``<app_root>/data/webview`` so nothing is written to ``%APPDATA%`` or
-``%LOCALAPPDATA%``. Stage 1 loads a placeholder page; Stage 2 replaces it with
-the built React frontend or ``--dev-url http://localhost:5173``.
+Serves ``frontend/dist`` from a loopback HTTP server (correct MIME types for
+ES modules, fonts and Mermaid's lazy imports) and forces the Edge WebView2
+backend. The WebView2 profile stays in ``<app_root>/data/webview`` — never in
+``%APPDATA%`` or ``%LOCALAPPDATA%``.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
 import threading
+import time
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 SRC_DIR = Path(__file__).resolve().parent
 if str(SRC_DIR) not in sys.path:
@@ -21,28 +27,28 @@ from config_manager import app_root
 from ui_bridge import UiBridge
 
 PLACEHOLDER_HTML = """<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<title>YTTranscript Studio — v1.2 Stage 1</title>
+<title>YT Transcript Studio</title>
 <style>
   :root { color-scheme: dark; }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center;
-         background: #2b2216; color: #e4e2da;
+         background: #191817; color: #f3efea;
          font-family: 'Segoe UI', system-ui, sans-serif; }
-  main { max-width: 720px; padding: 32px; border: 1px solid #4a3c2a;
-         border-radius: 12px; background: #382d1e; }
+  main { max-width: 720px; padding: 32px; border: 1px solid #3a352f;
+         border-radius: 12px; background: #22201e; }
   h1 { margin: 0 0 8px; font-size: 24px; }
-  p { color: #a39a8b; line-height: 1.5; }
-  code { color: #bda38b; }
+  p { color: #aba398; line-height: 1.5; }
+  code { color: #d97757; }
 </style>
 </head>
 <body>
 <main>
-  <h1>YTTranscript Studio</h1>
-  <p>v1.2 Stage 1 placeholder — PyWebView + Edge WebView2 is running with a
-     portable <code>storage_path</code>. The React shell arrives in Stage 2.</p>
-  <p id="status">Bridge: connecting…</p>
+  <h1>YT Transcript Studio</h1>
+  <p>The React build was not found. Run <code>npm run build</code> in
+     <code>frontend/</code>, then relaunch this window.</p>
+  <p id="status">Bridge: waiting…</p>
 </main>
 <script>
   window.addEventListener('pywebviewready', async () => {
@@ -60,6 +66,27 @@ PLACEHOLDER_HTML = """<!DOCTYPE html>
 """
 
 
+class StudioStaticHandler(SimpleHTTPRequestHandler):
+    """Static handler with explicit MIME types for bundled modules and fonts."""
+
+    extensions_map = {
+        **SimpleHTTPRequestHandler.extensions_map,
+        ".js": "text/javascript",
+        ".mjs": "text/javascript",
+        ".css": "text/css",
+        ".json": "application/json",
+        ".map": "application/json",
+        ".svg": "image/svg+xml",
+        ".ttf": "font/ttf",
+        ".woff": "font/woff",
+        ".woff2": "font/woff2",
+        ".wasm": "application/wasm",
+    }
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        return
+
+
 def storage_path() -> Path:
     """WebView2 profile/cache root, always inside the portable app folder."""
     return app_root() / "data" / "webview"
@@ -71,55 +98,105 @@ def ensure_storage_path() -> Path:
     return path
 
 
-def create_window(bridge: UiBridge, dev_url: str | None = None):
-    """Create the PyWebView window and wire the closing event to shutdown()."""
+def resolve_frontend_dist() -> Path:
+    """Locate the built React app in source checkouts and frozen bundles."""
+    candidates: list[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "frontend" / "dist")
+    candidates.append(app_root() / "frontend" / "dist")
+    candidates.append(app_root() / "_internal" / "frontend" / "dist")
+    for candidate in candidates:
+        if (candidate / "index.html").is_file():
+            return candidate
+    return candidates[0]
+
+
+def start_static_server(root: Path) -> tuple[ThreadingHTTPServer, str]:
+    """Serve ``root`` on an ephemeral 127.0.0.1 port for WebView2."""
+    handler = partial(StudioStaticHandler, directory=str(root))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}/"
+
+
+def create_window(bridge: UiBridge, url: str | None = None):
+    """Create the native desktop window and wire the closing event."""
     import webview
 
     window = webview.create_window(
-        "YTTranscript Studio (v1.2 dev)",
-        url=dev_url or None,
-        html=None if dev_url else PLACEHOLDER_HTML,
+        "YT Transcript Studio",
+        url=url,
         js_api=bridge,
         width=1280,
         height=820,
-        min_size=(960, 640),
-        background_color="#2b2216",
+        min_size=(1024, 700),
+        background_color="#191817",
     )
     bridge.set_window(window)
     window.events.closing += bridge.shutdown
     return window
 
 
+def _smoke_probe(window: Any, seconds: float) -> None:
+    time.sleep(float(seconds))
+    result: Any = None
+    try:
+        result = window.evaluate_js("window.__ytStudioProbe || null")
+        if not result:
+            result = window.evaluate_js(
+                "({mode: (window.pywebview ? 'real' : 'mock'),"
+                " ready: !!window.pywebview, probe: null})"
+            )
+    except Exception as exc:
+        result = {"error": str(exc)}
+    print("SMOKE_PROBE:" + json.dumps(result, ensure_ascii=False), flush=True)
+    os._exit(0)
+
+
 def start(dev_url: str | None = None, smoke_seconds: float | None = None):
-    """Start the portable WebView2 shell. ``smoke_seconds`` auto-closes it."""
+    """Start the portable WebView2 shell. ``smoke_seconds`` probes and exits."""
     import webview
 
     bridge = UiBridge()
-    window = create_window(bridge, dev_url)
+    server: ThreadingHTTPServer | None = None
+    dist = resolve_frontend_dist()
+    if dev_url:
+        url: str | None = dev_url
+    elif (dist / "index.html").is_file():
+        server, url = start_static_server(dist)
+    else:
+        url = None
+
+    if smoke_seconds and url:
+        separator = "&" if "?" in url else "?"
+        url = f"{url}{separator}probe=1"
+
+    window = create_window(bridge, url=url)
     ensure_storage_path()
 
     if smoke_seconds:
-        # Smoke-only auto-exit. Starting the timer before the GUI loop means a
-        # non-interactive WebView2 session still terminates deterministically;
-        # normal closes go through window.events.closing -> bridge.shutdown().
-        import os
+        probe = threading.Thread(target=_smoke_probe, args=(window, smoke_seconds), daemon=True)
+        probe.start()
 
-        timer = threading.Timer(float(smoke_seconds), lambda: os._exit(0))
-        timer.daemon = True
-        timer.start()
-
-    webview.start(
-        gui="edgechromium",
-        storage_path=str(storage_path()),
-        debug=False,
-    )
+    try:
+        webview.start(
+            gui="edgechromium",
+            storage_path=str(storage_path()),
+            debug=False,
+        )
+    finally:
+        if server is not None:
+            server.shutdown()
+            server.server_close()
     return window
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="YTTranscript v1.2 PyWebView shell")
     parser.add_argument("--dev-url", default=None, help="e.g. http://localhost:5173")
-    parser.add_argument("--smoke", type=float, default=None, help="auto-close after N seconds")
+    parser.add_argument("--smoke", type=float, default=None, help="probe and exit after N seconds")
     args = parser.parse_args(argv)
     start(dev_url=args.dev_url, smoke_seconds=args.smoke)
     return 0

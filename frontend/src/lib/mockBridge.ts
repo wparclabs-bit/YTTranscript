@@ -473,6 +473,16 @@ export class MockBridge implements Bridge {
     return ok({ path });
   }
 
+  async open_external_url(url: string): Promise<Envelope<{ opened: boolean; url: string }>> {
+    if (!/^https?:\/\//i.test(url)) return err(`Refusing non-http(s) URL: ${url}`);
+    window.open(url, "_blank", "noopener,noreferrer");
+    return ok({ opened: true, url });
+  }
+
+  async read_clipboard(): Promise<Envelope<{ text: string }>> {
+    return ok({ text: "https://www.youtube.com/watch?v=permit01" });
+  }
+
   async pick_url_txt_file(): Promise<Envelope<{ path: string | null }>> {
     return ok({ path: "mock://urls.txt" });
   }

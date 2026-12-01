@@ -8,5 +8,7 @@ declare global {
       api: Record<string, (...args: unknown[]) => Promise<unknown>>;
     };
     __ytEvent?: (event: YtEvent) => void;
+    __ytStudioErrors?: string[];
+    __ytStudioProbe?: Record<string, unknown>;
   }
 }

@@ -184,6 +184,20 @@ export default function App() {
     }
   }, [bootstrap, bridge]);
 
+  useEffect(() => {
+    if (!bootstrap) return;
+    window.__ytStudioProbe = {
+      mode: bridge.mode,
+      ready: Boolean(window.pywebview?.api),
+      version: bootstrap.version,
+      ytdlp: bootstrap.ytdlp_version,
+      presets: bootstrap.presets.length,
+      library: library.length,
+      configKeys: Object.keys(bootstrap.config).length,
+      errors: window.__ytStudioErrors ?? [],
+    };
+  }, [bootstrap, library.length, bridge]);
+
   const selectedItem = library.find((item) => item.id === selectedId) ?? null;
 
   const startBatch = async () => {
@@ -264,6 +278,7 @@ export default function App() {
             item={selectedItem}
             presets={bootstrap.presets}
             theme={theme}
+            job={job}
             onJobStarted={() => {
               setLogs([]);
               setView("pipeline");
@@ -288,12 +303,18 @@ export default function App() {
                 onPreset={setPresetId}
                 onExportPdf={setExportPdf}
                 onPaste={async () => {
+                  let text = "";
                   try {
-                    const text = await navigator.clipboard.readText();
-                    setUrls((current) => (current ? `${current}\n${text}` : text));
+                    text = await navigator.clipboard.readText();
                   } catch {
-                    notify("Clipboard is unavailable");
+                    const fallback = await bridge.read_clipboard();
+                    if (fallback.ok && fallback.data?.text) text = fallback.data.text;
                   }
+                  if (!text.trim()) {
+                    notify("Clipboard is empty or unavailable");
+                    return;
+                  }
+                  setUrls((current) => (current ? `${current}\n${text}` : text));
                 }}
                 onClear={() => setUrls("")}
                 onStart={startBatch}

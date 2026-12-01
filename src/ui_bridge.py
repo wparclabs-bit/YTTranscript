@@ -14,8 +14,10 @@ import random
 import subprocess
 import threading
 import time
+import webbrowser
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlparse
 
 import library_index
 import pdf_exporter
@@ -82,6 +84,7 @@ class UiBridge:
         self._pause_event = threading.Event()
         self._closed = False
         self._threads: list[Any] = []
+        self._allowed_read_roots: set[Path] = set()
         self.events: list[dict[str, Any]] = []
 
     # -- envelopes / events --------------------------------------------------
@@ -486,28 +489,44 @@ class UiBridge:
             self.emit("library_updated", {"reason": "summary"})
 
     def export_single_pdf(self, md_path: str) -> dict[str, Any]:
+        """Start a one-file PDF re-export in the background under the job lock."""
         if not self.job_controller.try_acquire("summary"):
             return self._err(f"Another job is active ({self.job_controller.active_job})")
+        path = Path(md_path)
+        if not path.is_file():
+            self.job_controller.release("summary")
+            return self._err(f"Markdown not found: {path}")
+        self._stage("summary", "exporting_pdf", total=1, active_index=1,
+                    current_title=path.stem, progress=0.0)
         try:
-            path = Path(md_path)
-            if not path.is_file():
-                raise FileNotFoundError(str(path))
-            self._stage("summary", "exporting_pdf", total=1, active_index=1,
-                        current_title=path.stem, progress=0.0)
+            self._spawn(lambda: self._run_export_pdf(path))
+        except Exception as exc:
+            self.job_controller.release("summary")
+            return self._err(exc)
+        return self._ok({"started": True})
+
+    def _run_export_pdf(self, path: Path) -> None:
+        try:
             pdf = pdf_exporter.export_markdown_to_pdf(
                 path,
                 repair_fn=lambda source, error: summarizer.repair_mermaid(
                     source, error, self.config
                 ),
             )
-            self.emit("library_updated", {"reason": "pdf"})
             if getattr(pdf, "ok", False):
+                self._log("OK", "pdf", f"PDF exported: {getattr(pdf, 'pdf_path', '')}")
                 self._stage("summary", "done", status="done", total=1,
                             active_index=1, current_title=path.stem, progress=1.0)
-                return self._ok({"pdf_path": str(getattr(pdf, "pdf_path", None) or path.with_suffix(".pdf"))})
-            return self._err(getattr(pdf, "message", "PDF export failed"))
+                self.emit("library_updated", {"reason": "pdf"})
+            else:
+                message = getattr(pdf, "message", "PDF export failed")
+                self._log("WARN", "pdf", message)
+                self._stage("summary", "error", status="error", total=1,
+                            active_index=1, current_title=path.stem, progress=0.0)
         except Exception as exc:
-            return self._err(exc)
+            self._log("ERROR", "pdf", self._scrub(exc))
+            self._stage("summary", "error", status="error", total=1,
+                        active_index=1, current_title=path.stem, progress=0.0)
         finally:
             self.job_controller.release("summary")
 
@@ -558,7 +577,11 @@ class UiBridge:
 
     def read_library_document(self, path: str) -> dict[str, Any]:
         try:
-            text = library_index.read_document(path, config=self.config)
+            text = library_index.read_document(
+                path,
+                config=self.config,
+                allowed_roots=self._allowed_read_roots,
+            )
             metadata: dict[str, Any] = {}
             try:
                 parsed = summarizer.parse_transcript_markdown(path)
@@ -577,7 +600,11 @@ class UiBridge:
 
     def get_thumbnail_data_url(self, path: str) -> dict[str, Any]:
         try:
-            data_url = library_index.thumbnail_data_url(path, config=self.config)
+            data_url = library_index.thumbnail_data_url(
+                path,
+                config=self.config,
+                allowed_roots=self._allowed_read_roots,
+            )
             return self._ok({"data_url": data_url})
         except Exception as exc:
             return self._err(exc)
@@ -690,11 +717,86 @@ class UiBridge:
         except Exception as exc:
             return self._err(exc)
 
+    def open_external_url(self, url: str) -> dict[str, Any]:
+        """Open only http(s) links in the default browser, never inside WebView2."""
+        try:
+            candidate = str(url or "").strip()
+            parsed = urlparse(candidate)
+            if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+                return self._err(f"Refusing non-http(s) URL: {candidate}")
+            opened = webbrowser.open(candidate)
+            return self._ok({"opened": bool(opened), "url": candidate})
+        except Exception as exc:
+            return self._err(exc)
+
+    def read_clipboard(self) -> dict[str, Any]:
+        """Read the Windows clipboard without tkinter (Win32 ctypes fallback)."""
+        if os.name != "nt":
+            return self._err("Clipboard reading is only available on Windows")
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            CF_UNICODETEXT = 13
+            user32 = ctypes.windll.user32
+            kernel32 = ctypes.windll.kernel32
+            user32.OpenClipboard.argtypes = [wintypes.HWND]
+            user32.OpenClipboard.restype = wintypes.BOOL
+            user32.GetClipboardData.argtypes = [wintypes.UINT]
+            user32.GetClipboardData.restype = wintypes.HANDLE
+            kernel32.GlobalLock.argtypes = [wintypes.HANDLE]
+            kernel32.GlobalLock.restype = ctypes.c_void_p
+            kernel32.GlobalUnlock.argtypes = [wintypes.HANDLE]
+
+            if not user32.OpenClipboard(None):
+                raise OSError("Could not open the Windows clipboard")
+            try:
+                handle = user32.GetClipboardData(CF_UNICODETEXT)
+                if not handle:
+                    return self._ok({"text": ""})
+                pointer = kernel32.GlobalLock(handle)
+                if not pointer:
+                    raise OSError("Could not lock the clipboard data")
+                try:
+                    text = ctypes.wstring_at(pointer)
+                finally:
+                    kernel32.GlobalUnlock(handle)
+                return self._ok({"text": text})
+            finally:
+                user32.CloseClipboard()
+        except Exception as exc:
+            return self._err(exc)
+
     @staticmethod
     def _first(value: Any) -> Any:
         if isinstance(value, (list, tuple)):
             return value[0] if value else None
         return value
+
+    @staticmethod
+    def _dialog_type(*, folder: bool = False) -> Any:
+        """Resolve the pywebview 6 FileDialog enum with a safe legacy fallback."""
+        try:
+            import webview
+
+            enum = getattr(webview, "FileDialog", None)
+            if enum is not None:
+                return enum.FOLDER if folder else enum.OPEN
+            return getattr(webview, "FOLDER_DIALOG", 20) if folder else getattr(webview, "OPEN_DIALOG", 10)
+        except Exception:
+            return 20 if folder else 10
+
+    @staticmethod
+    def _file_types(kind: str, folder: bool) -> tuple[str, ...]:
+        if folder:
+            return ()
+        if kind == "url_txt":
+            return ("Text files (*.txt)",)
+        if kind == "cookies":
+            return ("Cookies (*.txt)", "All files (*.*)")
+        if kind == "transcripts":
+            return ("Markdown transcripts (*.md)", "All files (*.*)")
+        return ("All files (*.*)",)
 
     def _dialog(self, kind: str, *, multiple: bool = False, folder: bool = False) -> Any:
         if self._dialog_handler is not None:
@@ -702,13 +804,10 @@ class UiBridge:
         if self.window is None:
             return None
         try:
-            import webview
-
-            dialog_type = webview.FOLDER_DIALOG if folder else webview.OPEN_DIALOG
             result = self.window.create_file_dialog(
-                dialog_type,
+                self._dialog_type(folder=folder),
                 allow_multiple=multiple,
-                file_types=("Text files (*.txt)", "All files (*.*)") if not folder else (),
+                file_types=self._file_types(kind, folder),
             )
             return result
         except Exception:
@@ -733,7 +832,10 @@ class UiBridge:
     def pick_transcript_files(self) -> dict[str, Any]:
         try:
             selected = self._dialog("transcripts", multiple=True)
-            paths = [str(item) for item in (selected or [])]
+            paths = [str(Path(item).resolve()) for item in (selected or [])]
+            # Exact selected files only: a picked file is readable, its unpicked
+            # siblings are not unless the user also picks their folder.
+            self._allowed_read_roots.update(Path(item) for item in paths)
             return self._ok({"paths": paths})
         except Exception as exc:
             return self._err(exc)
@@ -742,7 +844,11 @@ class UiBridge:
         try:
             selected = self._dialog("transcript_folder", folder=True)
             path = self._first(selected)
-            return self._ok({"path": str(path) if path else None})
+            if path:
+                resolved = Path(path).resolve()
+                self._allowed_read_roots.add(resolved)
+                return self._ok({"path": str(resolved)})
+            return self._ok({"path": None})
         except Exception as exc:
             return self._err(exc)
 

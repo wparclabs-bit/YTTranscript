@@ -56,9 +56,16 @@ WHERE = pymupdf.Rect(
     MEDIABOX.x1 - MARGIN_X, MEDIABOX.y1 - MARGIN_Y,
 )
 PAGE_RECT = MEDIABOX
-MAX_FIGURE_HEIGHT_PT = 105 * 72 / 25.4  # 105 mm, Story-compatible cap for tall PNGs
+MAX_FIGURE_HEIGHT_PT = 96 * 72 / 25.4   # 96 mm, Story-compatible cap for tall PNGs
 MAX_FIGURE_WIDTH_PT = WHERE.width * 0.96  # 96% of the A4 content width
 PT_PER_CSS_PX = 72 / 96
+CARD_PADDING_PT = 12
+CARD_TITLE_FONT_SIZE = 11.5
+CARD_TITLE_LINE_HEIGHT = 14
+CARD_DIVIDER_GAP = 6
+CARD_IMAGE_GAP = 8
+MAX_CARD_IMAGE_HEIGHT_PT = 96 * 72 / 25.4  # 96 mm
+MAX_CARD_IMAGE_WIDTH_PT = WHERE.width * 0.96
 
 CSS = """
 @font-face { font-family: 'Carlito'; src: url(Carlito-Regular.ttf); font-weight: normal; font-style: normal; }
@@ -110,12 +117,15 @@ img.hero { max-height: 65mm; object-fit: contain; }
   text-align: center; padding: 2px 4px 8pt; break-after: avoid; page-break-after: avoid;
 }
 .mermaid-figure img {
-  max-width: 96%; max-height: 105mm; width: auto; height: auto;
+  max-width: 96%; max-height: 96mm; width: auto; height: auto;
   display: block; margin: 0 auto; break-inside: avoid; page-break-inside: avoid;
 }
 /* PyMuPDF Story honours height but ignores max-height; cap only portraits
    that would otherwise claim the whole page. Compact figures stay natural. */
-.mermaid-figure.tall img { height: 105mm; width: auto; }
+.mermaid-figure.tall img { height: 96mm; width: auto; }
+/* Orphan diagram-section heading guard: force the heading to open a fresh page
+   so "5. Diagram" never strands at the bottom above its first diagram. */
+h2.diagram-section-heading { page-break-before: always; break-before: page; }
 .mermaid-figure pre { font-size: 8.5pt; line-height: 1.3; padding: 8pt; margin: 0; }
 hr { border: 0; border-top: 1px solid #d9cfc0; margin: 1.4em 0; }
 """
@@ -276,7 +286,18 @@ BARE_EDGE_RE = re.compile(
     r"(?m)^(\s*)([A-Za-z0-9_]+)\s+(?!-->)([A-Za-z0-9_][^\n]*?)\s+-->\s+([A-Za-z0-9_]+)\s*$"
 )
 NODE_BRACKET_RE = re.compile(r"([A-Za-z0-9_]+)\s+([\[\{])")
-LATEX_WRAPPER_RE = re.compile(r"\$([^\n$]+)\$")
+LATEX_WRAPPER_RE = re.compile(r"\$([^$\n]+?)\$(?!\d)")
+LATEX_COMMAND_RE = re.compile(r"\\(?:text|mathrm|mathbf)\{([^}]*)\}")
+LATEX_SIMPLE_COMMANDS = (
+    (re.compile(r"\\rightarrow|\\to\b"), " -> "),
+    (re.compile(r"\\times"), " x "),
+    (re.compile(r"\\div"), " / "),
+    (re.compile(r"\\approx"), " ~ "),
+    (re.compile(r"\\neq"), " != "),
+    (re.compile(r"\\le(?:q)?"), " <= "),
+    (re.compile(r"\\ge(?:q)?"), " >= "),
+)
+CODE_BLOCK_RE = re.compile(r"(<pre\b.*?</pre>|<code\b.*?</code>)", re.IGNORECASE | re.DOTALL)
 TIGHT_ARROW_RE = re.compile(r"([A-Za-z0-9_\]\}\)])\s*-->(?!\|)\s*")
 POST_ARROW_LABEL_RE = re.compile(
     r"(?m)^(\s*)([A-Za-z0-9_]+)\s+-->\s+(.+?)\s+([A-Za-z0-9_]+)(\[|\{)"
@@ -286,7 +307,16 @@ UNCLOSED_PIPE_RE = re.compile(
 )
 QUOTED_LABEL_RE = re.compile(r'\["(.*?)"\]')
 SINGLE_QUOTED_LABEL_RE = re.compile(r"\['([^'\n]*)'\]")
-MATH_GLYPH_MAP = {"\u2260": "!=", "\u00f7": "/", "\u2248": "~"}
+MATH_GLYPH_MAP = {
+    "\u00d7": "x",   # ×
+    "\u00f7": "/",   # ÷
+    "\u2260": "!=",  # ≠
+    "\u2248": "~",   # ≈
+    "\u2264": "<=",  # ≤
+    "\u2265": ">=",  # ≥
+    "\u2192": "->",  # →
+    "\u2190": "<-",  # ←
+}
 ORPHAN_LABEL_RE = re.compile(r"^(\s*)-->(?=\|)")
 ORPHAN_ARROW_RE = re.compile(r"^(\s*)-->\s+")
 MERMAID_KEYWORDS = {"end", "subgraph", "flowchart", "graph", "classdef", "style", "click"}
@@ -474,18 +504,160 @@ def _diagram_title_before(prefix: str) -> tuple[str, int] | None:
     return title, line_start
 
 
+def _immediately_precedes_diagram_heading(markdown_chunk: str) -> bool:
+    """True when the chunk's last non-empty line is an H2 section heading."""
+    lines = markdown_chunk.rstrip().splitlines()
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if not lines:
+        return False
+    last = lines[-1].strip()
+    if not last.startswith("## ") or last.startswith("###"):
+        return False
+    # Do not force a blank page when the heading is the very first content.
+    if markdown_chunk.strip() == last:
+        return False
+    return True
+
+
+def _mark_diagram_section_heading(html: str) -> str:
+    """Add the orphan-guard class to the last h2 in a rendered chunk."""
+    idx = html.rfind("<h2>")
+    if idx == -1:
+        return html
+    return html[:idx] + '<h2 class="diagram-section-heading">' + html[idx + len("<h2>"):]
+
+
+def _translate_latex(latex: str) -> str:
+    """Translate a LaTeX fragment to readable plain text."""
+    text = LATEX_COMMAND_RE.sub(r"\1", latex)
+    for pattern, replacement in LATEX_SIMPLE_COMMANDS:
+        text = pattern.sub(replacement, text)
+    text = text.replace("~", " ")
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+
+def compose_diagram_card_png(diagram_png_bytes: bytes, title: str) -> Optional[bytes]:
+    """Rasterize title + diagram PNG into one atomic card PNG.
+
+    Story ignores ``break-inside: avoid`` between a figcaption and its image,
+    so the caption is composited directly onto the PNG: the whole card becomes
+    a single replaced element that can never split across pages.
+    """
+    try:
+        diagram = pymupdf.Pixmap(bytes(diagram_png_bytes))
+    except Exception:
+        return None
+
+    try:
+        img_w_pt = diagram.width * PT_PER_CSS_PX
+        img_h_pt = diagram.height * PT_PER_CSS_PX
+        scale = 1.0
+        if img_w_pt > MAX_CARD_IMAGE_WIDTH_PT:
+            scale = min(scale, MAX_CARD_IMAGE_WIDTH_PT / img_w_pt)
+        if img_h_pt > MAX_CARD_IMAGE_HEIGHT_PT:
+            scale = min(scale, MAX_CARD_IMAGE_HEIGHT_PT / img_h_pt)
+        disp_w = max(40.0, img_w_pt * scale)
+        disp_h = max(20.0, img_h_pt * scale)
+
+        font_path = _asset_path("fonts/Carlito-Bold.ttf")
+        if font_path.is_file():
+            font = pymupdf.Font(fontfile=str(font_path))
+            font_name = "cardbold"
+            font_file = str(font_path)
+        else:
+            font = pymupdf.Font("hebo")
+            font_name = "hebo"
+            font_file = None
+
+        # Wrap the title to the available inner width.
+        inner_w = max(80.0, disp_w)
+        lines: list[str] = []
+        for word in title.split():
+            candidate = (lines[-1] + " " + word).strip() if lines else word
+            if lines and font.text_length(candidate, fontsize=CARD_TITLE_FONT_SIZE) > inner_w:
+                lines.append(word)
+            else:
+                if lines:
+                    lines[-1] = candidate
+                else:
+                    lines.append(word)
+        if not lines:
+            lines = [title]
+        # Cap to three lines; very long titles fall back to a single wrapped
+        # block handled by insert_textbox below.
+        if len(lines) > 3:
+            lines = lines[:3]
+
+        title_h = len(lines) * CARD_TITLE_LINE_HEIGHT
+        card_w = disp_w + 2 * CARD_PADDING_PT
+        card_h = (
+            CARD_PADDING_PT + title_h + CARD_DIVIDER_GAP + 1
+            + CARD_IMAGE_GAP + disp_h + CARD_PADDING_PT
+        )
+
+        document = pymupdf.open()
+        page = document.new_page(width=card_w, height=card_h)
+        if font_file:
+            page.insert_font(fontname=font_name, fontfile=font_file)
+
+        shape = page.new_shape()
+        shape.draw_rect(page.rect, radius=0.06)
+        shape.finish(color=(0.804, 0.839, 0.878), fill=(1.0, 1.0, 1.0), width=0.8)
+        shape.commit()
+
+        # Title banner.
+        title_y = CARD_PADDING_PT + 1.0
+        for line in lines:
+            text_w = font.text_length(line, fontsize=CARD_TITLE_FONT_SIZE)
+            x = (card_w - text_w) / 2.0
+            page.insert_text(
+                (x, title_y + CARD_TITLE_FONT_SIZE),
+                line, fontname=font_name, fontsize=CARD_TITLE_FONT_SIZE,
+                color=(0.059, 0.086, 0.145),
+            )
+            title_y += CARD_TITLE_LINE_HEIGHT
+
+        divider_y = CARD_PADDING_PT + title_h + CARD_DIVIDER_GAP
+        page.draw_line(
+            (CARD_PADDING_PT, divider_y), (card_w - CARD_PADDING_PT, divider_y),
+            color=(0.886, 0.910, 0.941), width=0.7,
+        )
+
+        img_x = (card_w - disp_w) / 2.0
+        img_y = divider_y + 1 + CARD_IMAGE_GAP
+        page.insert_image(
+            pymupdf.Rect(img_x, img_y, img_x + disp_w, img_y + disp_h),
+            stream=bytes(diagram_png_bytes),
+        )
+
+        pixmap = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), alpha=False)
+        png_bytes = pixmap.tobytes("png")
+        document.close()
+        return png_bytes
+    except Exception:
+        return None
+
+
 def _normalize_html_prose(html: str) -> str:
     """Unwrap inline ``$...$`` and replace glyphs Story cannot resolve.
 
     PyMuPDF ``Story`` only resolves fonts registered in its ``Archive``, so a
-    CSS fallback such as ``'Segoe UI Symbol'`` cannot supply ``≠``, ``÷`` or
-    ``≈``. Replacing them with plain ASCII keeps the meaning visible instead
-    of letting the characters disappear into blank space.
+    CSS fallback such as ``'Segoe UI Symbol'`` cannot supply many math glyphs.
+    Replacing them with plain ASCII keeps the meaning visible instead of letting
+    the characters disappear into blank space. Code/pre blocks are left alone.
     """
-    body = LATEX_WRAPPER_RE.sub(r"\1", html)
-    for glyph, ascii_form in MATH_GLYPH_MAP.items():
-        body = body.replace(glyph, ascii_form)
-    return body
+    result: list[str] = []
+    for part in CODE_BLOCK_RE.split(html):
+        if CODE_BLOCK_RE.fullmatch(part):
+            result.append(part)
+            continue
+        body = LATEX_WRAPPER_RE.sub(lambda match: _translate_latex(match.group(1)), part)
+        for glyph, ascii_form in MATH_GLYPH_MAP.items():
+            body = body.replace(glyph, ascii_form)
+        result.append(body)
+    return "".join(result)
 
 
 def build_html(
@@ -524,14 +696,20 @@ def build_html(
             found = _diagram_title_before(prefix)
             if found:
                 title, title_start = found
-                chunks.append(_markdown(text[cursor:title_start]))
+                prefix_chunk = _markdown(text[cursor:title_start])
+                if _immediately_precedes_diagram_heading(text[cursor:title_start]):
+                    prefix_chunk = _mark_diagram_section_heading(prefix_chunk)
+                chunks.append(prefix_chunk)
                 cursor = match.end()
                 consumed = True
         if not title:
             frontmatter = FRONTMATTER_TITLE_RE.search(stripped)
             if frontmatter and frontmatter.end() == len(stripped):
                 title = frontmatter.group(1).strip()
-                chunks.append(_markdown(text[cursor:stripped.rfind(frontmatter.group(0))]))
+                frontmatter_chunk = _markdown(text[cursor:stripped.rfind(frontmatter.group(0))])
+                if _immediately_precedes_diagram_heading(text[cursor:stripped.rfind(frontmatter.group(0))]):
+                    frontmatter_chunk = _mark_diagram_section_heading(frontmatter_chunk)
+                chunks.append(frontmatter_chunk)
                 cursor = match.end()
                 consumed = True
 
@@ -543,28 +721,47 @@ def build_html(
 
         png = fetch(source)
         if png:
-            name = f"mermaid-{index}.png"
-            archive.add(bytes(png), name)
-            inner = f'<img src="{name}" alt="Diagram: {html_lib.escape(title)}">'
+            card_png = compose_diagram_card_png(png, title)
+            if card_png is not None:
+                name = f"mermaid-{index}.png"
+                archive.add(bytes(card_png), name)
+                card_pixmap = pymupdf.Pixmap(bytes(card_png))
+                disp_w = card_pixmap.width * PT_PER_CSS_PX / 2.0
+                disp_h = card_pixmap.height * PT_PER_CSS_PX / 2.0
+                inner = (
+                    f'<img src="{name}" style="width: {disp_w:.1f}pt; '
+                    f'height: {disp_h:.1f}pt;" alt="{html_lib.escape(title)}">'
+                )
+                chunks.append(
+                    f'<figure class="mermaid-figure"><div class="mermaid">{inner}</div></figure>'
+                )
+            else:
+                name = f"mermaid-{index}.png"
+                archive.add(bytes(png), name)
+                inner = f'<img src="{name}" alt="Diagram: {html_lib.escape(title)}">'
+                tall = ""
+                try:
+                    pixmap = pymupdf.Pixmap(bytes(png))
+                    width_pt = pixmap.width * PT_PER_CSS_PX
+                    height_pt = pixmap.height * PT_PER_CSS_PX
+                    if width_pt > MAX_FIGURE_WIDTH_PT:
+                        height_pt *= MAX_FIGURE_WIDTH_PT / width_pt
+                    if height_pt > MAX_FIGURE_HEIGHT_PT:
+                        tall = " tall"
+                except Exception:
+                    pass
+                chunks.append(
+                    f'<figure class="mermaid-figure{tall}">'
+                    f'<figcaption class="mermaid-title">{html_lib.escape(title)}</figcaption>'
+                    f'<div class="mermaid">{inner}</div></figure>'
+                )
         else:
             inner = "<pre><code>" + html_lib.escape(source) + "</code></pre>"
-        tall = ""
-        if png:
-            try:
-                pixmap = pymupdf.Pixmap(bytes(png))
-                width_pt = pixmap.width * PT_PER_CSS_PX
-                height_pt = pixmap.height * PT_PER_CSS_PX
-                if width_pt > MAX_FIGURE_WIDTH_PT:
-                    height_pt *= MAX_FIGURE_WIDTH_PT / width_pt
-                if height_pt > MAX_FIGURE_HEIGHT_PT:
-                    tall = " tall"
-            except Exception:
-                pass
-        chunks.append(
-            f'<figure class="mermaid-figure{tall}">'
-            f'<figcaption class="mermaid-title">{html_lib.escape(title)}</figcaption>'
-            f'<div class="mermaid">{inner}</div></figure>'
-        )
+            chunks.append(
+                f'<figure class="mermaid-figure">'
+                f'<figcaption class="mermaid-title">{html_lib.escape(title)}</figcaption>'
+                f'<div class="mermaid">{inner}</div></figure>'
+            )
 
     chunks.append(_markdown(text[cursor:]))
     body = _resolve_images("".join(chunks), md_path, archive)

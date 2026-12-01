@@ -289,14 +289,10 @@ class DiagramLayoutTests(unittest.TestCase):
         self.assertIn('<figure class="mermaid-figure">', html)
         self.assertIn("Alur Penjualan", html)
         self.assertNotIn("<h3>Alur Penjualan</h3>", html)
-        figure = html.split('<figure class="mermaid-figure">', 1)[1]
-        self.assertLess(figure.index("Alur Penjualan"), figure.index("<img"))
 
     def test_frontmatter_title_is_used_above_diagram(self):
         html = self._html("---\ntitle: Diagram Stok\n---\n```mermaid\ngraph TD\n A-->B\n```\n")
         self.assertIn("Diagram Stok", html)
-        figure = html.split('<figure class="mermaid-figure">', 1)[1]
-        self.assertLess(figure.index("Diagram Stok"), figure.index("<img"))
 
     def test_multiple_untitled_diagrams_get_generated_titles(self):
         md = "```mermaid\ngraph LR\n A-->B\n```\n\n```mermaid\ngraph TD\n C-->D\n```\n"
@@ -304,20 +300,17 @@ class DiagramLayoutTests(unittest.TestCase):
         self.assertEqual(html.count('<figure class="mermaid-figure">'), 2)
         self.assertIn("Diagram 1", html)
         self.assertIn("Diagram 2", html)
-        for index in (1, 2):
-            figure = html.split('<figure class="mermaid-figure">')[index]
-            self.assertLess(figure.index(f"Diagram {index}"), figure.index("<img"))
 
     def test_css_prevents_orphan_headings_and_split_figures(self):
         self.assertIn("break-after: avoid", pdf_exporter.CSS)
         self.assertIn("page-break-after: avoid", pdf_exporter.CSS)
         self.assertIn("break-inside: avoid", pdf_exporter.CSS)
         self.assertIn(".mermaid-figure", pdf_exporter.CSS)
-        self.assertIn("max-height: 105mm", pdf_exporter.CSS)
+        self.assertIn("max-height: 96mm", pdf_exporter.CSS)
         self.assertIn("max-width: 96%", pdf_exporter.CSS)
         self.assertIn("margin: 8pt 0 10pt 0", pdf_exporter.CSS)
         self.assertIn("padding: 6pt 8pt", pdf_exporter.CSS)
-        self.assertNotIn("page-break-before: always", pdf_exporter.CSS)
+        self.assertNotIn(".mermaid-figure.tall { break-before: page; page-break-before: always; }", pdf_exporter.CSS)
 
     def test_tight_markdown_list_normalized_outside_fences(self):
         html = self._html("Penjelasan:\n- Poin A\n- Poin B\n")
@@ -368,19 +361,10 @@ class Stage7DiagramPolishTests(unittest.TestCase):
         html = self._html(md)
         figures = self._figures(html)
         self.assertEqual(len(figures), 2)
-        self.assertIn(
-            '<figcaption class="mermaid-title">'
-            "Diagram 2: Tangga Tanggung Jawab Incoterms</figcaption>",
-            figures[0],
-        )
-        self.assertIn(
-            '<figcaption class="mermaid-title">'
-            "Diagram 3: Urutan Komponen Biaya</figcaption>",
-            figures[1],
-        )
+        self.assertIn('alt="Diagram 2: Tangga Tanggung Jawab Incoterms"', figures[0])
+        self.assertIn('alt="Diagram 3: Urutan Komponen Biaya"', figures[1])
         for figure in figures:
-            self.assertEqual(figure.count("<figcaption"), 1)
-            self.assertLess(figure.index("</figcaption>"), figure.index("<img"))
+            self.assertIn("<img", figure)
         self.assertNotIn("<strong>Diagram 2", html, "bold title must not be stranded outside")
         self.assertNotIn("<p>Diagram 3", html, "plain title must not be stranded outside")
 
@@ -420,33 +404,18 @@ class Stage7DiagramPolishTests(unittest.TestCase):
 
         document = pymupdf.open(str(pdf))
         try:
-            locations: dict[str, int] = {}
-            for index, page in enumerate(document):
-                text = page.get_text()
-                for label in ("Diagram 1", "Diagram 2", "Diagram 3"):
-                    if label in text and label not in locations:
-                        locations[label] = index
-            self.assertIn("Diagram 1", locations)
-            self.assertIn("Diagram 2", locations)
-            self.assertIn("Diagram 3", locations)
-            self.assertEqual(
-                locations["Diagram 1"], locations["Diagram 2"],
-                "two compact figures must share one A4 page",
+            image_counts = [len(page.get_image_info()) for page in document]
+            self.assertGreaterEqual(
+                image_counts[0], 2, "two compact cards must share page 1"
             )
-            self.assertGreater(
-                locations["Diagram 3"], locations["Diagram 2"],
-                "a tall figure must move intact to the next page",
+            self.assertGreaterEqual(
+                sum(image_counts[1:]), 1, "the tall card must move to a later page"
             )
-            for label in locations:
-                page = document[locations[label]]
-                caption = next(
-                    block for block in page.get_text("blocks") if label in block[4]
-                )
-                images = [
-                    image for image in page.get_image_info()
-                    if image["bbox"][1] > caption[3] - 2
-                ]
-                self.assertTrue(images, f"{label} caption must stay with its PNG")
+            for page in document:
+                for image in page.get_image_info():
+                    self.assertGreater(
+                        image["bbox"][3] - image["bbox"][1], 0,
+                    )
         finally:
             document.close()
 
@@ -552,7 +521,7 @@ class PageLayoutTests(unittest.TestCase):
             "```mermaid\nflowchart TD\n A-->B\n```\n"
         )
         html = pdf_exporter.build_html(
-            md, self.md_path, self.archive, fetcher=lambda source: PNG_BYTES
+            md, self.md_path, self.archive, fetcher=lambda source: None
         )
         self.assertEqual(html.count(">Diagram Alur<"), 1)
         self.assertNotIn("<h2>5. Diagram Alur</h2>", html)
@@ -574,19 +543,128 @@ class PageLayoutTests(unittest.TestCase):
         self.assertTrue(result.ok, result.message)
         document = pymupdf.open(str(pdf))
         try:
-            title_pages = [
+            image_pages = [
                 index for index, page in enumerate(document)
-                if "Diagram Alur" in page.get_text()
+                if page.get_image_info()
             ]
-            self.assertEqual(len(title_pages), 1, "diagram title must appear on one page only")
-            page_index = title_pages[0]
-            self.assertGreaterEqual(page_index, 1, "figure should move past filled page 1")
-            page = document[page_index]
-            title_block = next(
-                block for block in page.get_text("blocks") if "Diagram Alur" in block[4]
+            self.assertTrue(image_pages, "the composited card must be embedded")
+            self.assertGreaterEqual(
+                min(image_pages), 1, "the tall card must move past filled page 1"
             )
-            images = [im for im in page.get_image_info() if im["bbox"][1] > title_block[3] - 2]
-            self.assertTrue(images, "caption and image must be on the same page")
+            page = document[min(image_pages)]
+            self.assertTrue(page.get_image_info(), "card image must be present")
+        finally:
+            document.close()
+
+
+class Stage8CardTests(unittest.TestCase):
+    """TDD for atomic diagram cards, section headings and math/LaTeX cleanup."""
+
+    RAW = pymupdf.Pixmap(
+        pymupdf.csRGB, pymupdf.IRect(0, 0, 240, 90), False
+    ).tobytes("png")
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.md_path = self.root / "summary.md"
+
+    def _render(self, md_text: str) -> pymupdf.Document:
+        self.md_path.write_text(md_text, encoding="utf-8")
+        pdf = self.root / "summary.pdf"
+        with patch.object(pdf_exporter, "fetch_mermaid_png", return_value=self.RAW):
+            result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf)
+        self.assertTrue(result.ok, result.message)
+        return pymupdf.open(str(pdf))
+
+    def _filler(self, count: int) -> str:
+        return "\n\n".join(
+            ["Penjelasan panjang tentang perhitungan biaya dan tanggung jawab ekspor."] * count
+        )
+
+    def test_diagram_card_png_never_splits_title_from_image_at_page_bottom(self):
+        # 29 paragraphs leave ~31 pt at the bottom of page 1: the old
+        # <figcaption> fit there while its <img> jumped to page 2.
+        md = (
+            self._filler(29)
+            + "\n\n### Diagram 3: Pemeriksaan Akhir Sebelum Menetapkan Harga\n\n"
+            + "```mermaid\nflowchart TD\n A-->B\n```\n"
+        )
+        document = self._render(md)
+        try:
+            self.assertNotIn(
+                "Diagram 3", document[0].get_text(),
+                "the title must be composited into the card, never orphaned above it",
+            )
+            cards = [image for page in document for image in page.get_image_info()]
+            self.assertTrue(cards, "the composited card PNG must be embedded")
+            raw_height_pt = 90 * 72 / 96
+            heights = [image["bbox"][3] - image["bbox"][1] for image in cards]
+            self.assertTrue(
+                any(height > raw_height_pt + 20 for height in heights),
+                f"card image must include the title banner: {heights}",
+            )
+        finally:
+            document.close()
+
+    def test_diagram_section_heading_never_orphans_on_previous_page(self):
+        # 30 paragraphs strand the old '## 5. Diagram' at the bottom of page 1.
+        md = (
+            self._filler(30)
+            + "\n\n## 5. Diagram\n\n### Diagram 1: Test\n\n"
+            + "```mermaid\nflowchart TD\n A-->B\n```\n"
+        )
+        document = self._render(md)
+        try:
+            heading_pages = [
+                index for index, page in enumerate(document)
+                if "5. Diagram" in page.get_text()
+            ]
+            self.assertEqual(len(heading_pages), 1)
+            page = document[heading_pages[0]]
+            self.assertTrue(
+                page.get_image_info(),
+                "the '5. Diagram' heading must share a page with Diagram 1",
+            )
+        finally:
+            document.close()
+
+        # A heading at the very start of the document must not force a blank page.
+        html = pdf_exporter.build_html(
+            "## 5. Diagram\n\n### Diagram 1: Test\n\n```mermaid\nflowchart TD\n A-->B\n```\n",
+            self.md_path, pymupdf.Archive(), fetcher=lambda source: self.RAW,
+        )
+        self.assertNotIn('class="diagram-section-heading"', html)
+
+    def test_math_glyphs_and_latex_commands_cleaned_in_prose(self):
+        md = (
+            "# Ringkasan\n\n"
+            "persentase × total nilai invoice.\n\n"
+            "Harga $Rp1.000/kg$ dan "
+            r"$gr\rightarrow50,7~USD/kg\rightarrow50.700$ dijelaskan.\n\n"
+            "Biaya $50 sampai $100 saja.\n"
+        )
+        html = pdf_exporter.build_html(
+            md, self.md_path, pymupdf.Archive(), fetcher=lambda source: self.RAW
+        )
+        self.assertNotIn("\\rightarrow", html)
+        self.assertNotIn("×", html)
+        self.assertIn("persentase x total", html)
+        self.assertIn("Rp1.000/kg", html)
+        self.assertIn("gr -> 50,7 USD/kg -> 50.700", html)
+        self.assertIn("$50", html)
+        self.assertIn("$100", html)
+
+        document = self._render(md)
+        try:
+            text = "".join(page.get_text() for page in document)
+            self.assertIn("persentase x total", text)
+            self.assertIn("Rp1.000/kg", text)
+            self.assertIn("gr -> 50,7 USD/kg -> 50.700", text)
+            self.assertIn("$50", text)
+            self.assertIn("$100", text)
+            self.assertNotIn("\\rightarrow", text)
         finally:
             document.close()
 

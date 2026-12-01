@@ -427,3 +427,17 @@
 - **Release rebuild:** `py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec` + `py -3.12 scripts/package_portable.py` → `dist/YTTranscript/` 1,065 files / 124.0 MiB and `dist/YTTranscript-v1.1-Portable-win64.zip` **73,171,581 bytes**; `testzip()` clean, 6 fonts at portable root, no `assets/js/`, no `config.json`/`prompts.json`/`error.log`/`archive.txt`, no `src/`/`tests/`/`docs/` or heavy optional deps.
 - **Stop gate:** one commit on `feat/AI-Summary`; no merge to `main`, no tag move, no push.
 
+---
+
+## Stage 8 — Atomic diagram cards, orphan heading guard & math/LaTeX cleanup — **done**
+
+- **Date:** 2026-12-02
+- **Branch:** `feat/AI-Summary`; strict TDD red → green → refactor (3 red failures first, then all green).
+- **Files modified:** `src/pdf_exporter.py`, `tests/test_stage_c.py`, `docs/PROGRESS.md`.
+- **Atomic cards:** new `compose_diagram_card_png(diagram_png_bytes, title)` rasterizes title banner + divider + scale=2 PNG into one PNG at `Matrix(2,2)` using bundled `Carlito-Bold.ttf` (fallback `hebo`). `build_html` embeds only the composited PNG inside `<figure class="mermaid-figure">` (no separate `<figcaption>` on PNG success); the `<figcaption>` is retained only for the offline `<pre>` fallback. Story can no longer split a caption from its image because they are one replaced element.
+- **Section heading guard:** an H2 immediately preceding a diagram (e.g. `## 5. Diagram`) gets `class="diagram-section-heading"` with `page-break-before: always; break-before: page;`, but only when it is not the first content, so no blank page is created. The heading therefore opens the same page as Diagram 1.
+- **Math/LaTeX cleanup:** `_normalize_html_prose` is now code/pre-aware and expands the glyph map (`×→x`, `÷→/`, `≠→!=`, `≈→~`, `≤→<=`, `≥→>=`, `→→->`, `←→<-`). `_strip_inline_latex` (via `_translate_latex`) unwraps `$...$` while translating `\\rightarrow/\\to`, `\\times`, `\\div`, `\\approx`, `\\neq`, `\\le/\\ge`, `\\text{...}` and `~`, and preserves lone currency values like `$50`/`$100` (no matching closing `$`).
+- **CSS:** `.mermaid-figure img` tightened to `max-height: 96mm`.
+- **Verification:** `py -3.12 -m py_compile` OK (13 files); full suite **94/94 PASS** (+3 new Stage 8 TDD cases). Live smoke (long text + `## 5. Diagram` + 3 compact diagrams + `×` and `$gr\rightarrow50,7~USD/kg$`) rendered a valid **3,570,375-byte** PDF: `5. Diagram` on page 2 with all 3 cards, every card ~141 pt tall (title banner composited), `Persentase x total`, `gr -> 50,7 USD/kg -> 50.700`, `$50`/`$100` preserved, `min x0 = 54.0`, zero `error.log` bytes added.
+- **Stop gate:** one commit on `feat/AI-Summary`; no merge to `main`, no tag move, no push.
+

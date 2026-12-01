@@ -2,9 +2,9 @@
 
 **Purpose:** survive interruptions. This file is the authoritative record of what has been done, what is in flight, and exactly where to resume. It is updated at the end of every stage and immediately on any interruption.
 
-**Last updated:** 2026-11-30 — v1.1 `feat/AI-Summary` Stage B complete (Stages A + B committed). The v1.0 release below remains signed off.
+**Last updated:** 2026-12-02 — **v1.1 is closed, frozen and tagged** (`main` at `c4116cd`, annotated tag `v1.1`); v1.2 preparation is on `feat/v1.2-ui-studio` with `V1_2_UI_INVENTORY.md` as the accepted baseline.
 
-> Note: historical stage entries below describe the original v1.0 three-format plan. Current behaviour is **PRD v1.1**: one rich `.md` per video with a `## Verbatim Transcript` section, plus an optional thumbnail. See `IMPLEMENTATION_DECISIONS.md` Rounds 7–8.
+> Note: the stage table and the sections below are archival history (v1.0 three-format plan, AI-summary stages, pure-Python PDF pivot, hotfix, release closure). They are preserved verbatim — do not rewrite them. Current behaviour is **PRD v1.1**: one rich `.md` per video with a `## Verbatim Transcript` section, AI summaries with optional pure-Python PDF, and atomic full-width Mermaid diagram cards. See `IMPLEMENTATION_DECISIONS.md` for refinements.
 
 ---
 
@@ -31,8 +31,18 @@
 | F | `feat/model-dropdown` | **done** | 2026-11-30 | 61/61 tests PASS; editable model combobox + Fetch Models; geometry PASS at 1100x720 / 960x640 |
 | G | Edge PDF hardening `9db1f5e` + `65e7461` | **done** | 2026-11-30 | 72/72 tests PASS; isolated profiles, headless fallback, single-warning dedup; live `%PDF-` smoke PASS |
 | H | Pure-Python PDF pivot (Stage 1 docs) | **done** | 2026-11-30 | docs-only audit + locked decisions; TDD breakdown below; zero source/test edits |
+| P2–P4 | Pivot runtime, packaging & release (`219d4be`, `f54d537`) | **done** | 2026-11-30 | PyMuPDF/PNG Mermaid runtime; Edge JS and heavy extras dropped; ZIP 73,161,106 B |
+| P5–P6 | Titles/layout & margins/repair (`f42b7c2`, `9aa4b4d`) | **done** | 2026-11-30 | 82/82 tests PASS; margins, sanitizer, page guards |
+| P7 | High-DPI theme, LLM repair, preset refresh (`22bd183`) | **done** | 2026-12-01 | 87/87 tests PASS; `BUILTIN_PROMPTS_VERSION = 2` |
+| P8 | Bold/plain titles, quotes, compact pagination (`ca9f879`) | **done** | 2026-12-01 | 91/91 tests PASS; ZIP 73,171,581 B |
+| P9 | Atomic cards, heading guard, math/LaTeX (`ccb31ee`) | **done** | 2026-12-01 | 94/94 tests PASS; ZIP 73,175,536 B |
+| M1 | Stage 9 merge to `main` (`56b91c6`) + tag move | **done** | 2026-12-01 | 94/94 on `main`; no remote/push |
+| M2 | Full-width card / tall TD hotfix (`9b05dfb`) | **done** | 2026-12-02 | 97/97 tests PASS; tall card bbox 589.2 pt; ZIP 73,177,722 B |
+| M3 | v1.1 release closure (`c4116cd`) + tag `v1.1` | **done** | 2026-12-02 | `testzip()` clean; SHA-256 `c8cf84dc…bb3`; docs + CHANGELOG committed |
+| V1 | v1.2 branch cut + `V1_2_UI_INVENTORY.md` (`d6370c4`) | **done** | 2026-12-02 | branch `feat/v1.2-ui-studio` from tag `v1.1`; inventory committed |
+| V2 | Documentation alignment across all 15 docs | **done** | 2026-12-02 | docs-only commits on `feat/v1.2-ui-studio`; no code/artifact changes |
 
-**Resume here:** Stage 1 of the Pure-Python PDF pivot is committed on `feat/AI-Summary`. **STOP for Architect review of the Stage 2 & Stage 3 TDD breakdown** — no code, tests, requirements, spec or packaging edits until approved. `main` is at `65e7461`; v1.1 remains tagged at `1211ba5`.
+**Resume here:** v1.2 preparation is complete: the zero-feature-loss inventory (`docs/V1_2_UI_INVENTORY.md`) is accepted and all documentation is aligned. Next v1.2 stage: design the PyWebView bridge (`window.pywebview.api`) from the backend surface listed in the inventory, then scaffold the React shell on `feat/v1.2-ui-studio`. **Do not commit v1.2 work to `main` or move tag `v1.1`.** `main` and `v1.1` are frozen at `c4116cd`; no remote is configured (`git remote -v` empty), so nothing has been pushed.
 
 **Stage 0 kickoff notes:** three implementation details supplied by the user (private font registration in `main.py`, glob-based caption discovery in `ytdlp_engine.py`, and `--no-playlist` handling for `watch?v=` URLs) are recorded in [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) Round 6 and folded into the relevant stage contracts of [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 

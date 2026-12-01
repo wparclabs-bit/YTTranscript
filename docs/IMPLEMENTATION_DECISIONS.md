@@ -1,8 +1,8 @@
 # Implementation Decisions
 
-Source-of-truth architecture: [`portable_windows_11_youtube_transcript_downloader_prd.md`](portable_windows_11_youtube_transcript_downloader_prd.md).
+Source-of-truth architecture: [`portable_windows_11_youtube_transcript_downloader_prd.md`](portable_windows_11_youtube_transcript_downloader_prd.md) (v1.0) and [`PRD_v1.1_AI_Summary.md`](PRD_v1.1_AI_Summary.md) (v1.1, closed).
 Build plan: [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
-Progress: [`PROGRESS.md`](PROGRESS.md).
+Progress: [`PROGRESS.md`](PROGRESS.md). Release record: [`../CHANGELOG.md`](../CHANGELOG.md). v1.2 baseline: [`V1_2_UI_INVENTORY.md`](V1_2_UI_INVENTORY.md).
 
 This file records every decision resolved during the five review rounds. It exists so the PRD can stay frozen as the specification while implementation refines it. If a decision here conflicts with PRD text, **this file wins for implementation** — the conflict is intentional and documented.
 
@@ -120,3 +120,19 @@ These were surfaced during grilling and accepted as defaults; they are not ADR m
 | §6 thumbnail treated as required | Round 3 Q2 → best-effort |
 | §7.1 wireframe control emphasis | Round 4 Q4 → one dominant action |
 | §10 "6 modular files" but 7 listed | Round 1 Q1 → 7 files |
+
+
+---
+
+## v1.1 closure & v1.2 direction (2026-12-02)
+
+| # | Decision |
+|---|---|
+| 1 | **Pure-Python PDF is final.** The approved pivot replaced Edge/headless printing with PyMuPDF `Story`/`Archive` and PNG-only Mermaid (`mermaid.ink` → `kroki.io` → styled code fallback). No browser harness, `mermaid.min.js`, or `--headless` may return to `src/`, tests, spec or packaging. |
+| 2 | **Atomic diagram cards.** A caption and its diagram are composited into one PNG (full-width 480 pt canvas, white-border auto-trim, title banner burned in, `Matrix(2,2)`). This is the permanent fix for Story splitting captions; do not reintroduce a separate `<figcaption>` on PNG success. |
+| 3 | **Tall diagrams scale, not shrink.** Tall `TD` flowcharts expand to 550 pt inside the card; the CSS cap is `max-height: 220mm` with `width: 100%`. Compact diagrams still share pages. |
+| 4 | **v1.1 is frozen.** `main` and annotated tag `v1.1` point at `c4116cd`; the release ZIP is immutable (73,177,722 bytes, SHA-256 `c8cf84dc…bb3`). Release-closure and inventory commits are docs-only. |
+| 5 | **No remote push by default.** `git remote -v` is empty; pushing `main`/`v1.1` is explicitly a user decision. |
+| 6 | **v1.2 lives on `feat/v1.2-ui-studio`.** Branch cut from tag `v1.1`; `V1_2_UI_INVENTORY.md` is the zero-feature-loss baseline. The new PyWebView bridge must call the existing `src/` functions and preserve every v1.0/v1.1 guardrail. |
+| 7 | **Node/WebView2 are dev/build-only.** React/npm and the installed WebView2 runtime are allowed for development; the shipped portable app must not require Node or bundle a browser engine. |
+| 8 | **Docs-first v1.2.** Bridge design, then React scaffold, then parity tests and packaging; update `PROGRESS.md` at every stage and never modify `main`/tag `v1.1` from the v1.2 branch. |

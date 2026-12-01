@@ -185,15 +185,17 @@ Note: WebView2 runtime is present, so `pywebview` can use the installed Edge Chr
 
 ## 7. Zero-feature-loss checklist for v1.2
 
-- [ ] All three tabs and every control/button above have a React equivalent.
-- [ ] 16 config keys preserved, including legacy key migration and clamp semantics.
-- [ ] 5 presets, custom edits, `customized` flag and versioned built-in refresh preserved.
-- [ ] Hard 10-video cap, archive skip, sequential workers, cooldown, pause/cancel, anti-429 flags.
-- [ ] Native-language caption selection only; no auto-translation or `en.*` wildcards.
-- [ ] Legacy v1.0 transcript discovery remains readable.
-- [ ] Output/`Summary`/`Transcript`/`assets` paths and thumbnails unchanged.
-- [ ] Single-job lock shared across download, summary, update; test/fetch gated on it.
-- [ ] Secret scrubbing, lazy portable-root `error.log`, one-warning dedup.
-- [ ] PDF pipeline: PyMuPDF only, PNG Mermaid, atomic cards, one-shot repair, no Edge/subprocess/browser JS.
-- [ ] No `%APPDATA%`, registry, `ffmpeg`, Node.js or Deno runtime dependency in the shipped app.
-- [ ] Rebuild and re-verify `dist/YTTranscript-v1.1-Portable-win64.zip` remains the frozen baseline; v1.2 ships a separate artifact.
+**Status: all items verified through Stage 4** (2026-12-02): frozen `.exe` clean-room smoke passed with the real bridge; 118/118 Python tests.
+
+- [x] All three tabs and every control/button above have a React equivalent.
+- [x] 16 config keys preserved, including legacy key migration and clamp semantics.
+- [x] 5 presets, custom edits, `customized` flag and versioned built-in refresh preserved.
+- [x] Hard 10-video cap, archive skip, sequential workers, cooldown, pause/cancel, anti-429 flags.
+- [x] Native-language caption selection only; no auto-translation or `en.*` wildcards.
+- [x] Legacy v1.0 transcript discovery remains readable.
+- [x] Output/`Summary`/`Transcript`/`assets` paths and thumbnails unchanged.
+- [x] Single-job lock shared across download, summary, update; test/fetch gated on it.
+- [x] Secret scrubbing, lazy portable-root `error.log`, one-warning dedup.
+- [x] PDF pipeline: PyMuPDF only, PNG Mermaid, atomic cards, one-shot repair, no Edge/subprocess/browser JS.
+- [x] No `%APPDATA%`, registry, `ffmpeg`, Node.js or Deno runtime dependency in the shipped app.
+- [x] Rebuild and re-verify `dist/YTTranscript-v1.1-Portable-win64.zip` remains the frozen baseline; v1.2 ships a separate artifact.

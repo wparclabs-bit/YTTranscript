@@ -1,9 +1,9 @@
 """Portable PyWebView launcher for the v1.2 React Studio.
 
-Serves ``frontend/dist`` from a loopback HTTP server (correct MIME types for
-ES modules, fonts and Mermaid's lazy imports) and forces the Edge WebView2
-backend. The WebView2 profile stays in ``<app_root>/data/webview`` — never in
-``%APPDATA%`` or ``%LOCALAPPDATA%``.
+Forces the Edge WebView2 backend and serves the bundled ``frontend/dist`` via
+PyWebView's local loopback HTTP server (correct handling of ES modules, fonts
+and Mermaid lazy imports). The WebView2 profile stays in
+``<app_root>/data/webview`` — never in ``%APPDATA%`` or ``%LOCALAPPDATA%``.
 """
 
 from __future__ import annotations
@@ -14,8 +14,6 @@ import os
 import sys
 import threading
 import time
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -66,27 +64,6 @@ PLACEHOLDER_HTML = """<!DOCTYPE html>
 """
 
 
-class StudioStaticHandler(SimpleHTTPRequestHandler):
-    """Static handler with explicit MIME types for bundled modules and fonts."""
-
-    extensions_map = {
-        **SimpleHTTPRequestHandler.extensions_map,
-        ".js": "text/javascript",
-        ".mjs": "text/javascript",
-        ".css": "text/css",
-        ".json": "application/json",
-        ".map": "application/json",
-        ".svg": "image/svg+xml",
-        ".ttf": "font/ttf",
-        ".woff": "font/woff",
-        ".woff2": "font/woff2",
-        ".wasm": "application/wasm",
-    }
-
-    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
-        return
-
-
 def storage_path() -> Path:
     """WebView2 profile/cache root, always inside the portable app folder."""
     return app_root() / "data" / "webview"
@@ -112,95 +89,156 @@ def resolve_frontend_dist() -> Path:
     return candidates[0]
 
 
-def start_static_server(root: Path) -> tuple[ThreadingHTTPServer, str]:
-    """Serve ``root`` on an ephemeral 127.0.0.1 port for WebView2."""
-    handler = partial(StudioStaticHandler, directory=str(root))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    return server, f"http://127.0.0.1:{server.server_address[1]}/"
-
-
-def create_window(bridge: UiBridge, url: str | None = None):
+def create_window(bridge: UiBridge, url: str | None = None, html: str | None = None):
     """Create the native desktop window and wire the closing event."""
     import webview
 
     window = webview.create_window(
         "YT Transcript Studio",
         url=url,
+        html=html,
         js_api=bridge,
         width=1280,
         height=820,
-        min_size=(1024, 700),
-        background_color="#191817",
     )
     bridge.set_window(window)
-    window.events.closing += bridge.shutdown
     return window
 
 
-def _smoke_probe(window: Any, seconds: float) -> None:
-    time.sleep(float(seconds))
-    result: Any = None
-    try:
-        result = window.evaluate_js("window.__ytStudioProbe || null")
-        if not result:
-            result = window.evaluate_js(
-                "({mode: (window.pywebview ? 'real' : 'mock'),"
-                " ready: !!window.pywebview, probe: null})"
+def write_smoke_report(path: str | Path, payload: Any) -> Path:
+    """Write the smoke probe JSON atomically (windowed exe has no stdout)."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(target.name + ".tmp")
+    temporary.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    os.replace(temporary, target)
+    return target
+
+
+def _smoke_probe(
+    window: Any,
+    seconds: float,
+    smoke_out: str | Path | None,
+    probe_event: threading.Event,
+    probe_payload: dict[str, Any],
+) -> None:
+    """Wait for the React probe; never touch WebView2 from this thread."""
+    deadline_at = time.time() + float(seconds)
+    while time.time() < deadline_at and not probe_event.is_set():
+        time.sleep(0.05)
+    if probe_event.is_set():
+        result: Any = dict(probe_payload)
+    else:
+        result = {
+            "mode": "unknown",
+            "ready": False,
+            "error": "React probe did not arrive before timeout",
+            "errors": [],
+        }
+        if smoke_out:
+            try:
+                write_smoke_report(smoke_out, result)
+            except Exception:
+                pass
+        watchdog = threading.Timer(4.0, lambda: os._exit(2))
+        watchdog.daemon = True
+        watchdog.start()
+        try:
+            diagnostics = window.evaluate_js(
+                "({title: document.title,"
+                " body: (document.body ? document.body.innerText : '').slice(0, 240),"
+                " errors: (window.__ytStudioErrors || []),"
+                " probe: window.__ytStudioProbe || null,"
+                " hasApi: !!(window.pywebview && window.pywebview.api),"
+                " apiCount: (window.pywebview && window.pywebview.api) ? Object.keys(window.pywebview.api).length : 0})"
             )
-    except Exception as exc:
-        result = {"error": str(exc)}
+            if isinstance(diagnostics, dict):
+                result["diagnostics"] = diagnostics
+        except Exception as exc:
+            result["diagnostics_error"] = str(exc)
+    if smoke_out:
+        try:
+            write_smoke_report(smoke_out, result)
+        except Exception as exc:
+            try:
+                write_smoke_report(smoke_out, {"error": f"report write failed: {exc}"})
+            except Exception:
+                pass
     print("SMOKE_PROBE:" + json.dumps(result, ensure_ascii=False), flush=True)
     os._exit(0)
 
 
-def start(dev_url: str | None = None, smoke_seconds: float | None = None):
+def start(
+    dev_url: str | None = None,
+    smoke_seconds: float | None = None,
+    smoke_out: str | Path | None = None,
+):
     """Start the portable WebView2 shell. ``smoke_seconds`` probes and exits."""
     import webview
 
-    bridge = UiBridge()
-    server: ThreadingHTTPServer | None = None
+    probe_event = threading.Event()
+    probe_payload: dict[str, Any] = {}
+
+    def probe_sink(payload: dict[str, Any]) -> None:
+        probe_payload.update(payload)
+        if smoke_out:
+            try:
+                write_smoke_report(smoke_out, probe_payload)
+            except Exception:
+                pass
+        probe_event.set()
+
+    bridge = UiBridge(probe_sink=probe_sink if smoke_seconds else None)
     dist = resolve_frontend_dist()
     if dev_url:
         url: str | None = dev_url
     elif (dist / "index.html").is_file():
-        server, url = start_static_server(dist)
+        url = str((dist / "index.html").resolve())
     else:
         url = None
+    html = None if url else PLACEHOLDER_HTML
 
-    if smoke_seconds and url:
-        separator = "&" if "?" in url else "?"
-        url = f"{url}{separator}probe=1"
-
-    window = create_window(bridge, url=url)
+    deadline = max(float(smoke_seconds), 12.0) if smoke_seconds else 0.0
     ensure_storage_path()
+    window = create_window(bridge, url=url, html=html)
 
     if smoke_seconds:
-        probe = threading.Thread(target=_smoke_probe, args=(window, smoke_seconds), daemon=True)
+        probe = threading.Thread(
+            target=_smoke_probe,
+            args=(window, deadline, smoke_out, probe_event, probe_payload),
+            daemon=True,
+        )
         probe.start()
 
-    try:
-        webview.start(
-            gui="edgechromium",
-            storage_path=str(storage_path()),
-            debug=False,
-        )
-    finally:
-        if server is not None:
-            server.shutdown()
-            server.server_close()
+    webview.start(
+        gui="edgechromium",
+        storage_path=str(storage_path()),
+        debug=False,
+        http_server=True,
+    )
     return window
 
 
-def main(argv: list[str] | None = None) -> int:
+def run(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="YTTranscript v1.2 PyWebView shell")
     parser.add_argument("--dev-url", default=None, help="e.g. http://localhost:5173")
     parser.add_argument("--smoke", type=float, default=None, help="probe and exit after N seconds")
+    parser.add_argument("--smoke-out", default=None, help="write smoke probe JSON to this path")
     args = parser.parse_args(argv)
-    start(dev_url=args.dev_url, smoke_seconds=args.smoke)
+    start(
+        dev_url=args.dev_url,
+        smoke_seconds=args.smoke,
+        smoke_out=args.smoke_out,
+    )
     return 0
 
 
+def main(argv: list[str] | None = None) -> int:
+    return run(argv)
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run())

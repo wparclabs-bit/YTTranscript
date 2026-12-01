@@ -62,6 +62,7 @@ export default function App() {
   const bootstrapped = useRef(false);
   const pendingThumbs = useRef<Set<string>>(new Set());
   const demoStarted = useRef(false);
+  const probeSent = useRef(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -186,7 +187,7 @@ export default function App() {
 
   useEffect(() => {
     if (!bootstrap) return;
-    window.__ytStudioProbe = {
+    const probe = {
       mode: bridge.mode,
       ready: Boolean(window.pywebview?.api),
       version: bootstrap.version,
@@ -196,6 +197,11 @@ export default function App() {
       configKeys: Object.keys(bootstrap.config).length,
       errors: window.__ytStudioErrors ?? [],
     };
+    window.__ytStudioProbe = probe;
+    if (!probeSent.current) {
+      probeSent.current = true;
+      void bridge.report_probe(probe);
+    }
   }, [bootstrap, library.length, bridge]);
 
   const selectedItem = library.find((item) => item.id === selectedId) ?? null;

@@ -167,6 +167,7 @@ export type Bridge = {
   reveal_in_explorer(path: string): Promise<Envelope<{ path: string }>>;
   open_external_url(url: string): Promise<Envelope<{ opened: boolean; url: string }>>;
   read_clipboard(): Promise<Envelope<{ text: string }>>;
+  report_probe(payload: Record<string, unknown>): Promise<Envelope<{ received: boolean }>>;
   pick_url_txt_file(): Promise<Envelope<{ path: string | null }>>;
   pick_cookies_file(): Promise<Envelope<{ path: string | null }>>;
   pick_transcript_files(): Promise<Envelope<{ paths: string[] }>>;

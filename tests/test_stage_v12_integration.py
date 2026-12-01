@@ -51,6 +51,7 @@ EXPECTED_TS_METHODS = {
     "reveal_in_explorer",
     "open_external_url",
     "read_clipboard",
+    "report_probe",
     "pick_url_txt_file",
     "pick_cookies_file",
     "pick_transcript_files",

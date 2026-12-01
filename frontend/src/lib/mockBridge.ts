@@ -89,7 +89,7 @@ export class MockBridge implements Bridge {
   async get_bootstrap(): Promise<Envelope<Bootstrap>> {
     await delay(80);
     return ok({
-      version: "1.2.0-dev",
+      version: "1.2.0",
       ytdlp_version: this.ytdlpVersion,
       config: clone(this.config),
       presets: clone(this.presets),
@@ -481,6 +481,10 @@ export class MockBridge implements Bridge {
 
   async read_clipboard(): Promise<Envelope<{ text: string }>> {
     return ok({ text: "https://www.youtube.com/watch?v=permit01" });
+  }
+
+  async report_probe(_payload: Record<string, unknown>): Promise<Envelope<{ received: boolean }>> {
+    return ok({ received: true });
   }
 
   async pick_url_txt_file(): Promise<Envelope<{ path: string | null }>> {

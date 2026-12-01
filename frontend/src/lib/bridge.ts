@@ -89,6 +89,7 @@ class RealBridge implements Bridge {
   reveal_in_explorer(path: string) { return this.call("reveal_in_explorer", path); }
   open_external_url(url: string) { return this.call("open_external_url", url); }
   read_clipboard() { return this.call("read_clipboard"); }
+  report_probe(payload: Record<string, unknown>) { return this.call("report_probe", payload); }
   pick_url_txt_file() { return this.call("pick_url_txt_file"); }
   pick_cookies_file() { return this.call("pick_cookies_file"); }
   pick_transcript_files() { return this.call("pick_transcript_files"); }

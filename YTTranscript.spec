@@ -1,4 +1,4 @@
-# -*- mode: python ; coding: utf-8 -*-
+﻿# -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_dynamic_libs
 
@@ -8,14 +8,18 @@ datas = []
 binaries = []
 hiddenimports = []
 
-# Offline v1.1 assets live read-only inside the bundle (sys._MEIPASS/assets/...).
+# Offline assets live read-only inside the bundle (sys._MEIPASS/...).
 # Writable state (data/, Output/) stays beside the exe via config_manager.app_root().
 for font in sorted((ROOT / "assets" / "fonts").glob("*.ttf")):
     datas.append((str(font), "assets/fonts"))
 
-# Pure-Python PDF runtime: the native extension is picked up by static import
-# analysis; collect only the dynamic libs, not the whole package (which drags
-# in optional layout/test data and hundreds of unrelated files).
+# Built React Studio (v1.2). resolve_frontend_dist() reads sys._MEIPASS/frontend/dist.
+frontend_dist = ROOT / "frontend" / "dist"
+if not (frontend_dist / "index.html").is_file():
+    raise SystemExit("frontend/dist/index.html is missing; run `npm run build` in frontend/")
+datas.append((str(frontend_dist), "frontend/dist"))
+
+# Pure-Python PDF runtime: collect only the native libs, not optional layout data.
 binaries += collect_dynamic_libs("pymupdf")
 hiddenimports += ["pymupdf", "pymupdf.mupdf"]
 
@@ -28,8 +32,24 @@ hiddenimports += [
     "markdown.extensions.attr_list",
 ]
 
-tmp_ret = collect_all('customtkinter')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+# PyWebView + Edge WebView2 stack (pythonnet/clr_loader + WebView2 native DLLs
+# and the webview/js bridge assets). collect_all keeps package-relative paths so
+# webview can locate lib/runtimes/win-x64/native/WebView2Loader.dll at runtime.
+for package in ("webview", "pythonnet", "clr_loader"):
+    pkg_datas, pkg_binaries, pkg_hidden = collect_all(package)
+    datas += pkg_datas
+    binaries += pkg_binaries
+    hiddenimports += pkg_hidden
+
+hiddenimports += [
+    "webview.platforms.edgechromium",
+    "webview.platforms.winforms",
+    "bottle",
+    "proxy_tools",
+    "clr",
+    "pythonnet",
+    "clr_loader",
+]
 
 
 a = Analysis(
@@ -45,6 +65,8 @@ a = Analysis(
         'numpy', 'onnxruntime', 'networkx', 'pymupdf_layout', 'pymupdf4llm',
         # Optional PyMuPDF helpers (to_pandas) must not drag in heavy extras.
         'pandas', 'pyarrow', 'jedi', 'pydantic', 'pydantic_core',
+        # v1.1 CustomTkinter/Tk is not imported by the v1.2 PyWebView entrypoint.
+        'customtkinter', 'tkinter', '_tkinter', 'tcl', 'tk',
     ],
     noarchive=False,
     optimize=0,

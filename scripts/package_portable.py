@@ -1,28 +1,32 @@
 """Assemble and zip the portable YTTranscript folder after a PyInstaller build.
 
-Build first, then run: python scripts/package_portable.py
+Build first, then run: py -3.12 scripts/package_portable.py
 
 The script creates dist/YTTranscript/ from the PyInstaller output plus only
 the files a shipped app needs, audits exclusions, and writes
-dist/YTTranscript-v1.1-Portable-win64.zip with a top-level YTTranscript/ folder.
+dist/YTTranscript-v1.2-Portable-win64.zip with a top-level YTTranscript/ folder.
+The frozen v1.1 ZIP is never touched.
 
-No user state ships: data/ and Output/ are created empty, and config.json /
-prompts.json / error.log / archive.txt are regenerated on first launch.
+No user state ships: data/ and Output/ are created empty for local use and are
+omitted from the ZIP (the app regenerates them on first launch).
 """
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-
+VERSION = "1.2.0"
 DIST = ROOT / "dist"
 PORTABLE = DIST / "YTTranscript"
-ARCHIVE = DIST / "YTTranscript-v1.1-Portable-win64.zip"
-FORBIDDEN_DIRS = {"src", "docs", ".taste-skill", "build", "__pycache__", "tests", "temp"}
+ARCHIVE = DIST / "YTTranscript-v1.2-Portable-win64.zip"
+FORBIDDEN_DIRS = {
+    "src", "docs", ".taste-skill", "build", "__pycache__", "tests", "temp", "node_modules",
+}
 FORBIDDEN_FILES = {"config.json", "prompts.json", "error.log", "archive.txt"}
 
 
@@ -42,7 +46,7 @@ def assemble() -> None:
     for font in sorted((ROOT / "assets" / "fonts").glob("*.ttf")):
         shutil.copy2(font, fonts_dst / font.name)
 
-    # Fresh, empty writable folders: the app regenerates all state on first run.
+    # Fresh, empty writable folders for local runs; excluded from the ZIP.
     (PORTABLE / "Output").mkdir(parents=True, exist_ok=True)
     (PORTABLE / "data").mkdir(parents=True, exist_ok=True)
 
@@ -55,27 +59,74 @@ def audit() -> None:
         if path.is_dir() and path.name in FORBIDDEN_DIRS
     )
     assert not found, f"forbidden directories present: {found}"
+
     leaked = sorted(
         str(path.relative_to(PORTABLE))
         for path in PORTABLE.rglob("*")
         if path.is_file() and path.name in FORBIDDEN_FILES
     )
     assert not leaked, f"user/runtime state present in package: {leaked}"
+
+    assert not (PORTABLE / "data" / "webview").exists(), "WebView2 profile leaked"
+    assert not (PORTABLE / "data" / "temp").exists(), "temp folder leaked"
+    output_files = [
+        str(path.relative_to(PORTABLE))
+        for path in (PORTABLE / "Output").rglob("*") if path.is_file()
+    ] if (PORTABLE / "Output").exists() else []
+    assert not output_files, f"user output leaked: {output_files[:5]}"
+    stray_pyc = sorted(
+        str(path.relative_to(PORTABLE))
+        for path in PORTABLE.rglob("*.pyc")
+        if path.parts and path.parts[0] != "_internal"
+    )
+    assert not stray_pyc, f"bytecode outside the bundle: {stray_pyc[:5]}"
+
     assert (PORTABLE / "README.md").is_file(), "README.md missing from portable folder"
     assert (PORTABLE / "YTTranscript.exe").is_file(), "frozen executable missing"
-    assert (PORTABLE / "data" / "config.json").exists() is False
+    assert (PORTABLE / "_internal" / "frontend" / "dist" / "index.html").is_file(), (
+        "bundled React Studio missing from _internal/frontend/dist"
+    )
     assert not (PORTABLE / "assets" / "js").exists(), "obsolete browser Mermaid asset shipped"
     assert len(list((PORTABLE / "assets" / "fonts").glob("*.ttf"))) >= 6
 
 
 def zip_portable() -> None:
-    """Create the distributable ZIP with a top-level YTTranscript/ folder."""
+    """Create the distributable ZIP with a top-level YTTranscript/ folder.
+
+    Only files are written, so empty data/ and Output/ never become ZIP entries.
+    """
     if ARCHIVE.exists():
         ARCHIVE.unlink()
     with zipfile.ZipFile(ARCHIVE, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
         for path in sorted(PORTABLE.rglob("*")):
+            if not path.is_file():
+                continue
             arcname = "YTTranscript/" + str(path.relative_to(PORTABLE)).replace("\\", "/")
             bundle.write(path, arcname)
+
+
+def audit_zip() -> None:
+    """Assert the ZIP carries no user state, dev files or stray bytecode."""
+    with zipfile.ZipFile(ARCHIVE) as bundle:
+        names = bundle.namelist()
+        assert "YTTranscript/README.md" in names, "README.md missing from ZIP"
+        assert "YTTranscript/YTTranscript.exe" in names, "exe missing from ZIP"
+        assert "YTTranscript/_internal/frontend/dist/index.html" in names, "React Studio missing from ZIP"
+        assert bundle.testzip() is None, "ZIP failed its integrity test"
+    forbidden_parts = ("/node_modules/", "/data/webview/", "/data/temp/", "/Output/")
+    assert not any(part in name for name in names for part in forbidden_parts), "forbidden path in ZIP"
+    forbidden_names = {"config.json", "prompts.json", "error.log", "archive.txt"}
+    assert not any(name.rsplit("/", 1)[-1] in forbidden_names for name in names), "user state in ZIP"
+    stray_pyc = [name for name in names if name.endswith(".pyc") and "/_internal/" not in name]
+    assert not stray_pyc, f"bytecode outside bundle in ZIP: {stray_pyc[:5]}"
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def report() -> None:
@@ -85,6 +136,7 @@ def report() -> None:
     print("file count:", len(files))
     print("total bytes:", total, f"({total / 1024 / 1024:.1f} MiB)")
     print("archive:", ARCHIVE, ARCHIVE.stat().st_size, "bytes")
+    print("sha256:", sha256(ARCHIVE))
     print("top-level entries:", sorted(path.name for path in PORTABLE.iterdir()))
     print("README present:", (PORTABLE / "README.md").stat().st_size, "bytes")
     print("excluded directories found:", [])
@@ -97,9 +149,7 @@ def main() -> None:
     assemble()
     audit()
     zip_portable()
-    with zipfile.ZipFile(ARCHIVE) as bundle:
-        assert "YTTranscript/README.md" in bundle.namelist(), "README.md missing from ZIP"
-        assert bundle.testzip() is None, "ZIP failed its integrity test"
+    audit_zip()
     report()
     print("PACKAGE: PASS")
 

@@ -61,7 +61,7 @@ STAGE_LABELS = {
 class UiBridge:
     """JS-facing API object passed to ``webview.create_window(js_api=...)``."""
 
-    VERSION = "1.2.0-dev"
+    VERSION = "1.2.0"
 
     def __init__(
         self,
@@ -72,13 +72,16 @@ class UiBridge:
         dialog_handler: Callable[[str], Any] | None = None,
         job_controller: JobController | None = None,
         thread_factory: Callable[..., Any] | None = None,
+        probe_sink: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self.config: dict[str, Any] = dict(config) if config is not None else load_config()[0]
-        self.window = window
+        self._window = window
         self.job_controller = job_controller or JobController()
         self._emit_sink = emit
         self._dialog_handler = dialog_handler
         self._thread_factory = thread_factory or threading.Thread
+        self._probe_sink = probe_sink
+        self._probe_payload: dict[str, Any] = {}
         self._cancel_event = threading.Event()
         self._ai_cancel_event = threading.Event()
         self._pause_event = threading.Event()
@@ -118,9 +121,9 @@ class UiBridge:
             except Exception:
                 pass
             return
-        if self.window is not None:
+        if self._window is not None:
             try:
-                self.window.evaluate_js(
+                self._window.evaluate_js(
                     "window.__ytEvent && window.__ytEvent(" + json.dumps(event) + ")"
                 )
             except Exception:
@@ -163,6 +166,17 @@ class UiBridge:
         thread = self._thread_factory(target=target, daemon=True)
         thread.start()
         self._threads.append(thread)
+
+    def report_probe(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Receive the React smoke probe and hand it to the launcher (if any)."""
+        data = dict(payload or {})
+        self._probe_payload = data
+        if self._probe_sink is not None:
+            try:
+                self._probe_sink(data)
+            except Exception:
+                pass
+        return self._ok({"received": True})
 
     # -- bootstrap & config --------------------------------------------------
     def get_bootstrap(self) -> dict[str, Any]:
@@ -801,10 +815,10 @@ class UiBridge:
     def _dialog(self, kind: str, *, multiple: bool = False, folder: bool = False) -> Any:
         if self._dialog_handler is not None:
             return self._dialog_handler(kind)
-        if self.window is None:
+        if self._window is None:
             return None
         try:
-            result = self.window.create_file_dialog(
+            result = self._window.create_file_dialog(
                 self._dialog_type(folder=folder),
                 allow_multiple=multiple,
                 file_types=self._file_types(kind, folder),
@@ -854,7 +868,7 @@ class UiBridge:
 
     # -- lifecycle -----------------------------------------------------------
     def set_window(self, window: Any) -> None:
-        self.window = window
+        self._window = window
 
     def shutdown(self) -> None:
         """Cancel every worker cleanly; never call back into JS while closing."""

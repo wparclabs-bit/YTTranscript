@@ -1,0 +1,328 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@font-face {
+  font-family: "Host Grotesk";
+  src: url("./assets/fonts/HostGrotesk-Variable.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./assets/fonts/JetBrainsMono-Variable.ttf") format("truetype");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Carlito";
+  src: url("./assets/fonts/Carlito-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Carlito";
+  src: url("./assets/fonts/Carlito-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root,
+:root[data-theme="dark"] {
+  --bg-app: #191817;
+  --bg-rail: #141312;
+  --bg-surface: #22201e;
+  --bg-input: #1b1917;
+  --bg-hover: #2b2825;
+  --border-subtle: rgba(255, 248, 238, 0.08);
+  --border-strong: rgba(255, 248, 238, 0.16);
+  --text-primary: #f3efea;
+  --text-secondary: #aba398;
+  --text-muted: #787168;
+  --accent: #d97757;
+  --accent-hover: #e48667;
+  --accent-soft: rgba(217, 119, 87, 0.14);
+  --success: #5fa87c;
+  --warning: #d9a14a;
+  --danger: #dc6b63;
+  --shadow-card: 0 1px 0 rgba(255, 248, 238, 0.03);
+  --log-ok: #8fc8a5;
+  --log-warn: #e0b56c;
+  --log-error: #ea8a82;
+  --log-ai: #d9a1e0;
+}
+
+:root[data-theme="light"] {
+  --bg-app: #faf9f5;
+  --bg-rail: #f3f1ea;
+  --bg-surface: #ffffff;
+  --bg-input: #f7f5ee;
+  --bg-hover: #ece9df;
+  --border-subtle: rgba(28, 25, 23, 0.09);
+  --border-strong: rgba(28, 25, 23, 0.16);
+  --text-primary: #1f1d1a;
+  --text-secondary: #645e55;
+  --text-muted: #8c857b;
+  --accent: #c6613f;
+  --accent-hover: #b35434;
+  --accent-soft: rgba(198, 97, 63, 0.1);
+  --success: #2e7d52;
+  --warning: #b7791f;
+  --danger: #c5433a;
+  --shadow-card: 0 1px 2px rgba(28, 25, 23, 0.05);
+  --log-ok: #2e7d52;
+  --log-warn: #9a6a14;
+  --log-error: #b03a32;
+  --log-ai: #7b4d86;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-family: "Host Grotesk", "Carlito", "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Thin themed scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+  background-clip: content-box;
+}
+
+/* Editorial markdown surface */
+.md-body {
+  color: var(--text-primary);
+  font-size: 15px;
+  line-height: 1.72;
+}
+.md-body > *:first-child {
+  margin-top: 0;
+}
+.md-body h1,
+.md-body h2 {
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  color: var(--text-primary);
+  margin: 1.8em 0 0.6em;
+}
+.md-body h1 {
+  font-size: 1.7rem;
+}
+.md-body h2 {
+  font-size: 1.38rem;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.md-body h3 {
+  font-size: 1.06rem;
+  font-weight: 650;
+  margin: 1.4em 0 0.45em;
+}
+.md-body h4 {
+  font-size: 0.95rem;
+  font-weight: 650;
+  margin: 1.2em 0 0.4em;
+  color: var(--text-secondary);
+}
+.md-body p {
+  margin: 0.7em 0;
+}
+.md-body strong {
+  font-weight: 650;
+}
+.md-body a {
+  color: var(--accent);
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.md-body a:hover {
+  color: var(--accent-hover);
+}
+.md-body ul,
+.md-body ol {
+  margin: 0.7em 0;
+  padding-left: 1.35em;
+}
+.md-body li {
+  margin: 0.3em 0;
+}
+.md-body li::marker {
+  color: var(--text-muted);
+}
+.md-body blockquote {
+  margin: 1.1em 0;
+  padding: 0.7em 1em;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 0 8px 8px 0;
+  color: var(--text-secondary);
+}
+.md-body blockquote p {
+  margin: 0.2em 0;
+}
+.md-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.1em 0;
+  font-size: 0.92em;
+}
+.md-body th,
+.md-body td {
+  border: 1px solid var(--border-subtle);
+  padding: 8px 11px;
+  text-align: left;
+  vertical-align: top;
+}
+.md-body th {
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.md-body tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--bg-surface) 55%, transparent);
+}
+.md-body code {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 0.86em;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+.md-body pre {
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 14px 16px;
+  overflow-x: auto;
+  margin: 1.1em 0;
+}
+.md-body pre code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-size: 0.86em;
+  line-height: 1.6;
+}
+.md-body hr {
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  margin: 1.8em 0;
+}
+.md-body img {
+  max-width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+}
+
+/* Mermaid figure cards */
+.mermaid-figure {
+  margin: 1.2em 0;
+  padding: 14px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  overflow-x: auto;
+}
+.mermaid-figure svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+.mermaid-fallback {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+}
+
+.timestamp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 0.78em;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  text-decoration: none;
+}
+.timestamp-pill:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.toast-enter {
+  animation: toast-in 160ms ease-out;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

@@ -1,0 +1,367 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Rail } from "./components/Rail";
+import { Toast } from "./components/ui";
+import { getBridge } from "./lib/bridge";
+import type {
+  Bootstrap,
+  JobState,
+  LibraryItem,
+  LogEvent,
+  SettingsSection,
+  ViewId,
+} from "./lib/types";
+import { NewBatch } from "./views/NewBatch";
+import { LivePipeline } from "./views/LivePipeline";
+import { DocumentStudio } from "./views/DocumentStudio";
+import { ManualSummarize } from "./views/ManualSummarize";
+import { SettingsModal } from "./views/SettingsModal";
+
+type Theme = "dark" | "light";
+
+const initialParams = new URLSearchParams(window.location.search);
+const initialView = (initialParams.get("view") as ViewId) || "batch";
+const initialTheme: Theme =
+  initialParams.get("theme") === "light"
+    ? "light"
+    : initialParams.get("theme") === "dark"
+      ? "dark"
+      : (localStorage.getItem("yt-theme") as Theme) || "dark";
+const initialSettings = (initialParams.get("settings") as SettingsSection | null) || null;
+const initialLogs = initialParams.get("logs") === "1";
+
+export default function App() {
+  const bridge = getBridge();
+  const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
+  const [library, setLibrary] = useState<LibraryItem[]>([]);
+  const [channels, setChannels] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const [channel, setChannel] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [view, setView] = useState<ViewId>(initialView);
+  const [job, setJob] = useState<JobState | null>(null);
+  const [logs, setLogs] = useState<LogEvent[]>([]);
+  const [logsExpanded, setLogsExpanded] = useState(initialLogs);
+  const [unread, setUnread] = useState(0);
+  const [toast, setToast] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(Boolean(initialSettings));
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(
+    initialSettings ?? "ai",
+  );
+  const [urls, setUrls] = useState("");
+  const [detected, setDetected] = useState(0);
+  const [autoSummarize, setAutoSummarize] = useState(false);
+  const [presetId, setPresetId] = useState("exhaustive");
+  const [exportPdf, setExportPdf] = useState(true);
+  const [thumbnails, setThumbnails] = useState<Record<string, string | null>>({});
+
+  const toastTimer = useRef<number | undefined>(undefined);
+  const queryRef = useRef(query);
+  const channelRef = useRef(channel);
+  const logsExpandedRef = useRef(logsExpanded);
+  const bootstrapped = useRef(false);
+  const pendingThumbs = useRef<Set<string>>(new Set());
+  const demoStarted = useRef(false);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("yt-theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    queryRef.current = query;
+  }, [query]);
+  useEffect(() => {
+    channelRef.current = channel;
+  }, [channel]);
+  useEffect(() => {
+    logsExpandedRef.current = logsExpanded;
+    if (logsExpanded) setUnread(0);
+  }, [logsExpanded]);
+
+  const notify = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  const loadLibrary = useCallback(async () => {
+    const result = await bridge.get_library(queryRef.current, channelRef.current);
+    if (!result.ok || !result.data) return;
+    setLibrary(result.data.items);
+    setChannels(result.data.channels);
+    setSelectedId((current) => {
+      if (current && result.data?.items.some((item) => item.id === current)) return current;
+      return result.data?.items[0]?.id ?? null;
+    });
+  }, [bridge]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([bridge.get_bootstrap(), bridge.get_library()]).then(([boot, lib]) => {
+      if (cancelled) return;
+      if (boot.ok && boot.data) {
+        setBootstrap(boot.data);
+        if (!bootstrapped.current) {
+          setAutoSummarize(boot.data.config.ai_auto_summarize);
+          setPresetId(boot.data.config.ai_selected_preset);
+          setExportPdf(boot.data.config.ai_export_pdf);
+          bootstrapped.current = true;
+        }
+      }
+      if (lib.ok && lib.data) {
+        setLibrary(lib.data.items);
+        setChannels(lib.data.channels);
+        setSelectedId(lib.data.items[0]?.id ?? null);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [bridge]);
+
+  useEffect(() => {
+    const unsubscribe = bridge.subscribe((event) => {
+      if (event.type === "job_state") {
+        setJob(event.payload as unknown as JobState);
+      } else if (event.type === "log") {
+        const payload = event.payload as unknown as LogEvent;
+        setLogs((current) => [...current, payload].slice(-600));
+        if (!logsExpandedRef.current) setUnread((value) => value + 1);
+      } else if (event.type === "library_updated") {
+        void loadLibrary();
+      }
+    });
+    return unsubscribe;
+  }, [bridge, loadLibrary]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      bridge.inspect_urls(urls).then((result) => {
+        if (result.ok && result.data) setDetected(result.data.detected_count);
+      });
+    }, 160);
+    return () => window.clearTimeout(timer);
+  }, [bridge, urls]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadLibrary();
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [loadLibrary, query, channel]);
+
+  useEffect(() => {
+    library.forEach((item) => {
+      const path = item.thumbnail_path;
+      if (!path || path in thumbnails || pendingThumbs.current.has(path)) return;
+      pendingThumbs.current.add(path);
+      bridge.get_thumbnail_data_url(path).then((result) => {
+        const dataUrl = result.ok ? result.data?.data_url ?? null : null;
+        setThumbnails((current) => ({ ...current, [path]: dataUrl }));
+        pendingThumbs.current.delete(path);
+      });
+    });
+  }, [bridge, library, thumbnails]);
+
+  // Dev-mock demo hooks used by the visual audit (?demo=job / ?demo=summary).
+  useEffect(() => {
+    if (demoStarted.current || bridge.mode !== "mock" || !bootstrap) return;
+    const demo = initialParams.get("demo");
+    if (!demo) return;
+    demoStarted.current = true;
+    const sample =
+      "https://www.youtube.com/watch?v=incoterms01\nhttps://youtu.be/resilient01";
+    if (demo === "job" || demo === "summary") {
+      void bridge.start_download_batch(sample, {
+        ai_auto_summarize: true,
+        ai_selected_preset: "exhaustive",
+        ai_export_pdf: true,
+      });
+      setView("pipeline");
+    } else if (demo === "logs") {
+      setLogsExpanded(true);
+    }
+  }, [bootstrap, bridge]);
+
+  const selectedItem = library.find((item) => item.id === selectedId) ?? null;
+
+  const startBatch = async () => {
+    const result = await bridge.start_download_batch(urls, {
+      ai_auto_summarize: autoSummarize,
+      ai_selected_preset: presetId,
+      ai_export_pdf: exportPdf,
+    });
+    if (result.ok) {
+      setLogs([]);
+      setView("pipeline");
+    } else {
+      notify(result.error ?? "Could not start the batch");
+    }
+  };
+
+  const togglePause = async () => {
+    await bridge.toggle_pause_download();
+  };
+
+  const cancelJob = async () => {
+    await bridge.cancel_active_job();
+  };
+
+  const copyLogs = async () => {
+    const text = logs
+      .map((log) => `${new Date(log.ts * 1000).toISOString()} ${log.level} ${log.scope} ${log.message}`)
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      notify("Activity log copied");
+    } catch {
+      notify("Could not copy the log");
+    }
+  };
+
+  if (!bootstrap) {
+    return (
+      <div className="flex h-full items-center justify-center bg-app text-[13px] text-muted">
+        Loading YT Studio workspace…
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-screen w-screen overflow-hidden bg-app text-ink">
+      <Rail
+        bootstrap={bootstrap}
+        library={library}
+        channels={channels}
+        selectedId={selectedId}
+        view={view}
+        job={job}
+        query={query}
+        channel={channel}
+        theme={theme}
+        thumbnails={thumbnails}
+        onSelect={(item) => {
+          setSelectedId(item.id);
+          setView("document");
+        }}
+        onNewBatch={() => setView("batch")}
+        onManual={() => setView("manual")}
+        onOpenPipeline={() => setView("pipeline")}
+        onQueryChange={setQuery}
+        onChannelChange={setChannel}
+        onToggleTheme={() => setTheme((current) => (current === "dark" ? "light" : "dark"))}
+        onOpenOutput={() => bridge.open_output_folder()}
+        onOpenSettings={() => {
+          setSettingsSection("ai");
+          setSettingsOpen(true);
+        }}
+      />
+
+      <main className="min-w-0 flex-1 overflow-hidden">
+        {view === "document" ? (
+          <DocumentStudio
+            item={selectedItem}
+            presets={bootstrap.presets}
+            theme={theme}
+            onJobStarted={() => {
+              setLogs([]);
+              setView("pipeline");
+            }}
+            onLibraryChanged={loadLibrary}
+            onToast={notify}
+          />
+        ) : (
+          <div className="h-full overflow-y-auto">
+            {view === "batch" ? (
+              <NewBatch
+                urls={urls}
+                onUrlsChange={setUrls}
+                detected={detected}
+                config={bootstrap.config}
+                presets={bootstrap.presets}
+                autoSummarize={autoSummarize}
+                presetId={presetId}
+                exportPdf={exportPdf}
+                busy={Boolean(job && ["running", "paused", "cancelling"].includes(job.status))}
+                onAutoSummarize={setAutoSummarize}
+                onPreset={setPresetId}
+                onExportPdf={setExportPdf}
+                onPaste={async () => {
+                  try {
+                    const text = await navigator.clipboard.readText();
+                    setUrls((current) => (current ? `${current}\n${text}` : text));
+                  } catch {
+                    notify("Clipboard is unavailable");
+                  }
+                }}
+                onClear={() => setUrls("")}
+                onStart={startBatch}
+                onConfigure={() => {
+                  setSettingsSection("transcription");
+                  setSettingsOpen(true);
+                }}
+              />
+            ) : null}
+            {view === "pipeline" ? (
+              <LivePipeline
+                job={job}
+                logs={logs}
+                logsExpanded={logsExpanded}
+                unread={unread}
+                onToggleLogs={() => setLogsExpanded((value) => !value)}
+                onTogglePause={togglePause}
+                onCancel={cancelJob}
+                onCopyLogs={copyLogs}
+                onClearLogs={() => setLogs([])}
+                onNewBatch={() => setView("batch")}
+              />
+            ) : null}
+            {view === "manual" ? (
+              <ManualSummarize
+                presets={bootstrap.presets}
+                onPresetsChanged={(presets) => setBootstrap((current) => (current ? { ...current, presets } : current))}
+                onJobStarted={() => {
+                  setLogs([]);
+                  setView("pipeline");
+                }}
+                onToast={notify}
+              />
+            ) : null}
+          </div>
+        )}
+      </main>
+
+      <SettingsModal
+        open={settingsOpen}
+        section={settingsSection}
+        config={bootstrap.config}
+        presets={bootstrap.presets}
+        archiveCount={bootstrap.archive_count}
+        ytdlpVersion={bootstrap.ytdlp_version}
+        theme={theme}
+        onSectionChange={setSettingsSection}
+        onClose={() => setSettingsOpen(false)}
+        onSaved={(config) =>
+          setBootstrap((current) =>
+            current
+              ? {
+                  ...current,
+                  config,
+                  ...(config.ai_selected_preset ? { presets: current.presets } : {}),
+                }
+              : current,
+          )
+        }
+        onPresetsChanged={(presets) => setBootstrap((current) => (current ? { ...current, presets } : current))}
+        onArchiveChanged={(count) =>
+          setBootstrap((current) => (current ? { ...current, archive_count: count } : current))
+        }
+        onThemeChange={setTheme}
+        onToast={notify}
+      />
+
+      <Toast message={toast} />
+    </div>
+  );
+}

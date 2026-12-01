@@ -1,0 +1,343 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  Clipboard,
+  ExternalLink,
+  FileDown,
+  FileText,
+  FolderSearch,
+  RefreshCw,
+  Sparkles,
+  Wand2,
+} from "lucide-react";
+import { getBridge } from "../lib/bridge";
+import type { LibraryItem, Preset } from "../lib/types";
+import { Badge, Button, EmptyState, Select, Toggle } from "../components/ui";
+import { MarkdownView } from "../components/MarkdownView";
+
+type Theme = "dark" | "light";
+
+type DocumentStudioProps = {
+  item: LibraryItem | null;
+  presets: Preset[];
+  theme: Theme;
+  onJobStarted: () => void;
+  onLibraryChanged: () => void;
+  onToast: (message: string) => void;
+};
+
+export function DocumentStudio({
+  item,
+  presets,
+  theme,
+  onJobStarted,
+  onLibraryChanged,
+  onToast,
+}: DocumentStudioProps) {
+  const bridge = getBridge();
+  const [tab, setTab] = useState<"summary" | "transcript">("summary");
+  const [summaryIndex, setSummaryIndex] = useState(0);
+  const [markdown, setMarkdown] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [resummarizeOpen, setResummarizeOpen] = useState(false);
+  const [rsPreset, setRsPreset] = useState("exhaustive");
+  const [rsOverwrite, setRsOverwrite] = useState(false);
+  const [rsPdf, setRsPdf] = useState(true);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTab(item?.summaries.length ? "summary" : "transcript");
+    setSummaryIndex(0);
+  }, [item?.id, item?.summaries.length]);
+
+  const selectedSummary = item?.summaries[summaryIndex] ?? null;
+  const docPath = useMemo(() => {
+    if (!item) return null;
+    if (tab === "summary" && selectedSummary) return selectedSummary.md_path;
+    return item.transcript_path;
+  }, [item, tab, selectedSummary]);
+
+  useEffect(() => {
+    if (!docPath) {
+      setMarkdown(null);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    bridge
+      .read_library_document(docPath)
+      .then((result) => {
+        if (cancelled) return;
+        if (result.ok) setMarkdown(result.data?.text ?? "");
+        else setError(result.error ?? "Could not read document");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bridge, docPath]);
+
+  if (!item) {
+    return (
+      <div className="mx-auto w-full max-w-[980px] px-8 py-8">
+        <EmptyState
+          icon={<FileText className="h-5 w-5" />}
+          title="Select a library item"
+          description="Choose a transcript from the left rail to read its summary, open the transcript, render Mermaid diagrams, or export a PDF."
+        />
+      </div>
+    );
+  }
+
+  const canSummarize = Boolean(item.transcript_path);
+  const pdfPath = selectedSummary?.pdf_path ?? null;
+
+  const copyMarkdown = async () => {
+    if (!markdown) return;
+    try {
+      await navigator.clipboard.writeText(markdown);
+      onToast("Markdown copied to clipboard");
+    } catch {
+      onToast("Could not access the clipboard");
+    }
+  };
+
+  const showInFolder = async () => {
+    if (!docPath) return;
+    const result = await bridge.reveal_in_explorer(docPath);
+    if (!result.ok) onToast(result.error ?? "Could not reveal the file");
+  };
+
+  const exportPdf = async () => {
+    if (!selectedSummary) return;
+    setBusyAction("pdf");
+    const result = await bridge.export_single_pdf(selectedSummary.md_path);
+    setBusyAction(null);
+    if (result.ok) {
+      onToast("PDF exported");
+      onLibraryChanged();
+    } else {
+      onToast(result.error ?? "PDF export failed");
+    }
+  };
+
+  const runSummarize = async () => {
+    if (!item.transcript_path) return;
+    setBusyAction("summary");
+    const result = await bridge.start_summary_batch(
+      [item.transcript_path],
+      rsPreset,
+      null,
+      rsOverwrite,
+      rsPdf,
+    );
+    setBusyAction(null);
+    if (result.ok) {
+      setResummarizeOpen(false);
+      onJobStarted();
+    } else {
+      onToast(result.error ?? "Could not start summary");
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="sticky top-0 z-10 border-b border-subtle bg-app/95 px-8 pb-3 pt-5 backdrop-blur">
+        <div className="mx-auto w-full max-w-[900px]">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="font-serif text-[26px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+                {item.title}
+              </h1>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
+                <span>{item.channel}</span>
+                <span className="text-border-strong">·</span>
+                <span className="font-mono tabular-nums">{item.date}</span>
+                {item.url ? (
+                  <>
+                    <span className="text-border-strong">·</span>
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-accent hover:text-accent-hover"
+                    >
+                      YouTube <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </>
+                ) : null}
+                {pdfPath ? <Badge tone="warning">PDF ready</Badge> : null}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                size="sm"
+                icon={<Wand2 className="h-3.5 w-3.5" />}
+                disabled={!canSummarize}
+                onClick={() => {
+                  setRsPreset(presets[0]?.id ?? "exhaustive");
+                  setResummarizeOpen((open) => !open);
+                }}
+              >
+                Re-summarize
+              </Button>
+              {pdfPath ? (
+                <>
+                  <Button
+                    size="sm"
+                    icon={<FileDown className="h-3.5 w-3.5" />}
+                    onClick={() => bridge.open_path(pdfPath)}
+                  >
+                    Open PDF
+                  </Button>
+                  <Button size="sm" busy={busyAction === "pdf"} onClick={exportPdf}>
+                    Re-export
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  size="sm"
+                  icon={<FileDown className="h-3.5 w-3.5" />}
+                  busy={busyAction === "pdf"}
+                  disabled={!selectedSummary}
+                  onClick={exportPdf}
+                >
+                  Export PDF
+                </Button>
+              )}
+              <Button size="sm" icon={<Clipboard className="h-3.5 w-3.5" />} onClick={copyMarkdown} disabled={!markdown}>
+                Copy Markdown
+              </Button>
+              <Button size="sm" icon={<FolderSearch className="h-3.5 w-3.5" />} onClick={showInFolder} disabled={!docPath}>
+                Show in Folder
+              </Button>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex rounded-lg border border-subtle bg-input p-0.5">
+              <button
+                onClick={() => setTab("summary")}
+                className={`rounded-md px-3 py-1 text-[12px] font-medium transition-colors duration-150 ${
+                  tab === "summary" ? "bg-surface text-ink shadow-sm" : "text-secondary hover:text-ink"
+                }`}
+              >
+                Summary
+              </button>
+              <button
+                onClick={() => setTab("transcript")}
+                className={`rounded-md px-3 py-1 text-[12px] font-medium transition-colors duration-150 ${
+                  tab === "transcript" ? "bg-surface text-ink shadow-sm" : "text-secondary hover:text-ink"
+                }`}
+              >
+                Transcript
+              </button>
+            </div>
+            {tab === "summary" && item.summaries.length > 1 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {item.summaries.map((summary, index) => (
+                  <button
+                    key={summary.md_path}
+                    onClick={() => setSummaryIndex(index)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 ${
+                      index === summaryIndex
+                        ? "border-accent/40 bg-accent-soft text-accent"
+                        : "border-subtle bg-input text-secondary hover:text-ink"
+                    }`}
+                  >
+                    {summary.preset_tag}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </header>
+
+      {resummarizeOpen ? (
+        <div className="border-b border-subtle bg-surface/60 px-8 py-3">
+          <div className="mx-auto flex w-full max-w-[900px] flex-wrap items-end gap-3">
+            <label className="min-w-[190px] flex-1">
+              <span className="mb-1 block text-[11px] font-medium text-secondary">Preset</span>
+              <Select value={rsPreset} onChange={setRsPreset}>
+                {presets.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <div className="flex items-center gap-4 pb-1">
+              <Toggle checked={rsOverwrite} onChange={setRsOverwrite} label="Overwrite existing" />
+              <Toggle checked={rsPdf} onChange={setRsPdf} label="Export PDF" />
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              busy={busyAction === "summary"}
+              icon={<Sparkles className="h-3.5 w-3.5" />}
+              onClick={runSummarize}
+            >
+              Generate Summary
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setResummarizeOpen(false)}>
+              Close
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[740px] px-8 py-7">
+          {tab === "summary" && item.summaries.length === 0 ? (
+            <div className="rounded-xl border border-accent/30 bg-accent-soft px-5 py-4">
+              <div className="flex items-start gap-3">
+                <div className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-accent text-[#1b1310]">
+                  <Sparkles className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-[13.5px] font-semibold text-ink">No summary yet for this transcript</h3>
+                  <p className="mt-1 text-[12px] leading-relaxed text-secondary">
+                    Generate a summary with any of the five presets. The transcript stays unchanged and the summary is written to
+                    the channel's Summary folder.
+                  </p>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    className="mt-3"
+                    disabled={!canSummarize}
+                    onClick={() => {
+                      setRsPreset(presets[0]?.id ?? "exhaustive");
+                      setResummarizeOpen(true);
+                    }}
+                  >
+                    Generate Summary
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ) : loading ? (
+            <div className="flex items-center gap-2 text-[12.5px] text-muted">
+              <RefreshCw className="h-4 w-4 animate-spin" /> Loading document…
+            </div>
+          ) : error ? (
+            <div className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-[12.5px] text-danger">
+              {error}
+            </div>
+          ) : markdown ? (
+            <MarkdownView markdown={markdown} theme={theme} />
+          ) : (
+            <EmptyState
+              icon={<FileText className="h-5 w-5" />}
+              title="Document unavailable"
+              description="This item has no readable Markdown yet. Choose another tab or re-summarize the transcript."
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

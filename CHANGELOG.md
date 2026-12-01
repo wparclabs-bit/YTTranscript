@@ -1,15 +1,39 @@
 # Changelog
 
-## Unreleased — v1.2 (preparation on `feat/v1.2-ui-studio`)
+## v1.2 — 2026-12-02 (Released)
 
-PyWebView + React shell redesign. No runtime code shipped yet; branch cut from frozen `v1.1` (`c4116cd`). The zero-feature-loss baseline and backend bridge surface are documented in [`docs/V1_2_UI_INVENTORY.md`](docs/V1_2_UI_INVENTORY.md); staging is tracked in [`docs/PROGRESS.md`](docs/PROGRESS.md) and [`AGENTS.md`](AGENTS.md) §6.
+Warm Editorial **PyWebView + React Studio** shell on top of the unchanged v1.1 portable backend. Released from `feat/v1.2-ui-studio` into `main` as annotated tag `v1.2`; tag `v1.1` and its ZIP remain untouched.
 
-- Planned: PyWebView bridge exposing config, transcription, summary, presets, PDF, shell and maintenance functions to a React frontend.
-- Constraint: every v1.1 guardrail and control must survive; Node/npm and WebView2 remain dev/build-only, never shipped runtime dependencies.
+### Added
+- PyWebView bridge (`src/ui_bridge.py`) exposing config, download queue, summaries, presets, library, PDF export, dialogs, clipboard and maintenance to the React frontend over `window.pywebview.api`; native window kept private as `_window`.
+- React 18 + TypeScript + Vite + Tailwind Studio (`frontend/`) with warm editorial typography, **Dark default + one-click Light theme** persisted in `localStorage`.
+- Master-Detail **Library rail** with channel/search filters, thumbnails, summaries and legacy v1.0 transcript discovery.
+- Four views: **New Batch**, **Live Pipeline**, **Document Studio**, **Manual Summarize**, plus a grouped Settings modal (AI, Transcription & Archive, Presets, Engine & Appearance).
+- Live four-stage pipeline stepper, counters, collapsible technical log, Pause/Resume/Cancel.
+- **Open Result Folder** on job completion: finished download/summary/PDF jobs report `result_dir`/`result_path`, the pipeline shows a one-click folder button, and a dismissible completion banner keeps it one click away from any other view. The handler validates the target against `Output/` and session-picked roots.
+- Offline Markdown + bundled Mermaid rendering in Document Studio; async single-file PDF re-export.
+- Portable WebView2 profile at `data/webview/` inside the app folder.
+
+### Changed
+- `src/main.py` cut over to `web_app.run(argv)`; PyWebView's built-in local HTTP server serves the bundled `frontend/dist`. The v1.1 CustomTkinter app remains in source for tests only and is excluded from the package.
+- PyInstaller spec bundles the React Studio, PyWebView/pythonnet/clr_loader, WebView2 native DLLs and fonts; excludes Tk/CustomTkinter.
+- Portable packager writes a files-only v1.2 ZIP with a stricter hygiene audit and SHA-256 report.
+
+### Verification
+- `py -3.12 -m py_compile` on all `src/*.py`: OK (16 files).
+- `py -3.12 -m unittest discover -s tests -p "test*.py"`: **122/122 PASS**, zero skips (97 v1.1 baseline + 25 v1.2 bridge/UI/packaging/result-folder tests).
+- Frontend: `npm run typecheck` and `npm run build` PASS; `frontend/dist` 62 files / 5.21 MiB with zero CDN references.
+- Clean-room frozen smoke from a fresh `%TEMP%` extraction of the release ZIP: exit `0`, `{"mode":"real","ready":true,"version":"1.2.0","ytdlp":"2026.11.23","presets":5,"library":0,"configKeys":16,"errors":[]}`, portable `data/webview/EBWebView` created inside the folder, `error.log` absent.
+- Release artifact: `dist/YTTranscript-v1.2-Portable-win64.zip` — **76,674,754 bytes**, `testzip()` clean, 287 entries, zero user state/dev files.
+- SHA-256: `63a951f1c8bb21199781212d002886421edcc1f0cb2e70886c24925bf6e8e1dc`
+- v1.1 artifact untouched: `dist/YTTranscript-v1.1-Portable-win64.zip` — 73,177,722 bytes, SHA-256 `c8cf84dcad9060e07ca2a4d97a20a17c9606d4882460a80642ea53e938bffbb3`.
+
+### Known limitation
+- Live `mermaid.ink`/`kroki.io` PDF diagram fetches still require a network-enabled machine; client-side Mermaid in Document Studio is bundled and works offline. Diagram failures fall back to a styled code block and never fail the PDF.
 
 ## v1.1 — 2026-12-02 (Closed / Released)
 
-Stable baseline on `main`, annotated tag `v1.1` at commit `9b05dfb`.
+Stable baseline on `main`, annotated tag `v1.1` at commit `c4116cd`.
 
 ### Added
 - AI Summary workspace (Tab 3) with five presets, Map-Reduce summarization, preset save/reset, and PDF export.

@@ -2,7 +2,7 @@
 
 A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with an optional PDF export. v1.2 ships a new **PyWebView + React Studio** (warm editorial Dark/Light themes) while keeping the same portable backend. Everything stays inside one folder you can copy, move, or share.
 
-> **Release status — v1.2 frozen build candidate.** Built on `feat/v1.2-ui-studio`; it is **not merged/tagged yet**, so you can test-drive the `.exe` first. v1.1 remains closed and frozen on `main` at `c4116cd` (annotated tag `v1.1`; `dist/YTTranscript-v1.1-Portable-win64.zip`, 73,177,722 bytes, SHA-256 `c8cf84dc…bb3`). See [`CHANGELOG.md`](CHANGELOG.md), [`docs/PROGRESS.md`](docs/PROGRESS.md), and [`docs/V1_2_UI_INVENTORY.md`](docs/V1_2_UI_INVENTORY.md).
+> **Release status — v1.2 released (2026-12-02) as annotated tag `v1.2` on `main`.** v1.1 remains closed and frozen at `c4116cd` (annotated tag `v1.1`; `dist/YTTranscript-v1.1-Portable-win64.zip`, 73,177,722 bytes, SHA-256 `c8cf84dc…bb3`). The v1.2 artifact and checksum are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md); the zero-feature-loss contract is in [`docs/V1_2_UI_INVENTORY.md`](docs/V1_2_UI_INVENTORY.md).
 
 ---
 
@@ -62,7 +62,7 @@ The Studio opens on **New Batch**. Paste YouTube URLs (videos, Shorts, playlists
 - **Auto-Summarize** (off by default) runs the selected preset inside the existing cooldown window; the last video has no trailing cooldown.
 - Summary or PDF failures are logged as `[WARN]` and never stop the download batch.
 - **Start Batch**, **Pause/Resume**, **Cancel**, and **Open Output** are in the view/rail. Only one job (download, summary, PDF, or update) can run at a time.
-- The **Live Pipeline** view shows the four-stage stepper, counters and a collapsible technical log; **Document Studio** renders summaries/transcripts with tables, `[MM:SS]` timestamp pills and live Mermaid diagrams.
+- The **Live Pipeline** view shows the four-stage stepper, counters and a collapsible technical log; when a job finishes, a one-click **Open Result Folder** button opens the exact `Output/` folder that holds the new files (transcripts, summaries, or a re-exported PDF). **Document Studio** renders summaries/transcripts with tables, `[MM:SS]` timestamp pills and live Mermaid diagrams.
 
 Each transcript is a clean `.md` with frontmatter, chapter headings, clickable `[MM:SS]` links, and a `## Verbatim Transcript` section. Plain-text and `.srt` files are not produced.
 
@@ -143,6 +143,6 @@ py -3.12 scripts/package_portable.py
 
 The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.2-Portable-win64.zip`** without touching the v1.1 ZIP.
 
-Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.2 baseline: **118/118 PASS**). Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. No remote is configured; nothing has been pushed.
+Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.2 release: **122/122 PASS**). Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. No remote is configured; nothing has been pushed.
 
-**Where is v1.2?** Frozen build candidate on `feat/v1.2-ui-studio`; `main` and tag `v1.1` remain untouched until the `.exe` is manually approved and release closure runs.
+**Where is v1.2?** Released on `main` as annotated tag `v1.2`; tag `v1.1` and its ZIP remain untouched. No remote is configured, so nothing has been pushed.

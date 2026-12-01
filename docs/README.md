@@ -21,7 +21,7 @@ Deliverable folder name: **`YTTranscript`**
 - **Release artifact:** `dist/YTTranscript-v1.1-Portable-win64.zip` — 73,177,722 bytes, `testzip()` clean, SHA-256 `c8cf84dcad9060e07ca2a4d97a20a17c9606d4882460a80642ea53e938bffbb3`.
 - **Verification:** `py -3.12 -m py_compile` OK (13 `src/*.py`); `py -3.12 -m unittest discover -s tests -p "test*.py"` **97/97 PASS**, zero skips.
 - **Shipped behaviour:** one rich `.md` per video with a `## Verbatim Transcript` section, optional thumbnail, AI summaries in `Output/<Channel>/Summary/`, and a pure-Python PyMuPDF PDF with PNG Mermaid cards. `.txt`/`.srt` exports were removed (decisions Rounds 7–8).
-- **v1.2 preparation:** on branch `feat/v1.2-ui-studio`, cut from the frozen tag; `V1_2_UI_INVENTORY.md` is the accepted baseline. `main` and tag `v1.1` must not change until v1.2 is reviewed.
+- **v1.2 released (2026-12-02):** Warm Editorial PyWebView + React Studio merged into `main` and tagged `v1.2`; tag `v1.1` and both release ZIPs are recorded in `PROGRESS.md`/`CHANGELOG.md`. `V1_2_UI_INVENTORY.md` remains the zero-feature-loss contract.
 
 ## Conventions
 

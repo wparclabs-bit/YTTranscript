@@ -1,8 +1,8 @@
 # Implementation Plan — Portable Windows 11 YouTube Transcript Downloader
 
-**Status:** final, agreed 2026-11-30. **Progress:** see [`PROGRESS.md`](PROGRESS.md). **Decisions:** see [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md). **Spec:** [`portable_windows_11_youtube_transcript_downloader_prd.md`](portable_windows_11_youtube_transcript_downloader_prd.md).
+**Status:** v1.0 plan final/agreed 2026-11-30 and fully delivered; v1.1 delivered and closed 2026-12-02; v1.2 planning on `feat/v1.2-ui-studio`. **Progress:** see [`PROGRESS.md`](PROGRESS.md). **Decisions:** see [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md). **Specs:** [`portable_windows_11_youtube_transcript_downloader_prd.md`](portable_windows_11_youtube_transcript_downloader_prd.md) and [`PRD_v1.1_AI_Summary.md`](PRD_v1.1_AI_Summary.md).
 
-No code is written until this plan is confirmed. Each stage ends with `py_compile` + import verification and a `PROGRESS.md` update.
+The original stage contracts below are historical and are kept verbatim. Each stage ended with `py_compile` + import verification and a `PROGRESS.md` update; v1.2 stages follow the same discipline plus bridge/frontend tests.
 
 ---
 
@@ -32,15 +32,13 @@ No code is written until this plan is confirmed. Each stage ends with `py_compil
 
 ---
 
-## 2. Environment facts (verified 2026-11-30)
+## 2. Environment facts (verified 2026-12-02)
 
-- Python 3.12.9 at `C:\Users\user\AppData\Local\Programs\Python\Python312\python.exe` (not on PATH).
-- PyInstaller 6.22.0 installed.
-- Pillow ✓, requests ✓, tkinter ✓.
-- **customtkinter missing** → install in Stage 0.
-- Node 24.20.0 + npx 11.14.1 ✓; Chrome and Edge installed ✓ (dev-only design tooling).
-- `bin/yt-dlp.exe` absent → provision in Stage 0.
-- Working directory `D:\WingAI\Projects\YT-Transcript` is **not** a git repo.
+- Python 3.12.9 via `py -3.12` (bare `python` is not on PATH); PyInstaller 6.22.0 installed.
+- Pillow ✓, requests ✓, markdown ✓, PyMuPDF ✓, customtkinter ✓ (all installed in Stage 0/v1.1).
+- Node **24.20.0**, npm **11.14.1** ✓ (dev/build only); WebView2 Runtime and Edge **158.0.4370.45** installed; `pywebview` and `pythonnet` **not installed** yet.
+- `bin/yt-dlp.exe` present and SHA-256-verified; updater verifies future replacements.
+- `D:\WingAI\Projects\YT-Transcript` **is** a git repo: `main` frozen at `c4116cd` with annotated tag `v1.1`; v1.2 branch `feat/v1.2-ui-studio`. No remote configured.
 
 ---
 
@@ -169,3 +167,18 @@ Root resolution: `Path(sys.executable).parent` when frozen, else `Path(__file__)
 - No parallel video fetches; no language wildcards; no auto-translated captions; no tight retry loop on 429.
 - No UI-thread blocking; no CMD window flashes (`CREATE_NO_WINDOW`).
 - No editing taste-skill's own kit files to clear a check.
+
+---
+
+## 7. v1.1 delivery summary (closed 2026-12-02)
+
+The v1.1 work extended the v1.0 plan with AI summaries and a pure-Python PDF pipeline. Delivered modules beyond the original seven: `summarizer.py`, `prompt_manager.py`, `orchestration.py`, `pdf_exporter.py`, `secret_safety.py`, `error_log.py`. Final state: `main` at `c4116cd`, annotated tag `v1.1`, **97/97 tests PASS**, artifact `dist/YTTranscript-v1.1-Portable-win64.zip` (73,177,722 bytes, SHA-256 `c8cf84dcad9060e07ca2a4d97a20a17c9606d4882460a80642ea53e938bffbb3`). See `PROGRESS.md` and `CHANGELOG.md` for the full history.
+
+## 8. v1.2 planned phases (PyWebView + React shell)
+
+Branch `feat/v1.2-ui-studio`, cut from tag `v1.1`. Baseline contract: [`V1_2_UI_INVENTORY.md`](V1_2_UI_INVENTORY.md).
+
+1. **Bridge design (V2-1):** define `window.pywebview.api` methods over the existing `src/` functions; keep all guardrails (portable paths, one-job lock, secret scrubbing, anti-429, native captions, lazy `error.log`).
+2. **Frontend scaffold (V2-2):** React app (dev via Node/npm) covering all three tabs and the full control inventory; design tokens carried over from `.taste-skill/tokens.json`.
+3. **Parity & regression (V2-3):** bridge/frontend tests plus the frozen 97/97 backend suite; verify every config key, preset, output path and cancellation path.
+4. **Packaging (V2-4):** PyInstaller spec embeds the built frontend; WebView2 runtime stays a system-installed dev target, never bundled; produce a separate v1.2 portable ZIP without touching `v1.1`.

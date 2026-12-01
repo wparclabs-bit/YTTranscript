@@ -1,11 +1,18 @@
-# PRD v1.1 — AI Summary (`feat/AI-Summary`)
+# PRD v1.1 — AI Summary
 
-**Status:** locked spec, 2026-11-30. **Branch:** `feat/AI-Summary` (base commit `2898acf`).
+**Status:** **Delivered / closed — 2026-12-02.** Merged from `feat/AI-Summary` to `main` (merge `56b91c6`); final hotfix `9b05dfb`; release closure `c4116cd`; annotated tag `v1.1`. Final verification: **97/97 tests PASS**; artifact `dist/YTTranscript-v1.1-Portable-win64.zip` (73,177,722 bytes, SHA-256 `c8cf84dcad9060e07ca2a4d97a20a17c9606d4882460a80642ea53e938bffbb3`).
 
 This document is the normative reference for the v1.1 AI-summary feature. The v1.0 PRD
 (`portable_windows_11_youtube_transcript_downloader_prd.md`) is left untouched and remains
 normative for download, caption, anti-429, and portable-storage behaviour not superseded here.
 All v1.0 guardrails in `AGENTS.md` still apply.
+
+> **Delivered refinements (2026-12-01/02):** Stage 6 added a high-DPI Mermaid theme, one-shot
+> LLM syntax repair and preset auto-refresh; Stages 7–8 added bound diagram titles, literal-quote
+> fixes, compact pagination, atomic composited diagram cards, a diagram-section heading guard and
+> full math/LaTeX normalization; the final hotfix made cards full-width (480 pt) with tall-`TD`
+> scaling and white-border auto-trim. These are recorded in `PROGRESS.md` and
+> `IMPLEMENTATION_DECISIONS.md`.
 
 > **Approved pivot (2026-11-30):** PDF export is now **Pure-Python** (`PyMuPDF` / `fitz`),
 > not Microsoft Edge. Mermaid diagrams are fetched as **PNG** from `mermaid.ink` with

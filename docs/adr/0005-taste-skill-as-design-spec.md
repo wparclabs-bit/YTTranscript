@@ -1,5 +1,5 @@
 # Taste-skill as design spec for a CustomTkinter app
 
-Status: accepted
+Status: accepted for v1.0/v1.1 — **superseded for the v1.2 runtime shell** (2026-12-02). The visual rules and dealt tokens still apply, but the shell moves to PyWebView + React on `feat/v1.2-ui-studio`; taste-skill/Chrome checks remain dev-only and are re-evaluated for the web UI. See [`../V1_2_UI_INVENTORY.md`](../V1_2_UI_INVENTORY.md).
 
 The web-only [`taste-skill`](https://github.com/Leonxlnx/taste-skill) is used as a design spec rather than as a runtime dependency: run its `software` dealers, build an HTML mock of both tabs, pass its `gate.mjs`, then port the dealt tokens into `gui.py` with local bundled TTFs and verify the real window by screenshot. We chose this because the skill's Chrome checker cannot validate a Tkinter window, but its rules (one system, equal edges, one primary action, real type, quiet micro-interactions) still improve the UI. The cost is an extra dev-only HTML artifact and a manual visual check of the actual app; Node/Chrome never ship in `YTTranscript/`.

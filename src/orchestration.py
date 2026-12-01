@@ -116,6 +116,7 @@ def run_post_download_ai(
     cancel_event: Any = None,
     summarize_fn: Callable[..., Any] | None = None,
     pdf_fn: Callable[..., Any] | None = None,
+    on_summary: Callable[[Path], None] | None = None,
 ) -> bool:
     """Summarize (and optionally print) one transcript without ever raising.
 
@@ -149,6 +150,11 @@ def run_post_download_ai(
         return False
 
     summary_path = getattr(result, "summary_path", None)
+    if summary_path and on_summary is not None:
+        try:
+            on_summary(Path(summary_path))
+        except Exception:
+            pass
     if config.get("ai_export_pdf") and summary_path:
         try:
             # pdf_exporter already puts [WARN] in its message; log it once here.

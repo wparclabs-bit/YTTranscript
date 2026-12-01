@@ -1,39 +1,42 @@
-# YTTranscript v1.1 — Portable YouTube Transcript & AI Summary Downloader
+# YTTranscript v1.2 — Portable YouTube Transcript & AI Summary Studio
 
-A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with an optional PDF export. Everything stays inside one folder you can copy, move, or share.
+A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with an optional PDF export. v1.2 ships a new **PyWebView + React Studio** (warm editorial Dark/Light themes) while keeping the same portable backend. Everything stays inside one folder you can copy, move, or share.
+
+> **Release status — v1.2 released (2026-12-02) as annotated tag `v1.2` on `main`.** v1.1 remains closed and frozen at `c4116cd` (annotated tag `v1.1`; `dist/YTTranscript-v1.1-Portable-win64.zip`, 73,177,722 bytes, SHA-256 `c8cf84dc…bb3`). The v1.2 artifact and checksum are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md); the zero-feature-loss contract is in [`docs/V1_2_UI_INVENTORY.md`](docs/V1_2_UI_INVENTORY.md).
 
 ---
 
 ## Requirements
 
-- Windows 11 (x64)
-- No administrator rights, no install, no `ffmpeg`, no Node.js, no cloud service
+- Windows 11 (x64) with the system **Edge WebView2 Runtime** (preinstalled on Windows 11)
+- No administrator rights, no install, no `ffmpeg`, no Node.js runtime, no cloud service
 - Internet access for YouTube and, optionally, an OpenAI-compatible AI provider
-- Optional PDF export is **Pure-Python** (bundled PyMuPDF); no browser is required
+- PDF export is **Pure-Python** (bundled PyMuPDF); the Studio UI is bundled locally
 
 ---
 
 ## 1. Quick start
 
-1. Extract **`YTTranscript-v1.1-Portable-win64.zip`** anywhere (local disk or USB drive).
+1. Extract **`YTTranscript-v1.2-Portable-win64.zip`** anywhere (local disk or USB drive).
 2. Use the folder containing `_internal\`, `bin\`, `data\`, `Output\`, `assets\`, and `README.md`. Do **not** run the `.exe` from a `build\` folder — that is a PyInstaller intermediate and will fail with `python312.dll` errors.
-3. Double-click **`YTTranscript.exe`**. On first launch, `data/config.json`, `data/prompts.json`, and `data/archive.txt` are created from safe defaults; no API key is ever shipped.
+3. Double-click **`YTTranscript.exe`**. On first launch, `data/config.json`, `data/prompts.json`, and `data/archive.txt` are created from safe defaults; `data/webview/` holds the portable WebView2 profile. No API key is ever shipped.
 4. Windows SmartScreen may warn about an unsigned portable executable: **More info → Run anyway**.
 
 ```text
 YTTranscript/
 ├── YTTranscript.exe
-├── _internal/python312.dll          <-- must exist here
-├── bin/yt-dlp.exe                   # swappable external engine
-├── assets/fonts/*.ttf               # Host Grotesk, Carlito x4, JetBrains Mono
-├── data/                            # created at first launch; stays local
-├── Output/
+├── _internal/                        # python312.dll, PyMuPDF, PyWebView/WebView2,
+│                                     # bundled React Studio (frontend/dist)
+├── bin/yt-dlp.exe                    # swappable external engine
+├── assets/fonts/*.ttf                # Host Grotesk, Carlito x4, JetBrains Mono
+├── data/                             # config, prompts, archive, webview profile
+├── Output/                           # transcripts, summaries, PDFs, assets
 └── README.md
 ```
 
 ---
 
-## 2. Output layout (v1.1)
+## 2. Output layout (v1.2)
 
 ```text
 Output/<Channel>/
@@ -52,21 +55,22 @@ Output/<Channel>/
 
 ---
 
-## 3. Download Queue tab (Tab 1)
+## 3. New Batch view
 
-Paste YouTube URLs (videos, Shorts, playlists, channels) or load a `.txt` file. Up to **10 new videos** are processed **sequentially** with a randomized **45–75 s cooldown**, `--sleep-requests 1.5 --sleep-subtitles 5`, native-language captions only (manual first), and an archive-based skip list. A 429 response halts the queue immediately.
+The Studio opens on **New Batch**. Paste YouTube URLs (videos, Shorts, playlists, channels) or load a `.txt` file. Up to **10 new videos** are processed **sequentially** with a randomized **45–75 s cooldown**, `--sleep-requests 1.5 --sleep-subtitles 5`, native-language captions only (manual first), and an archive-based skip list. A 429 response halts the queue immediately.
 
-- `[ ] Auto-Summarize` (unchecked by default) runs the selected preset during the existing cooldown window; only the unused cooldown time remains before the next video. The last video has no trailing cooldown.
+- **Auto-Summarize** (off by default) runs the selected preset inside the existing cooldown window; the last video has no trailing cooldown.
 - Summary or PDF failures are logged as `[WARN]` and never stop the download batch.
-- **Pause**, **Cancel**, and **Open Output Folder** behave as before. Only one job (download, summary, or update) can run at a time.
+- **Start Batch**, **Pause/Resume**, **Cancel**, and **Open Output** are in the view/rail. Only one job (download, summary, PDF, or update) can run at a time.
+- The **Live Pipeline** view shows the four-stage stepper, counters and a collapsible technical log; when a job finishes, a one-click **Open Result Folder** button opens the exact `Output/` folder that holds the new files (transcripts, summaries, or a re-exported PDF). **Document Studio** renders summaries/transcripts with tables, `[MM:SS]` timestamp pills and live Mermaid diagrams.
 
 Each transcript is a clean `.md` with frontmatter, chapter headings, clickable `[MM:SS]` links, and a `## Verbatim Transcript` section. Plain-text and `.srt` files are not produced.
 
 ---
 
-## 4. AI Summary tab (Tab 3)
+## 4. Manual Summarize & Document Studio
 
-Select transcript **File(s)** or a **Folder** (a channel folder or `Output/` root); the app shows the discovered count. Choose a preset, optionally edit its prompt, then click **Generate Summary**.
+Use **Manual Summarize** for transcript **File(s)** or a **Folder** (including legacy v1.0 layouts); the Studio shows the discovered count. Choose a preset, optionally edit its system prompt, then click **Generate Summary**. **Document Studio** shows the selected item's Summary/Transcript tabs, preset switching, **Re-summarize**, **Export/Open/Re-export PDF**, **Copy Markdown**, and **Show in Folder**.
 
 | Preset | File tag | Purpose |
 |---|---|---|
@@ -84,9 +88,14 @@ Select transcript **File(s)** or a **Folder** (a channel folder or `Output/` roo
 
 ---
 
-## 5. Settings & Maintenance tab (Tab 2)
+## 5. Settings modal
 
-The settings tab scrolls so every control is reachable at small window sizes. New v1.1 section: **AI Provider & Export Settings**.
+The Settings modal groups four sections: **AI Provider**, **Transcription & Archive**, **Prompt Presets**, and **Engine & Appearance**. The right pane scrolls so every control is reachable at 1024×700.
+
+- **AI Provider** — API base URL, masked key with Show/Hide, editable model + **Fetch Models**, chunk limit, **Test Connection**, and **Also export PDF**.
+- **Transcription & Archive** — cooldown range, archive skip + **Open archive.txt** / clear (2-step), non-speech stripping, paragraph pause, cookies path, output folder.
+- **Prompt Presets** — master-detail editor for all five presets with `Customized` badges, Save/Reset Default/Reset All.
+- **Engine & Appearance** — `yt-dlp` version + SHA-256-verified update, Dark/Light theme, and the portable-storage note.
 
 - **API Base URL** — point at any OpenAI-compatible endpoint, e.g.:
   - OpenAI `https://api.openai.com/v1`
@@ -107,26 +116,33 @@ The built-in updater still verifies `yt-dlp.exe` with SHA-256 before replacing i
 
 When enabled, each successful `.md` summary is rendered **in-process** with PyMuPDF (`fitz.Story` / `fitz.Archive` / `fitz.DocumentWriter`). Styling uses the bundled `Host Grotesk`, `Carlito` (all four weights), and `JetBrains Mono` fonts — no browser, no CDN, no extra binaries.
 
-Mermaid diagrams are requested as **PNG** from `mermaid.ink`, with `kroki.io` as fallback; on timeout, HTTP error, or invalid syntax a cleanly styled code block is embedded instead and one `[WARN]` is recorded. A PDF failure never changes the `.md` summary. Warnings and errors are written lazily to `error.log` beside `YTTranscript.exe`, with API keys scrubbed.
+Mermaid diagrams are requested as **PNG** from `mermaid.ink`, with `kroki.io` as fallback; on timeout, HTTP error, or invalid syntax a cleanly styled code block is embedded instead and one `[WARN]` is recorded. Each diagram title and its PNG are composited into a **single full-width 480 pt card** (white-border auto-trim, `scale=2`, title banner burned in), so a caption can never split across pages; tall vertical flowcharts expand up to 550 pt while compact diagrams still share pages. The bundled theme tightens spacing, and math/LaTeX artifacts (`×`, `$B/L$`, `$gr\rightarrow…$`) are normalized before layout. A PDF failure never changes the `.md` summary. Warnings and errors are written lazily to `error.log` beside `YTTranscript.exe`, with API keys scrubbed.
 
 ---
 
 ## 7. Privacy and portability
 
 - Nothing is written to `%APPDATA%`, `LocalAppData`, `ProgramData`, or the Windows Registry.
-- Bundled fonts are registered privately for the process only; no system font install occurs.
-- Settings, prompts, archive, logs, and outputs live beside `YTTranscript.exe`. The release ZIP contains **no** config, prompts, API keys, screenshots, or generated output.
+- Bundled fonts load from the bundle (and may be registered privately for native dialogs); no system font install occurs.
+- Settings, prompts, archive, WebView2 profile (`data/webview/`), logs, and outputs live beside `YTTranscript.exe`. The release ZIP contains **no** config, prompts, API keys, WebView2 profile, screenshots, or generated output.
 
 ---
 
 ## 8. Build from source (developers)
 
 ```powershell
+cd frontend
+npm install
+npm run typecheck
+npm run build
+cd ..
 py -3.12 -m pip install -r requirements.txt
-pyinstaller --noconfirm --clean YTTranscript.spec
+py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec
 py -3.12 scripts/package_portable.py
 ```
 
-The spec (`YTTranscript.spec`) bundles all fonts, the PyMuPDF runtime and hidden imports for the Markdown extensions; it excludes the heavy layout-only dependencies. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits exclusions, and writes **`dist/YTTranscript-v1.1-Portable-win64.zip`**.
+The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.2-Portable-win64.zip`** without touching the v1.1 ZIP.
 
-Run tests with `py -3.12 -m unittest discover -s tests`. Source layout: `src/` modules, `docs/` specifications and progress, `tests/` unit suites, `assets/` bundled fonts only.
+Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.2 release: **122/122 PASS**). Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. No remote is configured; nothing has been pushed.
+
+**Where is v1.2?** Released on `main` as annotated tag `v1.2`; tag `v1.1` and its ZIP remain untouched. No remote is configured, so nothing has been pushed.

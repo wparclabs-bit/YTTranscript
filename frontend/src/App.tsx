@@ -1,0 +1,443 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { FolderOpen, X } from "lucide-react";
+import { Rail } from "./components/Rail";
+import { Button, IconButton, Toast } from "./components/ui";
+import { getBridge } from "./lib/bridge";
+import type {
+  Bootstrap,
+  JobState,
+  LibraryItem,
+  LogEvent,
+  SettingsSection,
+  ViewId,
+} from "./lib/types";
+import { NewBatch } from "./views/NewBatch";
+import { LivePipeline } from "./views/LivePipeline";
+import { DocumentStudio } from "./views/DocumentStudio";
+import { ManualSummarize } from "./views/ManualSummarize";
+import { SettingsModal } from "./views/SettingsModal";
+
+type Theme = "dark" | "light";
+
+const initialParams = new URLSearchParams(window.location.search);
+const initialView = (initialParams.get("view") as ViewId) || "batch";
+const initialTheme: Theme =
+  initialParams.get("theme") === "light"
+    ? "light"
+    : initialParams.get("theme") === "dark"
+      ? "dark"
+      : (localStorage.getItem("yt-theme") as Theme) || "dark";
+const initialSettings = (initialParams.get("settings") as SettingsSection | null) || null;
+const initialLogs = initialParams.get("logs") === "1";
+
+export default function App() {
+  const bridge = getBridge();
+  const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
+  const [library, setLibrary] = useState<LibraryItem[]>([]);
+  const [channels, setChannels] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const [channel, setChannel] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [view, setView] = useState<ViewId>(initialView);
+  const [job, setJob] = useState<JobState | null>(null);
+  const [logs, setLogs] = useState<LogEvent[]>([]);
+  const [logsExpanded, setLogsExpanded] = useState(initialLogs);
+  const [unread, setUnread] = useState(0);
+  const [toast, setToast] = useState<string | null>(null);
+  const [completionDismissed, setCompletionDismissed] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(Boolean(initialSettings));
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(
+    initialSettings ?? "ai",
+  );
+  const [urls, setUrls] = useState("");
+  const [detected, setDetected] = useState(0);
+  const [autoSummarize, setAutoSummarize] = useState(false);
+  const [presetId, setPresetId] = useState("exhaustive");
+  const [exportPdf, setExportPdf] = useState(true);
+  const [thumbnails, setThumbnails] = useState<Record<string, string | null>>({});
+
+  const toastTimer = useRef<number | undefined>(undefined);
+  const queryRef = useRef(query);
+  const channelRef = useRef(channel);
+  const logsExpandedRef = useRef(logsExpanded);
+  const bootstrapped = useRef(false);
+  const pendingThumbs = useRef<Set<string>>(new Set());
+  const demoStarted = useRef(false);
+  const probeSent = useRef(false);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("yt-theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    queryRef.current = query;
+  }, [query]);
+  useEffect(() => {
+    channelRef.current = channel;
+  }, [channel]);
+  useEffect(() => {
+    logsExpandedRef.current = logsExpanded;
+    if (logsExpanded) setUnread(0);
+  }, [logsExpanded]);
+
+  const notify = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  const loadLibrary = useCallback(async () => {
+    const result = await bridge.get_library(queryRef.current, channelRef.current);
+    if (!result.ok || !result.data) return;
+    setLibrary(result.data.items);
+    setChannels(result.data.channels);
+    setSelectedId((current) => {
+      if (current && result.data?.items.some((item) => item.id === current)) return current;
+      return result.data?.items[0]?.id ?? null;
+    });
+  }, [bridge]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([bridge.get_bootstrap(), bridge.get_library()]).then(([boot, lib]) => {
+      if (cancelled) return;
+      if (boot.ok && boot.data) {
+        setBootstrap(boot.data);
+        if (!bootstrapped.current) {
+          setAutoSummarize(boot.data.config.ai_auto_summarize);
+          setPresetId(boot.data.config.ai_selected_preset);
+          setExportPdf(boot.data.config.ai_export_pdf);
+          bootstrapped.current = true;
+        }
+      }
+      if (lib.ok && lib.data) {
+        setLibrary(lib.data.items);
+        setChannels(lib.data.channels);
+        setSelectedId(lib.data.items[0]?.id ?? null);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [bridge]);
+
+  useEffect(() => {
+    const unsubscribe = bridge.subscribe((event) => {
+      if (event.type === "job_state") {
+        setJob(event.payload as unknown as JobState);
+      } else if (event.type === "log") {
+        const payload = event.payload as unknown as LogEvent;
+        setLogs((current) => [...current, payload].slice(-600));
+        if (!logsExpandedRef.current) setUnread((value) => value + 1);
+      } else if (event.type === "library_updated") {
+        void loadLibrary();
+      }
+    });
+    return unsubscribe;
+  }, [bridge, loadLibrary]);
+
+  useEffect(() => {
+    if (job && ["running", "paused", "cancelling"].includes(job.status)) {
+      setCompletionDismissed(false);
+    }
+  }, [job]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      bridge.inspect_urls(urls).then((result) => {
+        if (result.ok && result.data) setDetected(result.data.detected_count);
+      });
+    }, 160);
+    return () => window.clearTimeout(timer);
+  }, [bridge, urls]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadLibrary();
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [loadLibrary, query, channel]);
+
+  useEffect(() => {
+    library.forEach((item) => {
+      const path = item.thumbnail_path;
+      if (!path || path in thumbnails || pendingThumbs.current.has(path)) return;
+      pendingThumbs.current.add(path);
+      bridge.get_thumbnail_data_url(path).then((result) => {
+        const dataUrl = result.ok ? result.data?.data_url ?? null : null;
+        setThumbnails((current) => ({ ...current, [path]: dataUrl }));
+        pendingThumbs.current.delete(path);
+      });
+    });
+  }, [bridge, library, thumbnails]);
+
+  // Dev-mock demo hooks used by the visual audit (?demo=job / ?demo=summary).
+  useEffect(() => {
+    if (demoStarted.current || bridge.mode !== "mock" || !bootstrap) return;
+    const demo = initialParams.get("demo");
+    if (!demo) return;
+    demoStarted.current = true;
+    const sample =
+      "https://www.youtube.com/watch?v=incoterms01\nhttps://youtu.be/resilient01";
+    if (demo === "job" || demo === "summary") {
+      void bridge.start_download_batch(sample, {
+        ai_auto_summarize: true,
+        ai_selected_preset: "exhaustive",
+        ai_export_pdf: true,
+      });
+      setView("pipeline");
+    } else if (demo === "logs") {
+      setLogsExpanded(true);
+    }
+  }, [bootstrap, bridge]);
+
+  useEffect(() => {
+    if (!bootstrap) return;
+    const probe = {
+      mode: bridge.mode,
+      ready: Boolean(window.pywebview?.api),
+      version: bootstrap.version,
+      ytdlp: bootstrap.ytdlp_version,
+      presets: bootstrap.presets.length,
+      library: library.length,
+      configKeys: Object.keys(bootstrap.config).length,
+      errors: window.__ytStudioErrors ?? [],
+    };
+    window.__ytStudioProbe = probe;
+    if (!probeSent.current) {
+      probeSent.current = true;
+      void bridge.report_probe(probe);
+    }
+  }, [bootstrap, library.length, bridge]);
+
+  const selectedItem = library.find((item) => item.id === selectedId) ?? null;
+
+  const completedJob =
+    job && job.job !== "update" && job.status === "done" &&
+    (Boolean(job.result_dir) || (job.counts?.success ?? 0) > 0)
+      ? job
+      : null;
+  const showCompletionBanner = Boolean(
+    completedJob && view !== "pipeline" && !completionDismissed,
+  );
+
+  const openResultFolder = async (path?: string) => {
+    const result = await bridge.open_result_folder(path);
+    if (!result.ok) notify(result.error ?? "Could not open the result folder");
+  };
+
+  const startBatch = async () => {
+    const result = await bridge.start_download_batch(urls, {
+      ai_auto_summarize: autoSummarize,
+      ai_selected_preset: presetId,
+      ai_export_pdf: exportPdf,
+    });
+    if (result.ok) {
+      setLogs([]);
+      setView("pipeline");
+    } else {
+      notify(result.error ?? "Could not start the batch");
+    }
+  };
+
+  const togglePause = async () => {
+    await bridge.toggle_pause_download();
+  };
+
+  const cancelJob = async () => {
+    await bridge.cancel_active_job();
+  };
+
+  const copyLogs = async () => {
+    const text = logs
+      .map((log) => `${new Date(log.ts * 1000).toISOString()} ${log.level} ${log.scope} ${log.message}`)
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      notify("Activity log copied");
+    } catch {
+      notify("Could not copy the log");
+    }
+  };
+
+  if (!bootstrap) {
+    return (
+      <div className="flex h-full items-center justify-center bg-app text-[13px] text-muted">
+        Loading YT Studio workspace…
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-screen w-screen overflow-hidden bg-app text-ink">
+      <Rail
+        bootstrap={bootstrap}
+        library={library}
+        channels={channels}
+        selectedId={selectedId}
+        view={view}
+        job={job}
+        query={query}
+        channel={channel}
+        theme={theme}
+        thumbnails={thumbnails}
+        onSelect={(item) => {
+          setSelectedId(item.id);
+          setView("document");
+        }}
+        onNewBatch={() => setView("batch")}
+        onManual={() => setView("manual")}
+        onOpenPipeline={() => setView("pipeline")}
+        onQueryChange={setQuery}
+        onChannelChange={setChannel}
+        onToggleTheme={() => setTheme((current) => (current === "dark" ? "light" : "dark"))}
+        onOpenOutput={() => bridge.open_output_folder()}
+        onOpenSettings={() => {
+          setSettingsSection("ai");
+          setSettingsOpen(true);
+        }}
+      />
+
+      <main className="min-w-0 flex-1 overflow-hidden">
+        {view === "document" ? (
+          <DocumentStudio
+            item={selectedItem}
+            presets={bootstrap.presets}
+            theme={theme}
+            job={job}
+            onJobStarted={() => {
+              setLogs([]);
+              setView("pipeline");
+            }}
+            onLibraryChanged={loadLibrary}
+            onToast={notify}
+          />
+        ) : (
+          <div className="h-full overflow-y-auto">
+            {view === "batch" ? (
+              <NewBatch
+                urls={urls}
+                onUrlsChange={setUrls}
+                detected={detected}
+                config={bootstrap.config}
+                presets={bootstrap.presets}
+                autoSummarize={autoSummarize}
+                presetId={presetId}
+                exportPdf={exportPdf}
+                busy={Boolean(job && ["running", "paused", "cancelling"].includes(job.status))}
+                onAutoSummarize={setAutoSummarize}
+                onPreset={setPresetId}
+                onExportPdf={setExportPdf}
+                onPaste={async () => {
+                  let text = "";
+                  try {
+                    text = await navigator.clipboard.readText();
+                  } catch {
+                    const fallback = await bridge.read_clipboard();
+                    if (fallback.ok && fallback.data?.text) text = fallback.data.text;
+                  }
+                  if (!text.trim()) {
+                    notify("Clipboard is empty or unavailable");
+                    return;
+                  }
+                  setUrls((current) => (current ? `${current}\n${text}` : text));
+                }}
+                onClear={() => setUrls("")}
+                onStart={startBatch}
+                onConfigure={() => {
+                  setSettingsSection("transcription");
+                  setSettingsOpen(true);
+                }}
+              />
+            ) : null}
+            {view === "pipeline" ? (
+              <LivePipeline
+                job={job}
+                logs={logs}
+                logsExpanded={logsExpanded}
+                unread={unread}
+                onToggleLogs={() => setLogsExpanded((value) => !value)}
+                onTogglePause={togglePause}
+                onCancel={cancelJob}
+                onCopyLogs={copyLogs}
+                onClearLogs={() => setLogs([])}
+                onNewBatch={() => setView("batch")}
+                onOpenResult={openResultFolder}
+              />
+            ) : null}
+            {view === "manual" ? (
+              <ManualSummarize
+                presets={bootstrap.presets}
+                onPresetsChanged={(presets) => setBootstrap((current) => (current ? { ...current, presets } : current))}
+                onJobStarted={() => {
+                  setLogs([]);
+                  setView("pipeline");
+                }}
+                onToast={notify}
+              />
+            ) : null}
+          </div>
+        )}
+      </main>
+
+      <SettingsModal
+        open={settingsOpen}
+        section={settingsSection}
+        config={bootstrap.config}
+        presets={bootstrap.presets}
+        archiveCount={bootstrap.archive_count}
+        ytdlpVersion={bootstrap.ytdlp_version}
+        theme={theme}
+        onSectionChange={setSettingsSection}
+        onClose={() => setSettingsOpen(false)}
+        onSaved={(config) =>
+          setBootstrap((current) =>
+            current
+              ? {
+                  ...current,
+                  config,
+                  ...(config.ai_selected_preset ? { presets: current.presets } : {}),
+                }
+              : current,
+          )
+        }
+        onPresetsChanged={(presets) => setBootstrap((current) => (current ? { ...current, presets } : current))}
+        onArchiveChanged={(count) =>
+          setBootstrap((current) => (current ? { ...current, archive_count: count } : current))
+        }
+        onThemeChange={setTheme}
+        onToast={notify}
+      />
+
+      <Toast message={toast} />
+
+      {showCompletionBanner && completedJob ? (
+        <div className="toast-enter fixed bottom-5 left-5 z-[60] flex max-w-[440px] flex-wrap items-center gap-3 rounded-xl border border-subtle bg-surface px-4 py-3 shadow-lg">
+          <div className="min-w-0">
+            <div className="text-[12.5px] font-semibold text-ink">
+              {completedJob.job === "summary" ? "Summary finished" : "Batch finished"}
+            </div>
+            <div className="mt-0.5 max-w-[250px] truncate text-[11px] text-muted">
+              {completedJob.result_dir ?? "Results are ready in the output folder"}
+            </div>
+          </div>
+          <div className="ml-auto flex items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<FolderOpen className="h-3.5 w-3.5" />}
+              onClick={() => openResultFolder(completedJob.result_dir)}
+            >
+              Open Result Folder
+            </Button>
+            <IconButton label="Dismiss" onClick={() => setCompletionDismissed(true)}>
+              <X className="h-3.5 w-3.5" />
+            </IconButton>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -1,10 +1,14 @@
-# Runtime dependencies for YTTranscript v1.1 (no AI SDKs, no heavy binaries)
-# Install with: python -m pip install -r requirements.txt
+# Runtime dependencies for YTTranscript v1.2 (no AI SDKs, no heavy binaries)
+# Install with: py -3.12 -m pip install -r requirements.txt
+# v1.1 CustomTkinter shell stays until the Stage 4 cutover.
 customtkinter>=5.2
 Pillow>=10
 requests>=2.31
 markdown==3.11.4
 pymupdf-lite==2.2
+# v1.2 PyWebView shell; pythonnet provides the Edge WebView2 (Chromium) backend.
+pywebview==6.2.1
+pythonnet==3.2.1
 
 # yt-dlp is NOT a pip dependency: it ships as the swappable external binary
 # bin/yt-dlp.exe (downloaded and SHA-256 verified separately). Node.js, Deno

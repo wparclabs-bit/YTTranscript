@@ -1,0 +1,116 @@
+import { MockBridge } from "./mockBridge";
+import type { Bridge, Envelope, YtEvent } from "./types";
+
+class RealBridge implements Bridge {
+  readonly mode = "real" as const;
+  private listeners = new Set<(event: YtEvent) => void>();
+
+  constructor() {
+    window.__ytEvent = (event: YtEvent) => {
+      this.listeners.forEach((listener) => listener(event));
+    };
+  }
+
+  subscribe(listener: (event: YtEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  emit(eventType: string, payload: Record<string, unknown>): void {
+    const event = { type: eventType, payload };
+    this.listeners.forEach((listener) => listener(event));
+  }
+
+  private async call<T = any>(method: string, ...args: unknown[]): Promise<Envelope<T>> {
+    const api = window.pywebview?.api;
+    if (!api || typeof api[method] !== "function") {
+      return { ok: false, error: `Bridge method unavailable: ${method}` };
+    }
+    try {
+      return (await api[method](...args)) as Envelope<T>;
+    } catch (error) {
+      return { ok: false, error: String(error) };
+    }
+  }
+
+  get_bootstrap() { return this.call("get_bootstrap"); }
+  save_settings(patch: Record<string, unknown>) { return this.call("save_settings", patch); }
+  inspect_urls(text: string) { return this.call("inspect_urls", text); }
+  start_download_batch(text: string, overrides?: Record<string, unknown>) {
+    return this.call("start_download_batch", text, overrides ?? null);
+  }
+  toggle_pause_download() { return this.call("toggle_pause_download"); }
+  cancel_active_job() { return this.call("cancel_active_job"); }
+  discover_transcripts_from_paths(paths: string[]) {
+    return this.call("discover_transcripts_from_paths", paths);
+  }
+  start_summary_batch(
+    paths: string[],
+    presetId: string,
+    customPromptText?: string | null,
+    overwrite = false,
+    exportPdf = true,
+  ) {
+    return this.call(
+      "start_summary_batch",
+      paths,
+      presetId,
+      customPromptText ?? null,
+      overwrite,
+      exportPdf,
+    );
+  }
+  export_single_pdf(mdPath: string) { return this.call("export_single_pdf", mdPath); }
+  list_presets() { return this.call("list_presets"); }
+  save_preset(
+    presetId: string,
+    systemPrompt: string,
+    name?: string | null,
+    fileTag?: string | null,
+  ) {
+    return this.call("save_preset", presetId, systemPrompt, name ?? null, fileTag ?? null);
+  }
+  reset_preset(presetId: string) { return this.call("reset_preset", presetId); }
+  reset_all_presets() { return this.call("reset_all_presets"); }
+  get_library(query = "", channel = "") { return this.call("get_library", query, channel); }
+  read_library_document(path: string) { return this.call("read_library_document", path); }
+  get_thumbnail_data_url(path: string) { return this.call("get_thumbnail_data_url", path); }
+  test_ai_connection(baseUrl: string, apiKey: string, model: string) {
+    return this.call("test_ai_connection", baseUrl, apiKey, model);
+  }
+  fetch_ai_models(baseUrl: string, apiKey: string) {
+    return this.call("fetch_ai_models", baseUrl, apiKey);
+  }
+  update_ytdlp() { return this.call("update_ytdlp"); }
+  clear_archive() { return this.call("clear_archive"); }
+  open_output_folder() { return this.call("open_output_folder"); }
+  open_result_folder(path?: string) { return this.call("open_result_folder", path ?? ""); }
+  open_archive_file() { return this.call("open_archive_file"); }
+  open_path(path: string) { return this.call("open_path", path); }
+  reveal_in_explorer(path: string) { return this.call("reveal_in_explorer", path); }
+  open_external_url(url: string) { return this.call("open_external_url", url); }
+  read_clipboard() { return this.call("read_clipboard"); }
+  report_probe(payload: Record<string, unknown>) { return this.call("report_probe", payload); }
+  pick_url_txt_file() { return this.call("pick_url_txt_file"); }
+  pick_cookies_file() { return this.call("pick_cookies_file"); }
+  pick_transcript_files() { return this.call("pick_transcript_files"); }
+  pick_transcript_folder() { return this.call("pick_transcript_folder"); }
+  shutdown() { return this.call("shutdown"); }
+}
+
+let singleton: Bridge | null = null;
+
+export function getBridge(): Bridge {
+  if (!singleton) {
+    singleton = window.pywebview?.api ? new RealBridge() : new MockBridge();
+  }
+  return singleton;
+}
+
+export const bridge = {
+  get current(): Bridge {
+    return getBridge();
+  },
+};
+
+export type { Bridge, Envelope };

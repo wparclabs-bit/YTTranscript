@@ -1,8 +1,9 @@
 """Entry point for the portable YTTranscript desktop application.
 
-DPI awareness and private font registration happen before the Tk root is
-created; all paths are resolved from app_root() so the packaged folder can be
-moved anywhere.
+v1.2 launches the PyWebView React Studio. DPI awareness is enabled before any
+window is created; the v1.1 CustomTkinter GUI is intentionally not imported.
+CLI flags (``--dev-url``, ``--smoke``, ``--smoke-out``) are forwarded to
+``web_app.run``.
 """
 
 from __future__ import annotations
@@ -18,8 +19,8 @@ SRC_DIR = Path(__file__).resolve().parent
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from config_manager import app_root, ensure_layout, log_error  # noqa: E402
-from gui import App  # noqa: E402
+from config_manager import app_root, ensure_layout  # noqa: E402
+from error_log import record_error  # noqa: E402
 
 FR_PRIVATE = 0x10
 
@@ -38,7 +39,11 @@ def enable_dpi_awareness() -> None:
 
 
 def register_portable_fonts() -> list[str]:
-    """Privately register bundled TTFs for this process only."""
+    """Register bundled TTFs for native dialogs (kept for v1.1 compatibility).
+
+    The React Studio loads its fonts from the bundled CSS; this helper remains
+    available for any native surface that still needs private font registration.
+    """
     if os.name != "nt":
         return []
     folder = app_root() / "assets" / "fonts"
@@ -58,14 +63,8 @@ def register_portable_fonts() -> list[str]:
 def _report_crash(exc: BaseException) -> None:
     detail = traceback.format_exc()
     ensure_layout()
-    log_error("-", f"Unhandled exception: {detail.replace(chr(10), ' | ')}")
     try:
-        import tkinter.messagebox as messagebox
-        messagebox.showerror(
-            "YTTranscript error",
-            f"The application could not continue:\n\n{exc}\n\n"
-            "The full traceback was written to data/error.log.",
-        )
+        record_error(f"Unhandled exception: {detail.replace(chr(10), ' | ')}")
     except Exception:
         pass
     try:
@@ -75,13 +74,23 @@ def _report_crash(exc: BaseException) -> None:
         pass
 
 
-def main() -> int:
+def _ensure_standard_streams() -> None:
+    """PyInstaller windowed builds have no std streams; pythonnet needs them."""
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    if sys.stdin is None:
+        sys.stdin = open(os.devnull, "r", encoding="utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
     try:
+        _ensure_standard_streams()
         enable_dpi_awareness()
-        register_portable_fonts()
-        app = App()
-        app.mainloop()
-        return 0
+        import web_app  # imported after DPI setup; no tkinter/customtkinter here
+
+        return web_app.run(argv)
     except Exception as exc:
         _report_crash(exc)
         return 1

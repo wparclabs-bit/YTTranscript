@@ -1,0 +1,275 @@
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Clipboard,
+  FolderOpen,
+  ListChecks,
+  Pause,
+  Play,
+  Square,
+  Trash2,
+} from "lucide-react";
+import type { JobState, LogEvent } from "../lib/types";
+import { Badge, Button, CountChip, EmptyState, IconButton } from "../components/ui";
+
+type LivePipelineProps = {
+  job: JobState | null;
+  logs: LogEvent[];
+  logsExpanded: boolean;
+  unread: number;
+  onToggleLogs: () => void;
+  onTogglePause: () => void;
+  onCancel: () => void;
+  onCopyLogs: () => void;
+  onClearLogs: () => void;
+  onNewBatch: () => void;
+  onOpenResult: (path?: string) => void;
+};
+
+const DOWNLOAD_STAGES = [
+  { key: "resolving", label: "Queue & Resolve" },
+  { key: "captions", label: "Fetch Captions" },
+  { key: "summarizing", label: "AI Summarize" },
+  { key: "pdf", label: "Build PDF" },
+];
+
+const SUMMARY_STAGES = [
+  { key: "resolving", label: "Discover Files" },
+  { key: "summarizing", label: "AI Summarize" },
+  { key: "pdf", label: "Export PDF" },
+];
+
+function stageIndex(job: JobState | null): number {
+  if (!job) return -1;
+  if (job.stage === "cooldown") return 1;
+  if (job.stage === "downloading" || job.stage === "parsing") return 1;
+  if (job.stage === "summarizing") return 2;
+  if (job.stage === "exporting_pdf") return 3;
+  if (job.stage === "done") return 4;
+  return 0;
+}
+
+function logTime(ts: number): string {
+  const date = new Date(ts * 1000);
+  return date.toLocaleTimeString([], { hour12: false });
+}
+
+function levelClass(level: string): string {
+  const key = level.toUpperCase();
+  if (key === "ERROR") return "text-[color:var(--log-error)]";
+  if (key === "WARN" || key === "WAIT") return "text-[color:var(--log-warn)]";
+  if (key === "AI") return "text-[color:var(--log-ai)]";
+  if (key === "OK") return "text-[color:var(--log-ok)]";
+  return "text-secondary";
+}
+
+export function LivePipeline({
+  job,
+  logs,
+  logsExpanded,
+  unread,
+  onToggleLogs,
+  onTogglePause,
+  onCancel,
+  onCopyLogs,
+  onClearLogs,
+  onNewBatch,
+  onOpenResult,
+}: LivePipelineProps) {
+  if (!job) {
+    return (
+      <div className="mx-auto w-full max-w-[980px] px-8 py-8">
+        <EmptyState
+          icon={<ListChecks className="h-5 w-5" />}
+          title="No job running"
+          description="Start a transcript batch or summarize existing files and the live four-stage stepper will appear here."
+          action={
+            <Button variant="primary" icon={<Play className="h-3.5 w-3.5" />} onClick={onNewBatch}>
+              New Batch
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  const isSummary = job.job === "summary";
+  const isUpdate = job.job === "update";
+  const stages = isSummary ? SUMMARY_STAGES : DOWNLOAD_STAGES;
+  const current = stageIndex(job);
+  const running = ["running", "paused", "cancelling"].includes(job.status);
+  const finished = ["done", "cancelled", "error"].includes(job.status);
+  const counts = job.counts ?? { success: 0, skipped: 0, failed: 0, cancelled: 0 };
+  const canOpenResult =
+    job.status === "done" && (Boolean(job.result_dir) || (counts.success ?? 0) > 0);
+
+  return (
+    <div className="mx-auto w-full max-w-[980px] px-8 py-8">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <Badge tone={isUpdate ? "warning" : "accent"}>
+              {isUpdate ? "yt-dlp update" : isSummary ? "Summary batch" : "Download batch"}
+            </Badge>
+            <Badge tone={job.paused ? "warning" : finished ? "success" : "muted"}>
+              {job.paused ? "Paused" : job.status}
+            </Badge>
+          </div>
+          <h2 className="mt-2 truncate font-serif text-[24px] font-semibold leading-tight text-ink">
+            {job.current_title || job.stage_label || "Preparing job"}
+          </h2>
+          <div className="mt-1 text-[12px] text-muted">
+            {job.total ? `${job.active_index} / ${job.total} items` : job.stage_label}
+            {job.job === "download" ? " · sequential · native captions" : ""}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {job.job === "download" && running ? (
+            <Button
+              size="sm"
+              icon={job.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+              onClick={onTogglePause}
+            >
+              {job.paused ? "Resume" : "Pause"}
+            </Button>
+          ) : null}
+          {running ? (
+            <Button
+              size="sm"
+              variant="danger"
+              icon={<Square className="h-3.5 w-3.5" />}
+              onClick={onCancel}
+            >
+              {isSummary ? "Stop" : "Cancel"}
+            </Button>
+          ) : null}
+          {finished ? (
+            <Button
+              size="sm"
+              variant={canOpenResult ? "secondary" : "primary"}
+              icon={<Play className="h-3.5 w-3.5" />}
+              onClick={onNewBatch}
+            >
+              New Batch
+            </Button>
+          ) : null}
+          {canOpenResult ? (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<FolderOpen className="h-3.5 w-3.5" />}
+              onClick={() => onOpenResult(job.result_dir)}
+            >
+              Open Result Folder
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="mt-6 rounded-xl border border-subtle bg-surface p-5">
+        <div className="flex items-center">
+          {stages.map((stage, index) => {
+            const complete = finished ? job.status === "done" || index < current : index < current;
+            const active = !finished && index === current;
+            return (
+              <div key={stage.key} className="flex flex-1 items-center last:flex-none">
+                <div className="flex min-w-0 flex-col items-center gap-2">
+                  <div
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-[12px] font-semibold transition-colors duration-150 ${
+                      complete
+                        ? "border-accent bg-accent text-[#1b1310]"
+                        : active
+                          ? "border-accent bg-accent-soft text-accent ring-4 ring-accent/10"
+                          : "border-strong bg-input text-muted"
+                    }`}
+                  >
+                    {complete ? <Check className="h-4 w-4" /> : index + 1}
+                  </div>
+                  <span
+                    className={`max-w-[120px] text-center text-[11.5px] leading-tight ${
+                      active ? "font-semibold text-ink" : complete ? "text-secondary" : "text-muted"
+                    }`}
+                  >
+                    {stage.label}
+                  </span>
+                </div>
+                {index < stages.length - 1 ? (
+                  <div className="mx-2 mb-5 h-px flex-1 bg-border-subtle">
+                    <div
+                      className="h-px bg-accent transition-[width] duration-300"
+                      style={{ width: complete ? "100%" : "0%" }}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-5">
+          <div className="flex items-center justify-between text-[11.5px] text-muted">
+            <span className="flex items-center gap-2">
+              {job.stage === "cooldown" ? (
+                <Badge tone="warning">Anti-429 cooldown active</Badge>
+              ) : (
+                <span>{job.stage_label}</span>
+              )}
+            </span>
+            <span className="font-mono tabular-nums">{Math.round(job.progress * 100)}%</span>
+          </div>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-input">
+            <div
+              className="h-full rounded-full bg-accent transition-[width] duration-300"
+              style={{ width: `${Math.round(job.progress * 100)}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="mt-5 flex flex-wrap gap-2">
+          <CountChip label="Succeeded" value={counts.success} tone="text-success" />
+          <CountChip label="Skipped" value={counts.skipped} tone="text-secondary" />
+          <CountChip label="Failed" value={counts.failed} tone="text-danger" />
+          <CountChip label="Cancelled" value={counts.cancelled} tone="text-warning" />
+        </div>
+      </div>
+
+      <div className="mt-4 overflow-hidden rounded-xl border border-subtle bg-surface">
+        <div className="flex items-center justify-between gap-2 border-b border-subtle px-4 py-2.5">
+          <button onClick={onToggleLogs} className="flex items-center gap-2 text-[12.5px] font-medium text-ink">
+            {logsExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            Technical Activity Log
+            {!logsExpanded && unread > 0 ? <Badge tone="accent">{unread} new</Badge> : null}
+            <span className="text-[11px] font-normal text-muted">({logs.length} lines)</span>
+          </button>
+          <div className="flex items-center gap-1">
+            <IconButton label="Copy log" onClick={onCopyLogs}>
+              <Clipboard className="h-3.5 w-3.5" />
+            </IconButton>
+            <IconButton label="Clear log" onClick={onClearLogs}>
+              <Trash2 className="h-3.5 w-3.5" />
+            </IconButton>
+          </div>
+        </div>
+        {logsExpanded ? (
+          <div className="max-h-[260px] overflow-y-auto px-4 py-3 font-mono text-[11.5px] leading-relaxed">
+            {logs.length === 0 ? (
+              <div className="text-muted">No activity yet.</div>
+            ) : (
+              logs.map((log, index) => (
+                <div key={`${log.ts}-${index}`} className="flex gap-2 py-0.5">
+                  <span className="shrink-0 text-muted tabular-nums">{logTime(log.ts)}</span>
+                  <span className={`w-[52px] shrink-0 font-semibold ${levelClass(log.level)}`}>
+                    {log.level.toUpperCase()}
+                  </span>
+                  <span className="w-[74px] shrink-0 truncate text-muted">{log.scope}</span>
+                  <span className="min-w-0 break-words text-secondary">{log.message}</span>
+                </div>
+              ))
+            )}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

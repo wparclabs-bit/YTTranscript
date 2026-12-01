@@ -1,0 +1,360 @@
+import type { Config, LibraryItem, Preset, TranscriptItem } from "./types";
+
+export const DEFAULT_CONFIG: Config = {
+  cooldown_min_sec: 45,
+  cooldown_max_sec: 75,
+  max_batch_size: 10,
+  use_archive: true,
+  cookies_path: "",
+  output_dir: "Output",
+  strip_non_speech: true,
+  paragraph_pause_sec: 1.5,
+  ai_auto_summarize: false,
+  ai_api_base_url: "https://api.openai.com/v1",
+  ai_api_key: "sk-demo-stage2-key",
+  ai_model: "gpt-4o-mini",
+  ai_selected_preset: "exhaustive",
+  ai_chunk_char_limit: 30000,
+  ai_export_pdf: true,
+  ai_overwrite_existing: false,
+};
+
+export const PRESETS: Preset[] = [
+  {
+    id: "exhaustive",
+    name: "Exhaustive Analyst",
+    file_tag: "Exhaustive",
+    customized: false,
+    system_prompt:
+      "You are an Exhaustive Analyst summarizing a video transcript. Classify the video, write an executive summary, an in-depth breakdown with [MM:SS] citations, 5–10 critical data points, an actionable checklist, and 1–3 focused Mermaid diagrams. Use only information present in the transcript and write in the transcript's language. Return only the finished summary.",
+  },
+  {
+    id: "brief",
+    name: "Executive Brief",
+    file_tag: "Brief",
+    customized: false,
+    system_prompt:
+      "You are an Executive Brief analyst. Produce a core thesis, 3–5 key pillars with metrics and [MM:SS] citations, strategic implications, and the top 3 action items. Be concise, use only transcript facts, and write in the transcript's language.",
+  },
+  {
+    id: "study",
+    name: "Deep Study Notes",
+    file_tag: "Study Notes",
+    customized: false,
+    system_prompt:
+      "You are a Deep Study Notes tutor. Produce core concepts, mental models and frameworks, real-world examples with [MM:SS] citations, a key glossary, and an optional Mermaid concept map. Use only transcript facts and the transcript's language.",
+  },
+  {
+    id: "sop",
+    name: "Actionable SOP / Playbook",
+    file_tag: "SOP",
+    customized: false,
+    system_prompt:
+      "You are an SOP / Playbook writer. Produce prerequisites, exact tools/settings/commands, a numbered step-by-step procedure with [MM:SS] citations and expected outcomes, and a verification checklist. Never invent values; write in the transcript's language.",
+  },
+  {
+    id: "custom",
+    name: "Custom Prompt",
+    file_tag: "Custom",
+    customized: false,
+    system_prompt:
+      "You are a helpful video transcript analyst. Replace this instruction with your own custom instructions. Cite [MM:SS] timestamps where useful, use only information present in the transcript, and return only the finished summary.",
+  },
+];
+
+const THUMB_COLORS: Record<string, [string, string]> = {
+  "Ekspor Indonesia": ["#d97757", "#8a4b33"],
+  "Tech Talks": ["#6f8f7a", "#2f4a3c"],
+  "Archive Channel": ["#8a8177", "#4a453f"],
+};
+
+export function thumbnailDataUrl(channel: string): string {
+  const [from, to] = THUMB_COLORS[channel] ?? ["#d97757", "#6b422f"];
+  const initials = channel
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word[0] ?? "")
+    .join("")
+    .toUpperCase();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/><circle cx="264" cy="36" r="52" fill="rgba(255,255,255,0.12)"/><text x="26" y="120" font-family="Segoe UI, sans-serif" font-size="52" font-weight="700" fill="rgba(255,255,255,0.9)">${initials}</text><rect x="26" y="138" width="120" height="4" rx="2" fill="rgba(255,255,255,0.35)"/></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+const INCOTERMS_SUMMARY = [
+  "# Panduan Ekspor: Incoterms & Dokumen",
+  "",
+  "> **Rangkuman eksekutif** — Negosiasi ekspor yang aman bertumpu pada tiga hal: pemilihan Incoterm yang tepat, dokumen pembayaran yang lengkap, dan perhitungan biaya yang transparan.",
+  "",
+  "## 1. Rangkuman Eksekutif",
+  "",
+  "Video ini menjelaskan alur praktis ekspor dari penerimaan PO hingga barang keluar dari pelabuhan. Fokus utamanya adalah **pembagian risiko** antara penjual dan pembeli serta dokumen yang harus siap sebelum pengapalan.",
+  "",
+  "## 2. Matriks Incoterm",
+  "",
+  "| Incoterm | Risiko berpindah | Biaya utama | Cocok untuk |",
+  "|---|---|---|---|",
+  "| EXW | Di gudang penjual | Pembeli menanggung semua | Pembeli dengan forwarder sendiri |",
+  "| FOB | Di atas kapal | Penjual sampai pelabuhan | Ekspor laut standar |",
+  "| CIF | Di pelabuhan tujuan | Penjual termasuk asuransi | Pembeli baru |",
+  "| DDP | Di gudang pembeli | Penjual menanggung bea masuk | Barang bernilai tinggi |",
+  "",
+  "## 3. Alur Dokumen Ekspor",
+  "",
+  "```mermaid",
+  "flowchart TD",
+  '  A["Terima Purchase Order"] --> B{"L/C tersedia?"}',
+  '  B -->|Ya| C["Siapkan B/L dan invoice"]',
+  '  B -->|Tidak| D["Negosiasi T/T atau DP"]',
+  '  C --> E["Ajukan PEB ke Bea Cukai"]',
+  '  D --> E',
+  '  E --> F["Pemeriksaan akhir"]',
+  '  F --> G["Muat dan kirim"]',
+  "```",
+  "",
+  "## 4. Data & Kutipan Penting",
+  "",
+  "- **B/L** adalah dokumen utama yang menentukan kepemilikan barang dan wajib diperiksa sebelum pembayaran. [02:15](https://youtu.be/incoterms01?t=135)",
+  "- Perbedaan harga domestik dan ekspor bisa mencapai **12–18%** karena biaya logistik dan asuransi. [06:40](https://youtu.be/incoterms01?t=400)",
+  "- Selalu cocokkan **HS Code** dengan PEB; kesalahan kode dapat menahan barang di pelabuhan. [11:05](https://youtu.be/incoterms01?t=665)",
+  "",
+  "## 5. Checklist Tindakan",
+  "",
+  "1. Tentukan Incoterm bersama pembeli dan tulis di kontrak.",
+  "2. Siapkan invoice, packing list, B/L, dan sertifikat asal barang.",
+  "3. Cocokkan HS Code dan nilai invoice sebelum mengajukan PEB.",
+  "4. Simpan salinan dokumen pembayaran minimal 5 tahun.",
+  "",
+  "> Catatan: contoh di atas menggunakan skenario ekspor laut; untuk udara, dokumen AWB menggantikan B/L.",
+].join("\n");
+
+const BRIEF_SUMMARY = [
+  "# Executive Brief: Incoterms",
+  "",
+  "## Core Thesis",
+  "",
+  "Kesalahan paling mahal dalam ekspor bukanlah harga barang, melainkan **pembagian risiko yang tidak jelas** dan dokumen yang tidak lengkap.",
+  "",
+  "## Key Pillars",
+  "",
+  "- **Pilih Incoterm sesuai kontrol logistik.** FOB aman untuk eksportir baru; DDP hanya jika bea masuk dapat dihitung. [03:10](https://youtu.be/incoterms01?t=190)",
+  "- **Dokumen adalah uang.** B/L, invoice, dan PEB harus konsisten sebelum barang bergerak. [07:25](https://youtu.be/incoterms01?t=445)",
+  "- **Hitung biaya sampai tujuan.** Asuransi dan kurs dapat mengubah margin 5–10%. [12:30](https://youtu.be/incoterms01?t=750)",
+  "",
+  "## Top 3 Actions",
+  "",
+  "1. Audit kontrak ekspor yang sedang berjalan.",
+  "2. Buat checklist dokumen per shipment.",
+  "3. Simulasikan total landed cost sebelum memberi harga.",
+].join("\n");
+
+const INCOTERMS_TRANSCRIPT = [
+  "# Transcript: Panduan Ekspor: Incoterms & Dokumen",
+  "",
+  "## Pendahuluan",
+  "",
+  "**[00:00](https://youtu.be/incoterms01?t=0)** Hari ini kita akan membahas cara mengurus ekspor dari nol, mulai dari PO sampai barang keluar dari pelabuhan.",
+  "",
+  "**[02:15](https://youtu.be/incoterms01?t=135)** Dokumen pertama yang harus Anda pahami adalah Bill of Lading atau B/L. Dokumen ini bukan sekadar tanda terima, tetapi bukti kepemilikan barang.",
+  "",
+  "## Pembahasan",
+  "",
+  "**[06:40](https://youtu.be/incoterms01?t=400)** Harga domestik dan harga ekspor tidak bisa disamakan. Ada biaya logistik, asuransi, dan kurs yang membuat selisihnya bisa mencapai 12–18%.",
+  "",
+  "**[11:05](https://youtu.be/incoterms01?t=665)** HS Code harus cocok dengan PEB. Kalau salah, barang bisa tertahan dan Anda harus mengurus revisi dokumen.",
+  "",
+  "## Penutup",
+  "",
+  "**[14:20](https://youtu.be/incoterms01?t=860)** Kunci ekspor yang lancar adalah dokumen lengkap dan komunikasi yang jelas dengan pembeli.",
+].join("\n");
+
+const TECH_SUMMARY = [
+  "# Designing Resilient Systems",
+  "",
+  "## Executive Summary",
+  "",
+  "Resilience comes from **bounded failure**, not from eliminating failure. The talk outlines a practical model: isolate blast radius, make retries idempotent, and observe the system from the user's perspective.",
+  "",
+  "## Key Ideas",
+  "",
+  "| Pattern | Purpose | Cost |",
+  "|---|---|---|",
+  "| Bulkhead | Isolate resource pools | Some idle capacity |",
+  "| Idempotency key | Safe retries | Extra storage |",
+  "| Backpressure | Protect downstream | Higher latency |",
+  "",
+  "## Code Sketch",
+  "",
+  "```python",
+  "def handle(request):",
+  "    key = request.headers['Idempotency-Key']",
+  "    if cache.seen(key):",
+  "        return cache.result(key)",
+  "    return process_and_record(request, key)",
+  "```",
+  "",
+  "## Quotes",
+  "",
+  "- “A timeout is a product decision, not just an infrastructure setting.” [08:12](https://youtu.be/resilient01?t=492)",
+  "- “Retries without idempotency are just duplicated writes.” [14:48](https://youtu.be/resilient01?t=888)",
+  "",
+  "## Actions",
+  "",
+  "1. Add idempotency keys to every mutating endpoint.",
+  "2. Define one user-visible SLO per critical path.",
+  "3. Run a game day against the smallest failure domain.",
+].join("\n");
+
+const TECH_TRANSCRIPT = [
+  "# Transcript: Designing Resilient Systems",
+  "",
+  "**[00:00](https://youtu.be/resilient01?t=0)** Today we are going to talk about resilience, but not in the marketing sense.",
+  "",
+  "**[08:12](https://youtu.be/resilient01?t=492)** A timeout is a product decision. If the user is willing to wait three seconds, your infrastructure budget is three seconds.",
+  "",
+  "**[14:48](https://youtu.be/resilient01?t=888)** Retries without idempotency are just duplicated writes with extra confidence.",
+].join("\n");
+
+const PERMIT_SUMMARY = [
+  "# Cara Mengurus Izin Ekspor",
+  "",
+  "## Ringkasan",
+  "",
+  "Panduan langkah demi langkah untuk mendapatkan izin ekspor bagi UMKM, termasuk persiapan NIB, NPWP, dan dokumen kepabeanan.",
+  "",
+  "## Langkah Utama",
+  "",
+  "1. Pastikan NIB dan NPWP aktif.",
+  "2. Daftarkan diri di portal kepabeanan.",
+  "3. Siapkan dokumen produk dan HS Code.",
+  "4. Ajukan izin dan tunggu verifikasi.",
+  "",
+  "## Catatan",
+  "",
+  "Proses dapat memakan waktu 3–7 hari kerja tergantung kelengkapan dokumen.",
+].join("\n");
+
+const PERMIT_TRANSCRIPT = [
+  "# Transcript: Cara Mengurus Izin Ekspor",
+  "",
+  "**[00:00](https://youtu.be/permit01?t=0)** Sebelum ekspor, pastikan badan usaha Anda sudah memiliki NIB dan NPWP yang aktif.",
+  "",
+  "**[03:20](https://youtu.be/permit01?t=200)** Setelah itu, daftar di portal kepabeanan dan siapkan HS Code untuk produk Anda.",
+  "",
+  "**[07:10](https://youtu.be/permit01?t=430)** Verifikasi biasanya memakan waktu tiga sampai tujuh hari kerja.",
+].join("\n");
+
+const LEGACY_TRANSCRIPT = [
+  "# Legacy Workflow Live Session",
+  "",
+  "**[00:00](https://youtu.be/legacy001?t=0)** This recording predates the v1.1 layout, so it lives directly under the channel folder.",
+  "",
+  "**[05:30](https://youtu.be/legacy001?t=330)** We walk through the old export flow and the manual handoff between tools.",
+  "",
+  "**[12:15](https://youtu.be/legacy001?t=735)** The key lesson still applies: keep the transcript beside the assets.",
+].join("\n");
+
+export const LIBRARY_ITEMS: LibraryItem[] = [
+  {
+    id: "incoterms01",
+    title: "Panduan Ekspor: Incoterms & Dokumen",
+    channel: "Ekspor Indonesia",
+    date: "2026-11-28",
+    url: "https://youtu.be/incoterms01",
+    video_id: "incoterms01",
+    transcript_path: "mock://Ekspor Indonesia/Transcript/2026-11-28 - Panduan Ekspor.md",
+    thumbnail_path: "mock://Ekspor Indonesia/assets/incoterms01.jpg",
+    summaries: [
+      {
+        preset_tag: "Exhaustive",
+        md_path: "mock://Ekspor Indonesia/Summary/2026-11-28 - Panduan Ekspor [Exhaustive].md",
+        pdf_path: "mock://Ekspor Indonesia/Summary/2026-11-28 - Panduan Ekspor [Exhaustive].pdf",
+        mtime: 1795800000,
+      },
+      {
+        preset_tag: "Brief",
+        md_path: "mock://Ekspor Indonesia/Summary/2026-11-28 - Panduan Ekspor [Brief].md",
+        pdf_path: null,
+        mtime: 1795803600,
+      },
+    ],
+    updated_at: 1795803600,
+  },
+  {
+    id: "resilient01",
+    title: "Designing Resilient Systems",
+    channel: "Tech Talks",
+    date: "2026-11-20",
+    url: "https://youtu.be/resilient01",
+    video_id: "resilient01",
+    transcript_path: "mock://Tech Talks/Transcript/2026-11-20 - Designing Resilient Systems.md",
+    thumbnail_path: "mock://Tech Talks/assets/resilient01.jpg",
+    summaries: [
+      {
+        preset_tag: "Exhaustive",
+        md_path: "mock://Tech Talks/Summary/2026-11-20 - Designing Resilient Systems [Exhaustive].md",
+        pdf_path: "mock://Tech Talks/Summary/2026-11-20 - Designing Resilient Systems [Exhaustive].pdf",
+        mtime: 1795100000,
+      },
+      {
+        preset_tag: "Study Notes",
+        md_path: "mock://Tech Talks/Summary/2026-11-20 - Designing Resilient Systems [Study Notes].md",
+        pdf_path: null,
+        mtime: 1795101000,
+      },
+    ],
+    updated_at: 1795101000,
+  },
+  {
+    id: "permit01",
+    title: "Cara Mengurus Izin Ekspor",
+    channel: "Ekspor Indonesia",
+    date: "2026-11-15",
+    url: "https://youtu.be/permit01",
+    video_id: "permit01",
+    transcript_path: "mock://Ekspor Indonesia/Transcript/2026-11-15 - Cara Mengurus Izin Ekspor.md",
+    thumbnail_path: "mock://Ekspor Indonesia/assets/permit01.jpg",
+    summaries: [],
+    updated_at: 1794800000,
+  },
+  {
+    id: "legacy001",
+    title: "Legacy Workflow Live Session",
+    channel: "Archive Channel",
+    date: "2025-12-01",
+    url: "https://youtu.be/legacy001",
+    video_id: "legacy001",
+    transcript_path: "mock://Archive Channel/2025-12-01 - Legacy Workflow Live Session.md",
+    thumbnail_path: null,
+    summaries: [],
+    updated_at: 1764500000,
+  },
+];
+
+export const DOCUMENTS: Record<string, string> = {
+  "mock://Ekspor Indonesia/Transcript/2026-11-28 - Panduan Ekspor.md": INCOTERMS_TRANSCRIPT,
+  "mock://Ekspor Indonesia/Summary/2026-11-28 - Panduan Ekspor [Exhaustive].md": INCOTERMS_SUMMARY,
+  "mock://Ekspor Indonesia/Summary/2026-11-28 - Panduan Ekspor [Brief].md": BRIEF_SUMMARY,
+  "mock://Tech Talks/Transcript/2026-11-20 - Designing Resilient Systems.md": TECH_TRANSCRIPT,
+  "mock://Tech Talks/Summary/2026-11-20 - Designing Resilient Systems [Exhaustive].md": TECH_SUMMARY,
+  "mock://Tech Talks/Summary/2026-11-20 - Designing Resilient Systems [Study Notes].md": TECH_SUMMARY,
+  "mock://Ekspor Indonesia/Transcript/2026-11-15 - Cara Mengurus Izin Ekspor.md": PERMIT_TRANSCRIPT,
+  "mock://Ekspor Indonesia/Summary/2026-11-15 - Cara Mengurus Izin Ekspor [Exhaustive].md": PERMIT_SUMMARY,
+  "mock://Archive Channel/2025-12-01 - Legacy Workflow Live Session.md": LEGACY_TRANSCRIPT,
+};
+
+export const MOCK_TRANSCRIPTS: TranscriptItem[] = LIBRARY_ITEMS.filter(
+  (item) => item.transcript_path,
+).map((item) => ({
+  path: item.transcript_path as string,
+  title: item.title,
+  channel: item.channel,
+  date: item.date,
+}));
+
+export function presetById(presets: Preset[], id: string): Preset {
+  return presets.find((preset) => preset.id === id) ?? presets[0];
+}
+
+export function summaryTag(summary: { preset_tag: string }): string {
+  return summary.preset_tag || "Summary";
+}

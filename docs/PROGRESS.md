@@ -2,9 +2,9 @@
 
 **Purpose:** survive interruptions. This file is the authoritative record of what has been done, what is in flight, and exactly where to resume. It is updated at the end of every stage and immediately on any interruption.
 
-**Last updated:** 2026-11-30 — v1.1 `feat/AI-Summary` Stage B complete (Stages A + B committed). The v1.0 release below remains signed off.
+**Last updated:** 2026-12-02 — **v1.2 is released and tagged** (`main`, annotated tag `v1.2`). Stage 4 froze the PyWebView Studio build; the final polish added one-click **Open Result Folder** on job completion, then the release ZIP was rebuilt, smoke-tested clean-room, documented, merged and tagged. **v1.1 is frozen at `c4116cd` (tag `v1.1`).** No remote is configured; nothing has been pushed.
 
-> Note: historical stage entries below describe the original v1.0 three-format plan. Current behaviour is **PRD v1.1**: one rich `.md` per video with a `## Verbatim Transcript` section, plus an optional thumbnail. See `IMPLEMENTATION_DECISIONS.md` Rounds 7–8.
+> Note: the stage table and the sections below are archival history (v1.0 three-format plan, AI-summary stages, pure-Python PDF pivot, hotfix, release closure). They are preserved verbatim — do not rewrite them. Current behaviour is **PRD v1.1**: one rich `.md` per video with a `## Verbatim Transcript` section, AI summaries with optional pure-Python PDF, and atomic full-width Mermaid diagram cards. See `IMPLEMENTATION_DECISIONS.md` for refinements.
 
 ---
 
@@ -31,8 +31,23 @@
 | F | `feat/model-dropdown` | **done** | 2026-11-30 | 61/61 tests PASS; editable model combobox + Fetch Models; geometry PASS at 1100x720 / 960x640 |
 | G | Edge PDF hardening `9db1f5e` + `65e7461` | **done** | 2026-11-30 | 72/72 tests PASS; isolated profiles, headless fallback, single-warning dedup; live `%PDF-` smoke PASS |
 | H | Pure-Python PDF pivot (Stage 1 docs) | **done** | 2026-11-30 | docs-only audit + locked decisions; TDD breakdown below; zero source/test edits |
+| P2–P4 | Pivot runtime, packaging & release (`219d4be`, `f54d537`) | **done** | 2026-11-30 | PyMuPDF/PNG Mermaid runtime; Edge JS and heavy extras dropped; ZIP 73,161,106 B |
+| P5–P6 | Titles/layout & margins/repair (`f42b7c2`, `9aa4b4d`) | **done** | 2026-11-30 | 82/82 tests PASS; margins, sanitizer, page guards |
+| P7 | High-DPI theme, LLM repair, preset refresh (`22bd183`) | **done** | 2026-12-01 | 87/87 tests PASS; `BUILTIN_PROMPTS_VERSION = 2` |
+| P8 | Bold/plain titles, quotes, compact pagination (`ca9f879`) | **done** | 2026-12-01 | 91/91 tests PASS; ZIP 73,171,581 B |
+| P9 | Atomic cards, heading guard, math/LaTeX (`ccb31ee`) | **done** | 2026-12-01 | 94/94 tests PASS; ZIP 73,175,536 B |
+| M1 | Stage 9 merge to `main` (`56b91c6`) + tag move | **done** | 2026-12-01 | 94/94 on `main`; no remote/push |
+| M2 | Full-width card / tall TD hotfix (`9b05dfb`) | **done** | 2026-12-02 | 97/97 tests PASS; tall card bbox 589.2 pt; ZIP 73,177,722 B |
+| M3 | v1.1 release closure (`c4116cd`) + tag `v1.1` | **done** | 2026-12-02 | `testzip()` clean; SHA-256 `c8cf84dc…bb3`; docs + CHANGELOG committed |
+| V1 | v1.2 branch cut + `V1_2_UI_INVENTORY.md` (`d6370c4`) | **done** | 2026-12-02 | branch `feat/v1.2-ui-studio` from tag `v1.1`; inventory committed |
+| V2 | Documentation alignment across all 15 docs | **done** | 2026-12-02 | docs-only commits on `feat/v1.2-ui-studio`; no code/artifact changes |
+| V2-1 | Stage 1 — `library_index.py`, `ui_bridge.py`, `web_app.py` | **done** | 2026-12-02 | 104/104 tests PASS (97 v1.1 + 7 new); WebView2 smoke exit 0, portable `data/webview/`, no `error.log` |
+| V2-2 | Stage 2 — Warm Editorial React Studio (`frontend/`) | **done** | 2026-12-02 | `tsc --noEmit` + Vite build PASS; dist 5.21 MiB / 62 files; headless Edge audit Dark/Light at 1280×800 & 1024×700; 104/104 Python tests PASS |
+| V2-3 | Stage 3 — Live bridge integration + loopback serving | **done** | 2026-12-02 | Contract/async PDF/links/roots/dialog/launcher tests: **111/111 PASS**; live `--smoke 3.5` probe `mode=real, ready=true, errors=[]`; no `error.log` |
+| V2-4 | Stage 4 — Main cutover, PyInstaller packaging & frozen smoke | **done** | 2026-12-02 | **118/118 PASS**; v1.2 ZIP 76,671,215 B (SHA-256 `498f21bb…`); clean-room `--smoke 4.5` exit 0 with `mode=real, ready=true, version=1.2.0, ytdlp=2026.11.23, presets=5, configKeys=16, errors=[]`; no `error.log`; v1.1 ZIP untouched |
+| V2-5 | Release closure — Open Result Folder, final package, merge & tag `v1.2` | **done** | 2026-12-02 | **122/122 PASS**; `result_dir`/`result_path` events + validated `open_result_folder`; ZIP **76,674,754 B** (SHA-256 `63a951f1…e1dc`); clean-room smoke exit 0, `errors=[]`, portable `data/webview/`, no `error.log`; merged `--no-ff` to `main`; annotated tag `v1.2`; v1.1 ZIP byte-identical |
 
-**Resume here:** Stage 1 of the Pure-Python PDF pivot is committed on `feat/AI-Summary`. **STOP for Architect review of the Stage 2 & Stage 3 TDD breakdown** — no code, tests, requirements, spec or packaging edits until approved. `main` is at `65e7461`; v1.1 remains tagged at `1211ba5`.
+**Resume here:** v1.2 is **released**. `main` carries the merged Warm Editorial PyWebView Studio plus the Open Result Folder completion action; annotated tags `v1.1` (`c4116cd`) and `v1.2` exist locally. The release ZIP is `dist/YTTranscript-v1.2-Portable-win64.zip` (**76,674,754 bytes**, SHA-256 `63a951f1c8bb21199781212d002886421edcc1f0cb2e70886c24925bf6e8e1dc`); the v1.1 ZIP is untouched (**73,177,722 bytes**, SHA-256 `c8cf84dc…bb3`). Tests on `main`: **122/122 PASS**. No remote is configured; pushing is a user decision.
 
 **Stage 0 kickoff notes:** three implementation details supplied by the user (private font registration in `main.py`, glob-based caption discovery in `ytdlp_engine.py`, and `--no-playlist` handling for `watch?v=` URLs) are recorded in [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) Round 6 and folded into the relevant stage contracts of [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
@@ -476,3 +491,76 @@
 - **Hygiene:** 1,065 files / 124.0 MiB in `dist/YTTranscript/`; 6 fonts at portable root; no `assets/js/`, no `config.json`/`prompts.json`/`error.log`/`archive.txt`, no `src/`/`tests/`/`docs/`, no heavy optional deps.
 - **Known limitation:** live `mermaid.ink`/`kroki.io` were unreachable during development; PNG rendering was validated with mocked `scale=2` fixtures plus exact URL/theme unit assertions.
 - **Remote:** none configured (`git remote -v` empty); no push performed.
+
+
+---
+
+## v1.2 Stage 1 — Library indexer, PyWebView bridge & portable WebView2 launcher — **done**
+
+- **Date:** 2026-12-02. **Branch:** `feat/v1.2-ui-studio` (from frozen tag `v1.1`); `src/gui.py` and all 97 v1.1 tests remain intact.
+- **Files created:** `src/library_index.py`, `src/ui_bridge.py`, `src/web_app.py`, `tests/test_stage_v12_bridge.py`.
+- **Files modified:** `requirements.txt` (pins `pywebview==6.2.1`, `pythonnet==3.2.1`), `.gitignore` (`data/webview/`), `docs/PROGRESS.md`.
+- **Environment:** installed `pywebview 6.2.1` + `pythonnet 3.2.1` + `pymupdf`-backed Python 3.12.9. `import webview, clr` succeeds. Note: pywebview 6.2.1 does **not** expose `webview.__version__`; version is read via `importlib.metadata.version("pywebview")`.
+- **Library index:** `scan_library(config, query, channel)` read-only scans `Output/<Channel>/Transcript/*.md`, `Summary/*.md` (+ sibling `.pdf`), `assets/<video_id>.jpg` and legacy `Output/<Channel>/*.md`. Records expose `id/title/channel/date/url/video_id`, `transcript_path`, `thumbnail_path`, `summaries[]` (`preset_tag/md_path/pdf_path/mtime`) and `updated_at`; newest-first. `read_document()` validates paths under the configured output root (or explicit `allowed_roots`) and `thumbnail_data_url()`/`file_data_url()` return compact base64 data URLs.
+- **Bridge:** `UiBridge` exposes bootstrap/config, URL inspection, download batch, pause/cancel, summary batch, single-PDF re-export, preset CRUD, library reads, AI test/models, yt-dlp update, archive clear, native shell/dialogs and shutdown. Every method returns `{"ok": ...}` and all events (`job_state`, `log`, `library_updated`) are scrubbed through `secret_safety.sanitize()` before reaching JS. The single `JobController` lock rejects concurrent download/summary/update/AI-test calls. Background work uses an injectable thread factory; dialogs/events are injectable for headless tests.
+- **Launcher:** `src/web_app.py` forces `gui="edgechromium"` and `storage_path=app_root()/data/webview` (never `%APPDATA%`), wires `window.events.closing += bridge.shutdown`, and serves a placeholder HTML page (or `--dev-url http://localhost:5173`). `--smoke N` starts a pre-GUI timer that exits deterministically for CI.
+- **Verification:** `py -3.12 -m py_compile` OK (16 `src/*.py`); full suite **104/104 PASS** (97 existing + 7 new Stage 1 tests). WebView2 timed launch: exit **0**, `data/webview/EBWebView` created inside the repo, **no `error.log`**, profile removed after the smoke. This non-interactive session logs pywebview COM/accessibility warnings while creating the hidden window; they are environmental and do not affect the portable profile or error log.
+- **Known gaps for Stage 2:** `read_document()` intentionally restricts reads to the Output root until the picker flow tracks explicitly selected files; the smoke uses a process-timer exit because `window.destroy()` from a helper thread is not COM-safe. The React shell, real bridge calls and Stage 4 cutover remain.
+
+
+---
+
+## v1.2 Stage 2 — Warm Claude/Notion Editorial React Studio — **done**
+
+- **Date:** 2026-12-02. **Branch:** `feat/v1.2-ui-studio`; `src/gui.py` and all 104 Python tests untouched/working.
+- **Files created:** `frontend/` (Vite 6 + React 18 + TypeScript + Tailwind 3 + lucide-react + react-markdown/remark-gfm + bundled Mermaid), `frontend/README.md`, `frontend/src/lib/{types,bridge,mockBridge,mockData}.ts`, `frontend/src/components/{ui,Rail,MermaidDiagram,MarkdownView}.tsx`, `frontend/src/views/{NewBatch,LivePipeline,DocumentStudio,ManualSummarize,SettingsModal}.tsx`, `frontend/src/App.tsx`, `frontend/src/main.tsx`, `frontend/src/index.css`, plus the six local TTFs copied under `frontend/src/assets/fonts/`.
+- **Files modified:** `.gitignore` (`frontend/node_modules/`, `frontend/dist/`), `docs/PROGRESS.md`.
+- **Design system:** semantic CSS variables for the exact Dark (warm charcoal/espresso) and Light (alabaster/paper) palettes, 1-click persisted theme, 276 px rail, 24–32 px canvas padding, 1 px hairlines, 8–12 px radii, zero neons/heavy shadows, 150 ms transitions, thin themed scrollbars, tabular counters, offline Host Grotesk/JetBrains Mono/Carlito + Georgia/Iowan serif fallback for editorial headings.
+- **Bridge client:** typed wrapper over every `UiBridge` method; real mode uses `window.pywebview.api` and `window.__ytEvent`; standalone `vite dev`/static preview uses an in-memory mock with 4 seeded items (Indonesian export guide with Mermaid + table + `[MM:SS]`, English tech talk with 2 presets, transcript-only item, legacy v1.0 item), all 5 presets, all 16 config keys, and simulated download/summary/update/AI-test jobs emitting real `job_state`/`log`/`library_updated` events.
+- **Feature parity:** New Batch (URL composer, paste/load/clear, auto-summarize, preset, PDF, guardrails), Live 4-stage pipeline stepper + pause/cancel + stat chips + collapsible technical log, Document Studio (summary/transcript tabs, preset switching, Re-summarize popover, Export/Open/Re-export PDF, Copy Markdown, Show in Folder, Mermaid SVG + GFM tables + timestamp pills), Manual Summarize (files/folders, discovered list, editable prompt with saved/unsaved states, overwrite/PDF, Generate), and the grouped 4-section Settings modal (AI provider, transcription/archive, prompt master-detail, engine/appearance) with dirty-state footer.
+- **Visual audit:** headless Edge (`--headless=new`) screenshots at **1280×800** and **1024×700** across both themes for Batch, Document Studio (table + Mermaid in Dark/Light), Live Pipeline (expanded logs), Manual Summarize, and Settings (AI/Transcription/Presets/Engine). Fixes applied after inspection: clipped rail brand replaced by `YT Studio` + `yt-dlp` line; `Detected` and `Manual Summarize` badges set to no-wrap; New Batch textarea/padding tightened so **Start Batch is visible at 1024×700**; disabled primary contrast fixed; `Fetch Models` no longer wraps; Manual source list expanded to show all four rows; preset editor height made responsive so Save Prompt/Reset Default stay above the footer at 1024×700. Mermaid renders warm-themed SVG in both Dark and Light; tables/timestamps/blockquotes verified.
+- **Build gate:** `npm run typecheck` (`tsc --noEmit`) PASS; `npm run build` PASS; `frontend/dist` = **62 files / 5,465,254 bytes (5.21 MiB)**. No CDN fonts/icons/scripts; all fonts and Mermaid are bundled locally. `frontend/node_modules/` and `frontend/dist/` are gitignored.
+- **Verification:** `py -3.12 -m unittest discover -s tests -p "test*.py"` **104/104 PASS**. Temporary audit screenshots lived in `%TEMP%` and were removed before commit.
+
+
+---
+
+## v1.2 Stage 3 — Live React Studio ↔ PyWebView Bridge integration — **done**
+
+- **Date:** 2026-12-02. **Branch:** `feat/v1.2-ui-studio`; `src/gui.py`/`src/main.py` untouched; 104 existing tests still green.
+- **Files created:** `tests/test_stage_v12_integration.py` (7 TDD cases).
+- **Files modified:** `src/ui_bridge.py`, `src/web_app.py`, `frontend/src/lib/{types,bridge,mockBridge}.ts`, `frontend/src/components/MarkdownView.tsx`, `frontend/src/views/DocumentStudio.tsx`, `frontend/src/App.tsx`, `frontend/src/main.tsx`, `frontend/src/vite-env.d.ts`, `frontend/README.md`, `docs/PROGRESS.md`.
+- **Contract audit:** parsed every `this.call("…")` in `frontend/src/lib/bridge.ts` against `UiBridge`; method names, parameter order/counts and envelopes now match. Mismatches fixed: `open_external_url` and `read_clipboard` existed only / were missing on each side; `export_single_pdf` changed from sync `{pdf_path}` to async `{started}`; Document Studio now shows exporting feedback and relies on `library_updated` to refresh.
+- **Bridge hardening:** `export_single_pdf` runs on a background thread under the `"summary"` lock, emits `job_state exporting_pdf → done/error`, scrubbed `log`, `library_updated`, and always releases the lock; `open_external_url` accepts only `http(s)://` and opens the system browser via `webbrowser.open`; `_allowed_read_roots` tracks picked files (exact files) and picked folders so external transcripts are readable while siblings/system paths stay blocked; dialogs use `webview.FileDialog.OPEN/FOLDER` with a legacy fallback and explicit `file_types`; `read_clipboard()` uses Win32 `ctypes` (no tkinter) as the paste fallback.
+- **Launcher:** `web_app.py` now resolves `frontend/dist` in source (`app_root()/frontend/dist`) and frozen (`sys._MEIPASS/frontend/dist`) builds, serves it on an ephemeral `127.0.0.1` loopback HTTP server with explicit MIME types for `.js/.mjs/.css/.ttf/.svg/.woff2/.wasm`, and opens a 1280×820 (min 1024×700) window titled `YT Transcript Studio` with `background_color="#191817"` and `storage_path=<app_root>/data/webview`. `--smoke N` loads the real build with `?probe=1`, waits for the real bridge, prints a `SMOKE_PROBE:{…}` JSON line and exits.
+- **Frontend safety:** all YouTube/timestamp links route through `bridge.openExternalUrl()` (never navigate the WebView), paste falls back to `readClipboard()`, and a probe object reports mode/ready/version/presets/library/config keys plus captured runtime errors.
+- **Verification:** `py -3.12 -m py_compile` OK (16 files); full suite **111/111 PASS** (104 + 7 Stage 3). Frontend `tsc --noEmit` + `vite build` PASS; `frontend/dist` 62 files / 5,466,578 bytes (5.21 MiB). Live smoke:
+  `SMOKE_PROBE:{"mode": "real", "ready": true, "version": "1.2.0-dev", "ytdlp": "2026.11.23", "presets": 5, "library": 0, "configKeys": 16, "errors": []}` — exit 0, `data/webview/EBWebView` inside the project, **zero `error.log`**, smoke profile removed.
+
+
+---
+
+## v1.2 Stage 4 — Main entry cutover, PyInstaller packaging & frozen `.exe` — **done**
+
+- **Date:** 2026-12-02. **Branch:** `feat/v1.2-ui-studio`; `src/gui.py` left intact; `main`/tag `v1.1`/v1.1 ZIP untouched.
+- **Files modified:** `src/main.py`, `src/web_app.py`, `src/ui_bridge.py`, `tests/test_stage_v12_bridge.py`, `tests/test_stage_v12_integration.py`, `YTTranscript.spec`, `scripts/package_portable.py`, `README.md`, `frontend/package.json`, `frontend/package-lock.json`, `frontend/src/lib/mockBridge.ts`, `docs/PROGRESS.md`, `docs/V1_2_UI_INVENTORY.md`; **created:** `tests/test_stage_v12_packaging.py`.
+- **Version/entry:** `UiBridge.VERSION = "1.2.0"`; `src/main.py` now only imports `web_app` lazily and calls `web_app.run(argv)` (`--dev-url`, `--smoke`, `--smoke-out` forwarded). DPI awareness runs before the window; no `gui`/`customtkinter` import at runtime. A windowed-build stdio guard (`devnull` streams) fixed pythonnet/PyWebView callbacks in `console=False` builds.
+- **Launcher hardening:** the PyWebView native window is stored privately (`_window`) — exposing it as a public `bridge.window` attribute made `get_bootstrap()` hang; the real-bridge probe now reports via `report_probe()` from React, and smoke mode waits for it then writes `--smoke-out` atomically. PyWebView's local `http_server=True` serves `frontend/dist` with correct ES-module/font MIME handling.
+- **Packaging:** `YTTranscript.spec` bundles `frontend/dist` → `sys._MEIPASS/frontend/dist`, collects `webview`/`pythonnet`/`clr_loader` data/binaries (WebView2Loader, Python.Runtime, WebView2 .NET DLLs, `webview/js`), keeps `console=False`, and excludes `customtkinter`/`tkinter`/`tcl`/`tk`. `scripts/package_portable.py` targets `YTTranscript-v1.2-Portable-win64.zip`, writes files only (no empty `data/`/`Output/` entries), and audits user state, `node_modules`, and stray `.pyc`.
+- **Verification:** `py -3.12 -m py_compile` OK (16 files); full suite **118/118 PASS** (111 + 7 Stage 4). `frontend`: `tsc --noEmit` + `vite build` PASS (dist 5.21 MiB / 62 files, no CDN refs). PyInstaller build + package PASS: `dist/YTTranscript/` 127.9 MiB; `dist/YTTranscript-v1.2-Portable-win64.zip` **76,671,215 bytes**, SHA-256 `498f21bb6976875b3aba178e40eb895b8f3afc25d2a5fb016a80952826cb3cd0`, `testzip()` clean, zero state/Output/node_modules/stray-pyc entries. v1.1 ZIP remains **73,177,722 bytes** / SHA-256 `c8cf84dc…bb3` (untouched).
+- **Clean-room frozen smoke:** extracted the v1.2 ZIP to a fresh `%TEMP%` folder and ran `YTTranscript.exe --smoke 4.5 --smoke-out <probe>.json`: exit **0**; probe `{"mode":"real","ready":true,"version":"1.2.0","ytdlp":"2026.11.23","presets":5,"library":0,"configKeys":16,"errors":[]}`; `data/webview/EBWebView` created inside the extracted folder; `bin/yt-dlp.exe` located; **zero `error.log`**. Extraction/probe cleaned up.
+- **Stop gate:** cleared — manually approved; release closure followed in Stage 5.
+
+---
+
+## v1.2 Release closure — Open Result Folder, final package, merge & tag — **done**
+
+- **Date:** 2026-12-02. **Branch:** `feat/v1.2-ui-studio` at feature commit `ae3e144` (after `a64ca13`); then merged into `main` with `--no-ff` and annotated tag `v1.2`.
+- **Open Result Folder:** `_run_summary`, `_run_download` (including auto-summarize) and `_run_export_pdf` now emit `result_dir` (and `result_path` for a single produced file) on the final `status="done"` `job_state`. Directories are de-duplicated; multiple folders collapse to their common parent. `run_post_download_ai` gained an optional `on_summary` callback so auto-summary outputs participate.
+- **Safe reveal:** new `open_result_folder(path="")` resolves a file to its parent, requires an existing directory, and only opens it when it is inside the configured `Output/` root or a folder/file the user picked this session; `C:\Windows`-style paths are rejected. Opens with `os.startfile`.
+- **UI:** typed `JobState.result_dir/result_path`, `Bridge.open_result_folder`, real/mock adapters; Live Pipeline shows a prominent **Open Result Folder** button on successful completion; a dismissible completion banner with the same action appears on New Batch / Document Studio / Manual Summarize.
+- **Tests added:** `ResultFolderEventTests` (single summary, multi-directory common parent, PDF export) and `OpenResultFolderTests` (allowed output/picked dirs, file path, default, rejected system path); bridge TS↔Python contract parity now includes `open_result_folder`.
+- **Verification:** `py_compile` OK (16 files); full suite **122/122 PASS**. Frontend `tsc --noEmit` + `vite build` PASS. PyInstaller + package PASS.
+- **Release artifact:** `dist/YTTranscript-v1.2-Portable-win64.zip` — **76,674,754 bytes**, SHA-256 `63a951f1c8bb21199781212d002886421edcc1f0cb2e70886c24925bf6e8e1dc`, `testzip()` clean, 287 entries, zero user state/dev files. v1.1 ZIP byte-identical (73,177,722 B / `c8cf84dc…bb3`).
+- **Clean-room frozen smoke:** fresh `%TEMP%` extraction of the final ZIP, `--smoke 4.5 --smoke-out`: exit **0**; `{"mode":"real","ready":true,"version":"1.2.0","ytdlp":"2026.11.23","presets":5,"library":0,"configKeys":16,"errors":[]}`; `data/webview/EBWebView` inside the portable folder; **zero `error.log`**; extraction removed.
+- **Release:** merged into `main`, tests re-run on `main` (**122/122 PASS**), annotated tag `v1.2` created. No remote configured — no push.

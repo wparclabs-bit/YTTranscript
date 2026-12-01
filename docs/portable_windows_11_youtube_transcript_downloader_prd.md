@@ -1,14 +1,17 @@
 ---
 title: "Product Requirements Document: Portable Windows 11 YouTube Transcript Downloader"
-version: "1.1.0"
-status: "Released — Markdown-only"
+version: "1.1.0-final"
+status: "Frozen v1.0-era normative text; shipped v1.1 governed by PRD v1.1"
 platform: "Windows 11 (x64)"
-stack: "Python 3.11+ | CustomTkinter | Pillow | External yt-dlp.exe"
+stack: "Python 3.12 | CustomTkinter | Pillow | External yt-dlp.exe | PyMuPDF"
 target_agent: "OpenCode (Tencent Hy4-Flash)"
 created: 2026-11-30
+closed: 2026-12-02
 ---
 
-> **Version 1.1 — Markdown-only (2026-11-30):** This PRD was amended after release to reflect the shipped behaviour: one rich `.md` per video, containing a Clean Reader transcript plus a `## Verbatim Transcript` section of raw timestamped cues; `.txt` and `.srt` exports were removed (decisions Round 7 and Round 8). Full decision history is in [IMPLEMENTATION_DECISIONS.md](IMPLEMENTATION_DECISIONS.md), the build plan in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md), status in [PROGRESS.md](PROGRESS.md), and architectural decisions in [adr/](adr/). Other refinements (deliverable folder name `YTTranscript`, deferred pause, best-effort thumbnails, taste-skill design system) are recorded there too.
+> **Version note (2026-12-02):** This document is the frozen v1.0-era PRD and remains normative for download, caption, anti-429 and portable-storage behaviour. **The shipped v1.1 app also includes AI summaries, an optional pure-Python PyMuPDF PDF export, and PNG Mermaid diagrams — governed by [`PRD_v1.1_AI_Summary.md`](PRD_v1.1_AI_Summary.md) and [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md).** The earlier "zero external APIs / no API keys" constraint in §1 predates that additive feature; the AI provider is optional and the app still works fully offline without it.
+>
+> **Version 1.1 — Markdown-only (2026-11-30):** one rich `.md` per video, containing a Clean Reader transcript plus a `## Verbatim Transcript` section of raw timestamped cues; `.txt` and `.srt` exports were removed (decisions Round 7 and Round 8). Full decision history is in [IMPLEMENTATION_DECISIONS.md](IMPLEMENTATION_DECISIONS.md), the build plan in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md), status in [PROGRESS.md](PROGRESS.md), release record in [`../CHANGELOG.md`](../CHANGELOG.md), and architectural decisions in [adr/](adr/). v1.2 preparation is documented in [V1_2_UI_INVENTORY.md](V1_2_UI_INVENTORY.md).
 
 # Product Requirements Document (PRD)
 ## Portable Windows 11 YouTube Transcript Downloader

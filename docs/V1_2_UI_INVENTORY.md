@@ -1,7 +1,8 @@
 # v1.2 UI Inventory — Zero-Feature-Loss Baseline
 
-**Branch:** `feat/v1.2-ui-studio` (cut from frozen `v1.1`, commit `c4116cd`).
+**Status:** accepted baseline (2026-12-02). **Branch:** `feat/v1.2-ui-studio`, cut from frozen `v1.1` (`main` at `c4116cd`). This branch is the home of all v1.2 preparation; `main` and tag `v1.1` stay untouched.
 **Purpose:** exhaustive inventory of the v1.1 CustomTkinter surface so the PyWebView + React redesign preserves every user-facing control, setting, workflow and backend entry point.
+**Related docs:** [`PROGRESS.md`](PROGRESS.md) (stage status + resume), [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) §8 (v1.2 phases), [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) (v1.2 direction), [`../AGENTS.md`](../AGENTS.md) §6 (branch guardrails).
 
 ---
 

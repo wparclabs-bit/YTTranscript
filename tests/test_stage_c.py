@@ -264,5 +264,77 @@ class PurePdfTests(unittest.TestCase):
         self.assertEqual(log, exe.parent / "error.log")
 
 
+class DiagramLayoutTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.md_path = self.root / "summary.md"
+        self.md_path.write_text("placeholder", encoding="utf-8")
+        self.archive = pymupdf.Archive()
+
+    def _html(self, md_text: str) -> str:
+        return pdf_exporter.build_html(
+            md_text, self.md_path, self.archive, fetcher=lambda source: PNG_BYTES
+        )
+
+    def test_heading_before_mermaid_is_inside_figure_above_image(self):
+        html = self._html("### Alur Penjualan\n\n```mermaid\ngraph LR\n A-->B\n```\n")
+        self.assertIn('<figure class="mermaid-figure">', html)
+        self.assertIn("Alur Penjualan", html)
+        self.assertNotIn("<h3>Alur Penjualan</h3>", html)
+        figure = html.split('<figure class="mermaid-figure">', 1)[1]
+        self.assertLess(figure.index("Alur Penjualan"), figure.index("<img"))
+
+    def test_frontmatter_title_is_used_above_diagram(self):
+        html = self._html("---\ntitle: Diagram Stok\n---\n```mermaid\ngraph TD\n A-->B\n```\n")
+        self.assertIn("Diagram Stok", html)
+        figure = html.split('<figure class="mermaid-figure">', 1)[1]
+        self.assertLess(figure.index("Diagram Stok"), figure.index("<img"))
+
+    def test_multiple_untitled_diagrams_get_generated_titles(self):
+        md = "```mermaid\ngraph LR\n A-->B\n```\n\n```mermaid\ngraph TD\n C-->D\n```\n"
+        html = self._html(md)
+        self.assertEqual(html.count('<figure class="mermaid-figure">'), 2)
+        self.assertIn("Diagram 1", html)
+        self.assertIn("Diagram 2", html)
+        for index in (1, 2):
+            figure = html.split('<figure class="mermaid-figure">')[index]
+            self.assertLess(figure.index(f"Diagram {index}"), figure.index("<img"))
+
+    def test_css_prevents_orphan_headings_and_split_figures(self):
+        self.assertIn("break-after: avoid", pdf_exporter.CSS)
+        self.assertIn("page-break-after: avoid", pdf_exporter.CSS)
+        self.assertIn("break-inside: avoid", pdf_exporter.CSS)
+        self.assertIn(".mermaid-figure", pdf_exporter.CSS)
+        self.assertIn("max-height: 210mm", pdf_exporter.CSS)
+
+    def test_tight_markdown_list_normalized_outside_fences(self):
+        html = self._html("Penjelasan:\n- Poin A\n- Poin B\n")
+        self.assertIn("<ul>", html)
+        self.assertIn("<li>Poin A</li>", html)
+        self.assertIn("<li>Poin B</li>", html)
+        fenced = self._html("Kode:\n```\n- bukan list\n```\n")
+        self.assertNotIn("<ul>", fenced)
+
+    def test_unicode_math_glyph_survives_html(self):
+        self.assertIn("≠", self._html("Laku domestik ≠ laku ekspor"))
+
+
+class PromptDiagramRulesTests(unittest.TestCase):
+    def test_exhaustive_preset_requires_separate_titled_diagrams(self):
+        import prompt_manager  # noqa: E402
+
+        # Built-in defaults, not an existing user-edited data/prompts.json.
+        prompt = next(
+            preset["system_prompt"] for preset in prompt_manager.default_presets()
+            if preset["id"] == "exhaustive"
+        ).lower()
+        self.assertIn("one workflow per mermaid block", prompt)
+        self.assertIn("### ", prompt)
+        self.assertIn("flowchart td", prompt)
+        self.assertIn("blank line", prompt)
+
+
 if __name__ == "__main__":
     unittest.main()

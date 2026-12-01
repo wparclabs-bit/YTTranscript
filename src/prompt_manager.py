@@ -49,7 +49,11 @@ Produce this structure:
 2. In-Depth Breakdown — adapted to the detected type: steps and outcomes for (A); speakers, perspectives, and themes for (B); arguments, evidence, and narrative arc for (C). Support key claims with [MM:SS] timestamp citations from the transcript.
 3. Critical Takeaways & Data Points — 5-10 items with exact numbers, frameworks, tools, named entities, and verbatim quotes where relevant; cite timestamps.
 4. Actionable Checklist — concrete next steps the viewer can take.
-5. Mermaid Diagram — include a fenced ```mermaid block ONLY when the video describes a workflow, architecture, or structured comparison. Otherwise omit it completely.
+5. Mermaid Diagrams — include a fenced ```mermaid block ONLY when the video describes a workflow, architecture, or structured comparison. Otherwise omit them completely.
+   - One workflow per mermaid block: NEVER pack multiple disconnected or side-by-side flowcharts into a single ```mermaid fence. If there are several distinct workflows or topics, emit separate ```mermaid blocks.
+   - Every diagram MUST have a concise, descriptive "### <Judul Diagram>" heading on its own line immediately above its ```mermaid block, even when there is only one diagram.
+   - Prefer a vertical "flowchart TD" with short node labels (ideally at most 12 nodes per diagram) so the PNG stays crisp and readable on A4.
+6. Clean Markdown lists: always put a blank line before a bullet ("- ") or numbered ("1. ") list, and put each item on its own line.
 
 Accuracy rules: use only information present in the transcript; never invent facts, numbers, or quotes. If a detail is unclear, say so briefly instead of guessing. Return only the finished summary text.""",
     ),
@@ -82,7 +86,7 @@ Produce this structure:
 2. Mental Models & Frameworks — any models, mental shortcuts, or structured frameworks explained in the video.
 3. Real-World Examples — concrete examples with [MM:SS] timestamp citations.
 4. Key Glossary Terms — important terms with short, precise definitions.
-5. Mermaid Concept Map — include a fenced ```mermaid block only when visualizing relationships between concepts genuinely helps; otherwise omit it completely.
+5. Mermaid Concept Map — include a fenced ```mermaid block only when visualizing relationships between concepts genuinely helps; otherwise omit it completely. Use one workflow per mermaid block, place a "### <Judul Diagram>" heading immediately above every block, and prefer a vertical "flowchart TD" with short labels.
 
 Use only information present in the transcript; flag uncertainty rather than guessing. Return only the finished study notes.""",
     ),

@@ -380,3 +380,13 @@
 - **Verification:** `py -3.12 -m py_compile` OK; full suite **71/71 PASS**; built bundle has 1,056 files / 90.7 MiB in `_internal`, zero onnx/pandas/pyarrow; no `assets/js/`.
 - **Frozen verification:** extracted ZIP copy launched `YTTranscript.exe` cleanly (auto-created `config.json` + `prompts.json`, no `error.log`); bundled `_MEIPASS` fonts resolved and a bracketed Indonesian Markdown + table + timestamp + thumbnail + Mermaid PNG rendered to a valid **1,476,974-byte `%PDF-`** in 0.11 s with **no `error.log`** created.
 - **Artifacts:** `dist/YTTranscript/` (1,065 files / 124.0 MiB) and `dist/YTTranscript-v1.1-Portable-win64.zip` (**73,161,106 bytes**), `testzip()` clean, hygiene audit PASS (empty `Output/` ZIP entry only).
+
+---
+
+## Stage 4 — PDF diagram titles, layout hygiene & prompt rules — **done**
+
+- **Files modified:** `src/prompt_manager.py`, `src/pdf_exporter.py`, `tests/test_stage_c.py`, `docs/PROGRESS.md`.
+- **Prompt rules:** the built-in `Exhaustive` (and `Study Notes`) presets now require **one workflow per `mermaid` block**, a mandatory `### <Judul Diagram>` heading immediately above every block, vertical `flowchart TD` with short labels (<=12 nodes), and a blank line before every list. Existing `data/prompts.json` is never overwritten — users who customized prompts must click **Reset Default** in Tab 3 to receive the updated built-in text.
+- **Exporter:** a preceding `###`/`####` heading (or Mermaid frontmatter `title:`, or `%% title:` comment) is consumed and rendered as a `<figcaption class="mermaid-title">` inside one `<figure class="mermaid-figure">` together with the PNG/fallback code — atomic, `break-inside: avoid`, A4-sized (`max-height: 210mm`). Untitled diagrams get `Diagram Alur` (single) or `Diagram 1`, `Diagram 2`, ... (multiple). Headings gained `break-after: avoid`; tight lists are normalized with a blank line outside fenced code; body font stack gained explicit symbol fallbacks after Carlito.
+- **Verification:** `py -3.12 -m py_compile` OK; full suite **78/78 PASS** (+7 new TDD cases). Live smoke on a two-diagram Indonesian fixture with `≠` and tight lists: valid **758,355-byte `%PDF-`**, both titles rendered above their diagrams on the same page, `≠` extractable, no `error.log`.
+- **Note:** `mermaid.ink` URL uses `?type=png&bgColor=!white` with PNG-magic validation and `kroki.io` fallback; no `scale` parameter was added (existing crisp PNG output verified).

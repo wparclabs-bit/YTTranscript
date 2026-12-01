@@ -42,6 +42,10 @@ FONT_FILES = (
 )
 MERMAID_RE = re.compile(r"```mermaid[ \t]*\r?\n(.*?)```", re.DOTALL)
 IMAGE_SRC_RE = re.compile(r'(<img\b[^>]*\bsrc=")([^"]+)(")', re.IGNORECASE)
+LIST_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)")
+FRONTMATTER_TITLE_RE = re.compile(r"(?ms)^---\s*\n\s*title:\s*(.+?)\s*\n---\s*$")
+HEADING_RE = re.compile(r"^#{3,4}\s+(.+?)\s*$")
+MERMAID_TITLE_RE = re.compile(r"(?m)^\s*%%\s*title:\s*(.+?)\s*$")
 PAGE_RECT = pymupdf.Rect(0, 0, 595, 842)  # A4 points
 
 CSS = """
@@ -52,11 +56,11 @@ CSS = """
 @font-face { font-family: 'Host Grotesk'; src: url(HostGrotesk-Variable.ttf); }
 @font-face { font-family: 'JetBrains Mono'; src: url(JetBrainsMono-Variable.ttf); }
 * { box-sizing: border-box; }
-body { font-family: 'Carlito', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+body { font-family: 'Carlito', 'Segoe UI Symbol', 'DejaVu Sans', 'Segoe UI', 'Microsoft YaHei', sans-serif;
        font-size: 11pt; line-height: 1.5; color: #23201b; margin: 0;
        word-wrap: break-word; overflow-wrap: anywhere; }
 h1, h2, h3, h4, h5, h6 { font-family: 'Host Grotesk', 'Carlito', 'Segoe UI', sans-serif;
-       color: #2b2216; line-height: 1.25; page-break-after: avoid; }
+       color: #2b2216; line-height: 1.25; break-after: avoid; page-break-after: avoid; }
 h1 { font-size: 20pt; border-bottom: 2px solid #bda38b; padding-bottom: 0.25em; }
 h2 { font-size: 14pt; }
 p { margin: 0.55em 0; }
@@ -76,6 +80,19 @@ pre { background: #f7f3ec; border: 1px solid #e0d6c7; padding: 8px 10px;
 pre code { background: transparent; padding: 0; }
 img { max-width: 100%; height: auto; display: block; margin: 0.8em auto; }
 .mermaid { text-align: center; page-break-inside: avoid; }
+.mermaid-figure {
+  border: 1px solid #e0d6c7; border-radius: 6px; background: #fff;
+  padding: 8px; margin: 1em 0; break-inside: avoid; page-break-inside: avoid;
+}
+.mermaid-title {
+  font-family: 'Host Grotesk', 'Carlito', 'Segoe UI', sans-serif;
+  font-weight: bold; font-size: 11pt; color: #2b2216;
+  text-align: left; padding: 2px 4px 8px; break-after: avoid; page-break-after: avoid;
+}
+.mermaid-figure img {
+  max-width: 100%; max-height: 210mm; width: auto; height: auto;
+  display: block; margin: 0 auto;
+}
 hr { border: 0; border-top: 1px solid #d9cfc0; margin: 1.4em 0; }
 """
 
@@ -166,6 +183,24 @@ def _warn(message: str, log_cb: Callable[[str], None] | None) -> PdfExportResult
     return PdfExportResult(False, None, text)
 
 
+def _normalize_lists(text: str) -> str:
+    """Insert a blank line before a list that directly follows a paragraph."""
+    lines = text.splitlines()
+    result: list[str] = []
+    in_fence = False
+    for line in lines:
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            result.append(line)
+            continue
+        if not in_fence and LIST_LINE_RE.match(line) and result:
+            previous = result[-1]
+            if previous.strip() and not LIST_LINE_RE.match(previous):
+                result.append("")
+        result.append(line)
+    return "\n".join(result)
+
+
 def _markdown(text: str) -> str:
     return markdown.markdown(
         text,
@@ -203,28 +238,68 @@ def build_html(
     archive: pymupdf.Archive,
     fetcher: Callable[[str], Optional[bytes]] | None = None,
 ) -> str:
-    """Convert Markdown to HTML, extracting Mermaid blocks before markdown."""
+    """Convert Markdown to HTML with each Mermaid block in a titled figure."""
     fetch = fetcher or fetch_mermaid_png
+    text = _normalize_lists(md_text)
+    matches = list(MERMAID_RE.finditer(text))
+    total = len(matches)
     chunks: list[str] = []
     cursor = 0
-    diagram_index = 0
-    for match in MERMAID_RE.finditer(md_text):
-        chunks.append(_markdown(md_text[cursor:match.start()]))
+
+    for index, match in enumerate(matches, start=1):
+        prefix = text[:match.start()]
+        stripped = prefix.rstrip()
         source = match.group(1).strip()
-        diagram_index += 1
+        title = ""
+        consumed = False
+
+        inner_frontmatter = re.search(
+            r"(?ms)^\s*---\s*\n\s*title:\s*(.+?)\s*\n---\s*$", source
+        )
+        comment = MERMAID_TITLE_RE.search(source)
+        if inner_frontmatter:
+            title = inner_frontmatter.group(1).strip()
+            source = source.replace(inner_frontmatter.group(0), "", 1).strip()
+        elif comment:
+            title = comment.group(1).strip()
+            source = source.replace(comment.group(0), "", 1).strip()
+
+        if not title:
+            heading = re.search(r"(?m)^#{3,4}\s+(.+?)\s*$", stripped)
+            if heading and heading.end() == len(stripped):
+                title = heading.group(1).strip()
+                heading_text = heading.group(0)
+                chunks.append(_markdown(text[cursor:stripped.rfind(heading_text)]))
+                cursor = match.end()
+                consumed = True
+        if not title:
+            frontmatter = FRONTMATTER_TITLE_RE.search(stripped)
+            if frontmatter and frontmatter.end() == len(stripped):
+                title = frontmatter.group(1).strip()
+                chunks.append(_markdown(text[cursor:stripped.rfind(frontmatter.group(0))]))
+                cursor = match.end()
+                consumed = True
+
+        if not consumed:
+            chunks.append(_markdown(text[cursor:match.start()]))
+            cursor = match.end()
+        if not title:
+            title = "Diagram Alur" if total == 1 else f"Diagram {index}"
+
         png = fetch(source)
         if png:
-            name = f"mermaid-{diagram_index}.png"
+            name = f"mermaid-{index}.png"
             archive.add(bytes(png), name)
-            chunks.append(
-                f'<div class="mermaid"><img src="{name}" alt="Mermaid diagram"></div>'
-            )
+            inner = f'<img src="{name}" alt="Diagram: {html_lib.escape(title)}">'
         else:
-            chunks.append(
-                '<div class="mermaid"><pre><code>' + html_lib.escape(source) + '</code></pre></div>'
-            )
-        cursor = match.end()
-    chunks.append(_markdown(md_text[cursor:]))
+            inner = "<pre><code>" + html_lib.escape(source) + "</code></pre>"
+        chunks.append(
+            '<figure class="mermaid-figure">'
+            f'<figcaption class="mermaid-title">{html_lib.escape(title)}</figcaption>'
+            f'<div class="mermaid">{inner}</div></figure>'
+        )
+
+    chunks.append(_markdown(text[cursor:]))
     body = _resolve_images("".join(chunks), md_path, archive)
     return (
         "<!DOCTYPE html><html><head><meta charset='utf-8'><style>"

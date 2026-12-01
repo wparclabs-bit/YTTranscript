@@ -53,6 +53,7 @@ Produce this structure:
    - One workflow per mermaid block: NEVER pack multiple disconnected or side-by-side flowcharts into a single ```mermaid fence. If there are several distinct workflows or topics, emit separate ```mermaid blocks.
    - Every diagram MUST have a concise, descriptive "### <Judul Diagram>" heading on its own line immediately above its ```mermaid block, even when there is only one diagram.
    - Prefer a vertical "flowchart TD" with short node labels (ideally at most 12 nodes per diagram) so the PNG stays crisp and readable on A4.
+   - Valid Mermaid syntax is mandatory: use arrow pipes like A -->|Ya| B, never the invalid A Ya --> B. Use <br/> instead of raw newlines inside node labels. Use one specific descriptive heading such as "### Alur ..." above the diagram and never repeat "Diagram Alur" twice in a row.
 6. Clean Markdown lists: always put a blank line before a bullet ("- ") or numbered ("1. ") list, and put each item on its own line.
 
 Accuracy rules: use only information present in the transcript; never invent facts, numbers, or quotes. If a detail is unclear, say so briefly instead of guessing. Return only the finished summary text.""",
@@ -86,7 +87,7 @@ Produce this structure:
 2. Mental Models & Frameworks — any models, mental shortcuts, or structured frameworks explained in the video.
 3. Real-World Examples — concrete examples with [MM:SS] timestamp citations.
 4. Key Glossary Terms — important terms with short, precise definitions.
-5. Mermaid Concept Map — include a fenced ```mermaid block only when visualizing relationships between concepts genuinely helps; otherwise omit it completely. Use one workflow per mermaid block, place a "### <Judul Diagram>" heading immediately above every block, and prefer a vertical "flowchart TD" with short labels.
+5. Mermaid Concept Map — include a fenced ```mermaid block only when visualizing relationships between concepts genuinely helps; otherwise omit it completely. Use one workflow per mermaid block, place a specific "### Alur ..." heading immediately above every block (never repeat "Diagram Alur" twice in a row), prefer a vertical "flowchart TD" with short labels, use arrow pipes like A -->|Ya| B (never A Ya --> B), and use <br/> instead of raw newlines inside node labels.
 
 Use only information present in the transcript; flag uncertainty rather than guessing. Return only the finished study notes.""",
     ),

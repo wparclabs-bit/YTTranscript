@@ -390,3 +390,13 @@
 - **Exporter:** a preceding `###`/`####` heading (or Mermaid frontmatter `title:`, or `%% title:` comment) is consumed and rendered as a `<figcaption class="mermaid-title">` inside one `<figure class="mermaid-figure">` together with the PNG/fallback code — atomic, `break-inside: avoid`, A4-sized (`max-height: 210mm`). Untitled diagrams get `Diagram Alur` (single) or `Diagram 1`, `Diagram 2`, ... (multiple). Headings gained `break-after: avoid`; tight lists are normalized with a blank line outside fenced code; body font stack gained explicit symbol fallbacks after Carlito.
 - **Verification:** `py -3.12 -m py_compile` OK; full suite **78/78 PASS** (+7 new TDD cases). Live smoke on a two-diagram Indonesian fixture with `≠` and tight lists: valid **758,355-byte `%PDF-`**, both titles rendered above their diagrams on the same page, `≠` extractable, no `error.log`.
 - **Note:** `mermaid.ink` URL uses `?type=png&bgColor=!white` with PNG-magic validation and `kroki.io` fallback; no `scale` parameter was added (existing crisp PNG output verified).
+
+---
+
+## Stage 5 — PDF margins, Mermaid auto-repair & diagram page guards — **done**
+
+- **Files modified:** `src/pdf_exporter.py`, `src/prompt_manager.py` (the actual preset module; there is no `src/prompts.py`), `tests/test_stage_c.py`, `docs/PROGRESS.md`.
+- **Margins:** `MEDIABOX = pymupdf.paper_rect("a4")`, `MARGIN_X = 54`, `MARGIN_Y = 52`; `WHERE = Rect(54, 52, 541, 790)` is now passed to `story.place()` on every page (full A4 goes to `begin_page`). Body 10.5pt / 1.48 line height, 8pt paragraph spacing, list indentation/margins, `.meta-box` card and bounded hero image added.
+- **Sanitizer:** `sanitize_mermaid_source()` collapses newlines inside `[...]/{...}/(...)` into `<br/>`, rewrites `X Ya --> Y` and `0 -- Tidak --> J` into `-->|Label|` form, removes `B1 [Label]` spacing, and preserves valid `A -->|Ya| B`. Applied before PNG encoding; the source `.md` is never mutated.
+- **Figures:** consecutive `## 5. Diagram Alur` + `### Diagram Alur` with matching normalized text collapse to one caption; `.mermaid-figure` now forces a fresh page (`break-before: page`), clamps images to `max-height: 165mm`, and compacts fallback `<pre>` blocks, so caption + diagram stay together.
+- **Verification:** `py -3.12 -m py_compile` OK; full suite **82/82 PASS** (+4 new TDD cases + prompt assertions). Live-style smoke on the exact broken Indonesian fixture: valid **2,078,260-byte `%PDF-`**, single `Diagram Alur` title, `≠` extractable, tight list rendered, sanitized source verified at the fetch seam, `min x0 = 54.0 pt` and `min right space = 162.9 pt` on all text blocks, no `error.log`.

@@ -307,7 +307,7 @@ class DiagramLayoutTests(unittest.TestCase):
         self.assertIn("page-break-after: avoid", pdf_exporter.CSS)
         self.assertIn("break-inside: avoid", pdf_exporter.CSS)
         self.assertIn(".mermaid-figure", pdf_exporter.CSS)
-        self.assertIn("max-height: 210mm", pdf_exporter.CSS)
+        self.assertIn("max-height: 165mm", pdf_exporter.CSS)
 
     def test_tight_markdown_list_normalized_outside_fences(self):
         html = self._html("Penjelasan:\n- Poin A\n- Poin B\n")
@@ -334,6 +334,105 @@ class PromptDiagramRulesTests(unittest.TestCase):
         self.assertIn("### ", prompt)
         self.assertIn("flowchart td", prompt)
         self.assertIn("blank line", prompt)
+        self.assertIn("-->|ya|", prompt)
+        self.assertIn("<br/>", prompt)
+        self.assertIn("never repeat", prompt)
+
+
+class PageLayoutTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.md_path = self.root / "summary.md"
+        self.archive = pymupdf.Archive()
+
+    def test_pdf_respects_page_margins(self):
+        paragraphs = "\n\n".join(
+            f"Paragraf {index}: laku domestik tidak sama dengan laku ekspor, "
+            "dengan penjelasan yang cukup panjang untuk mengisi halaman."
+            for index in range(1, 26)
+        )
+        self.md_path.write_text("# Ringkasan\n\n" + paragraphs, encoding="utf-8")
+        pdf = self.root / "summary.pdf"
+        result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf)
+        self.assertTrue(result.ok, result.message)
+        document = pymupdf.open(str(pdf))
+        try:
+            checked = 0
+            for page in document:
+                for block in page.get_text("blocks"):
+                    if not block[4].strip():
+                        continue
+                    self.assertGreaterEqual(block[0], 50, f"left margin: {block[:4]}")
+                    self.assertLessEqual(block[2], page.rect.width - 50, f"right margin: {block[:4]}")
+                    checked += 1
+            self.assertGreater(checked, 0)
+        finally:
+            document.close()
+
+    def test_sanitize_mermaid_fixes_bare_edge_labels_and_newlines(self):
+        raw = (
+            "flowchart TD\n"
+            "  X Ya --> Y\n"
+            "  0 -- Tidak --> J\n"
+            "  B1 [Label]\n"
+            "  O {Text}\n"
+            "  B{Line 1:\nLine 2}\n"
+            "  A -->|Ya| B\n"
+        )
+        clean = pdf_exporter.sanitize_mermaid_source(raw)
+        self.assertIn("X -->|Ya| Y", clean)
+        self.assertIn("0 -->|Tidak| J", clean)
+        self.assertIn("B1[Label]", clean)
+        self.assertIn("O{Text}", clean)
+        self.assertIn("B{Line 1:<br/>Line 2}", clean)
+        self.assertIn("A -->|Ya| B", clean)
+        self.assertNotIn("X Ya --> Y", clean)
+
+    def test_duplicate_diagram_heading_collapsed(self):
+        md = (
+            "## 5. Diagram Alur\n### Diagram Alur\n"
+            "```mermaid\nflowchart TD\n A-->B\n```\n"
+        )
+        html = pdf_exporter.build_html(
+            md, self.md_path, self.archive, fetcher=lambda source: PNG_BYTES
+        )
+        self.assertEqual(html.count(">Diagram Alur<"), 1)
+        self.assertNotIn("<h2>5. Diagram Alur</h2>", html)
+        self.assertNotIn("<h3>Diagram Alur</h3>", html)
+        self.assertIn('<figcaption class="mermaid-title">Diagram Alur</figcaption>', html)
+
+    def test_diagram_figure_caption_and_image_stay_on_one_page(self):
+        paragraph = "Penjelasan panjang tentang alur kerja dan ekspor: " + ("detail penting. " * 12)
+        md = "\n\n".join([paragraph] * 30) + (
+            "\n\n### Diagram Alur\n\n```mermaid\nflowchart TD\n A-->B\n```\n"
+        )
+        self.md_path.write_text(md, encoding="utf-8")
+        big_png = pymupdf.Pixmap(
+            pymupdf.csRGB, pymupdf.IRect(0, 0, 600, 900), False
+        ).tobytes("png")
+        pdf = self.root / "summary.pdf"
+        with patch.object(pdf_exporter, "fetch_mermaid_png", return_value=big_png):
+            result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf)
+        self.assertTrue(result.ok, result.message)
+        document = pymupdf.open(str(pdf))
+        try:
+            title_pages = [
+                index for index, page in enumerate(document)
+                if "Diagram Alur" in page.get_text()
+            ]
+            self.assertEqual(len(title_pages), 1, "diagram title must appear on one page only")
+            page_index = title_pages[0]
+            self.assertGreaterEqual(page_index, 1, "figure should move past filled page 1")
+            page = document[page_index]
+            title_block = next(
+                block for block in page.get_text("blocks") if "Diagram Alur" in block[4]
+            )
+            images = [im for im in page.get_image_info() if im["bbox"][1] > title_block[3] - 2]
+            self.assertTrue(images, "caption and image must be on the same page")
+        finally:
+            document.close()
 
 
 if __name__ == "__main__":

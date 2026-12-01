@@ -46,7 +46,14 @@ LIST_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)")
 FRONTMATTER_TITLE_RE = re.compile(r"(?ms)^---\s*\n\s*title:\s*(.+?)\s*\n---\s*$")
 HEADING_RE = re.compile(r"^#{3,4}\s+(.+?)\s*$")
 MERMAID_TITLE_RE = re.compile(r"(?m)^\s*%%\s*title:\s*(.+?)\s*$")
-PAGE_RECT = pymupdf.Rect(0, 0, 595, 842)  # A4 points
+MEDIABOX = pymupdf.paper_rect("a4")  # 595 x 842 pt
+MARGIN_X = 54  # ~19 mm left/right
+MARGIN_Y = 52  # ~18.3 mm top/bottom
+WHERE = pymupdf.Rect(
+    MEDIABOX.x0 + MARGIN_X, MEDIABOX.y0 + MARGIN_Y,
+    MEDIABOX.x1 - MARGIN_X, MEDIABOX.y1 - MARGIN_Y,
+)
+PAGE_RECT = MEDIABOX
 
 CSS = """
 @font-face { font-family: 'Carlito'; src: url(Carlito-Regular.ttf); font-weight: normal; font-style: normal; }
@@ -57,15 +64,22 @@ CSS = """
 @font-face { font-family: 'JetBrains Mono'; src: url(JetBrainsMono-Variable.ttf); }
 * { box-sizing: border-box; }
 body { font-family: 'Carlito', 'Segoe UI Symbol', 'DejaVu Sans', 'Segoe UI', 'Microsoft YaHei', sans-serif;
-       font-size: 11pt; line-height: 1.5; color: #23201b; margin: 0;
+       font-size: 10.5pt; line-height: 1.48; color: #23201b; margin: 0;
        word-wrap: break-word; overflow-wrap: anywhere; }
+.meta-box {
+  border: 1px solid #e0d6c7; border-radius: 6px; background: #faf7f2;
+  padding: 8pt 10pt; margin: 0 0 12pt 0;
+}
+.meta-box ul { margin: 0; padding-left: 14pt; }
+.meta-box li { margin-bottom: 3pt; }
 h1, h2, h3, h4, h5, h6 { font-family: 'Host Grotesk', 'Carlito', 'Segoe UI', sans-serif;
        color: #2b2216; line-height: 1.25; break-after: avoid; page-break-after: avoid; }
 h1 { font-size: 20pt; border-bottom: 2px solid #bda38b; padding-bottom: 0.25em; }
 h2 { font-size: 14pt; }
-p { margin: 0.55em 0; }
+p { margin: 0 0 8pt 0; }
 a { color: #6b4f2a; text-decoration: none; }
-ul, ol { padding-left: 1.5em; }
+ul, ol { margin: 4pt 0 10pt 0; padding-left: 18pt; }
+li { margin-bottom: 4pt; }
 blockquote { border-left: 3px solid #bda38b; background: #faf7f2;
              padding: 0.5em 0.9em; margin: 0.8em 0; page-break-inside: avoid; }
 table { border-collapse: collapse; width: 100%; margin: 0.9em 0;
@@ -79,10 +93,12 @@ pre { background: #f7f3ec; border: 1px solid #e0d6c7; padding: 8px 10px;
       white-space: pre-wrap; word-break: break-word; page-break-inside: avoid; }
 pre code { background: transparent; padding: 0; }
 img { max-width: 100%; height: auto; display: block; margin: 0.8em auto; }
+img.hero { max-height: 65mm; object-fit: contain; }
 .mermaid { text-align: center; page-break-inside: avoid; }
 .mermaid-figure {
   border: 1px solid #e0d6c7; border-radius: 6px; background: #fff;
   padding: 8px; margin: 1em 0; break-inside: avoid; page-break-inside: avoid;
+  break-before: page; page-break-before: always;
 }
 .mermaid-title {
   font-family: 'Host Grotesk', 'Carlito', 'Segoe UI', sans-serif;
@@ -90,9 +106,10 @@ img { max-width: 100%; height: auto; display: block; margin: 0.8em auto; }
   text-align: left; padding: 2px 4px 8px; break-after: avoid; page-break-after: avoid;
 }
 .mermaid-figure img {
-  max-width: 100%; max-height: 210mm; width: auto; height: auto;
-  display: block; margin: 0 auto;
+  max-width: 100%; max-height: 165mm; width: auto; height: auto;
+  display: block; margin: 0 auto; break-inside: avoid; page-break-inside: avoid;
 }
+.mermaid-figure pre { font-size: 8.5pt; line-height: 1.3; padding: 8pt; margin: 0; }
 hr { border: 0; border-top: 1px solid #d9cfc0; margin: 1.4em 0; }
 """
 
@@ -183,6 +200,42 @@ def _warn(message: str, log_cb: Callable[[str], None] | None) -> PdfExportResult
     return PdfExportResult(False, None, text)
 
 
+def _collapse_label_newlines(source: str) -> str:
+    """Replace raw newlines inside node labels with Mermaid's ``<br/>``."""
+    result: list[str] = []
+    depth = 0
+    for char in source:
+        if char in "[{(":
+            depth += 1
+            result.append(char)
+        elif char in "]})":
+            depth = max(0, depth - 1)
+            result.append(char)
+        elif char == "\n" and depth:
+            result.append("<br/>")
+        else:
+            result.append(char)
+    return "".join(result)
+
+
+BARE_EDGE_DASH_RE = re.compile(
+    r"(?m)^(\s*)([A-Za-z0-9_]+)\s+--\s+([^\n]*?)\s+-->\s+([A-Za-z0-9_]+)\s*$"
+)
+BARE_EDGE_RE = re.compile(
+    r"(?m)^(\s*)([A-Za-z0-9_]+)\s+(?!-->)([A-Za-z0-9_][^\n]*?)\s+-->\s+([A-Za-z0-9_]+)\s*$"
+)
+NODE_BRACKET_RE = re.compile(r"([A-Za-z0-9_]+)\s+([\[\{])")
+
+
+def sanitize_mermaid_source(source: str) -> str:
+    """Deterministically repair common LLM-authored Mermaid syntax mistakes."""
+    cleaned = _collapse_label_newlines(source.replace("\r\n", "\n"))
+    cleaned = BARE_EDGE_DASH_RE.sub(r"\1\2 -->|\3| \4", cleaned)
+    cleaned = BARE_EDGE_RE.sub(r"\1\2 -->|\3| \4", cleaned)
+    cleaned = NODE_BRACKET_RE.sub(r"\1\2", cleaned)
+    return cleaned
+
+
 def _normalize_lists(text: str) -> str:
     """Insert a blank line before a list that directly follows a paragraph."""
     lines = text.splitlines()
@@ -199,6 +252,24 @@ def _normalize_lists(text: str) -> str:
                 result.append("")
         result.append(line)
     return "\n".join(result)
+
+
+META_UL_RE = re.compile(
+    r"<ul>(?:(?!</ul>).)*?(?:</strong>)?(?:Title|Channel|Date|Source URL|Preset)(?:(?!</ul>).)*?</ul>",
+    re.DOTALL,
+)
+
+
+def _wrap_metadata(body: str) -> str:
+    """Give the leading summary metadata list a subtle card treatment."""
+    match = META_UL_RE.search(body)
+    if match and match.start() < 1200:
+        return (
+            body[:match.start()]
+            + '<div class="meta-box">' + match.group(0) + "</div>"
+            + body[match.end():]
+        )
+    return body
 
 
 def _markdown(text: str) -> str:
@@ -249,7 +320,7 @@ def build_html(
     for index, match in enumerate(matches, start=1):
         prefix = text[:match.start()]
         stripped = prefix.rstrip()
-        source = match.group(1).strip()
+        source = sanitize_mermaid_source(match.group(1).strip())
         title = ""
         consumed = False
 
@@ -269,7 +340,18 @@ def build_html(
             if heading and heading.end() == len(stripped):
                 title = heading.group(1).strip()
                 heading_text = heading.group(0)
-                chunks.append(_markdown(text[cursor:stripped.rfind(heading_text)]))
+                heading_start = stripped.rfind(heading_text)
+                # Drop an immediately preceding H2 with the same normalized
+                # text (e.g. "## 5. Diagram Alur" + "### Diagram Alur").
+                before = text[:heading_start].rstrip()
+                previous = re.search(r"(?m)^##\s+(.+?)\s*$", before)
+                if previous and previous.end() == len(before):
+                    normalize = lambda value: re.sub(
+                        r"^\d+[.)]\s*", "", value.strip()
+                    ).strip().lower()
+                    if normalize(previous.group(1)) == normalize(title):
+                        heading_start = before.rfind(previous.group(0))
+                chunks.append(_markdown(text[cursor:heading_start]))
                 cursor = match.end()
                 consumed = True
         if not title:
@@ -301,6 +383,8 @@ def build_html(
 
     chunks.append(_markdown(text[cursor:]))
     body = _resolve_images("".join(chunks), md_path, archive)
+    body = _wrap_metadata(body)
+    body = body.replace('<img alt="Thumbnail" src=', '<img class="hero" alt="Thumbnail" src=')
     return (
         "<!DOCTYPE html><html><head><meta charset='utf-8'><style>"
         + CSS + "</style></head><body>" + body + "</body></html>"
@@ -341,8 +425,8 @@ def export_markdown_to_pdf(
         story = pymupdf.Story(html=html, user_css=CSS, archive=archive, em=11)
         more = True
         while more:
-            device = writer.begin_page(PAGE_RECT)
-            more, _filled = story.place(PAGE_RECT)
+            device = writer.begin_page(MEDIABOX)
+            more, _filled = story.place(WHERE)
             story.draw(device)
             writer.end_page()
         writer.close()

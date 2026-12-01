@@ -2,7 +2,7 @@
 
 **Purpose:** survive interruptions. This file is the authoritative record of what has been done, what is in flight, and exactly where to resume. It is updated at the end of every stage and immediately on any interruption.
 
-**Last updated:** 2026-12-02 — **v1.1 is closed, frozen and tagged** (`main` at `c4116cd`, annotated tag `v1.1`); v1.2 preparation is on `feat/v1.2-ui-studio` with `V1_2_UI_INVENTORY.md` as the accepted baseline.
+**Last updated:** 2026-12-02 — **v1.1 is closed, frozen and tagged** (`main` at `c4116cd`, annotated tag `v1.1`); **v1.2 Stage 1 (library indexer + PyWebView bridge + portable WebView2 launcher) is complete** on `feat/v1.2-ui-studio`.
 
 > Note: the stage table and the sections below are archival history (v1.0 three-format plan, AI-summary stages, pure-Python PDF pivot, hotfix, release closure). They are preserved verbatim — do not rewrite them. Current behaviour is **PRD v1.1**: one rich `.md` per video with a `## Verbatim Transcript` section, AI summaries with optional pure-Python PDF, and atomic full-width Mermaid diagram cards. See `IMPLEMENTATION_DECISIONS.md` for refinements.
 
@@ -41,8 +41,9 @@
 | M3 | v1.1 release closure (`c4116cd`) + tag `v1.1` | **done** | 2026-12-02 | `testzip()` clean; SHA-256 `c8cf84dc…bb3`; docs + CHANGELOG committed |
 | V1 | v1.2 branch cut + `V1_2_UI_INVENTORY.md` (`d6370c4`) | **done** | 2026-12-02 | branch `feat/v1.2-ui-studio` from tag `v1.1`; inventory committed |
 | V2 | Documentation alignment across all 15 docs | **done** | 2026-12-02 | docs-only commits on `feat/v1.2-ui-studio`; no code/artifact changes |
+| V2-1 | Stage 1 — `library_index.py`, `ui_bridge.py`, `web_app.py` | **done** | 2026-12-02 | 104/104 tests PASS (97 v1.1 + 7 new); WebView2 smoke exit 0, portable `data/webview/`, no `error.log` |
 
-**Resume here:** v1.2 preparation is complete: the zero-feature-loss inventory (`docs/V1_2_UI_INVENTORY.md`) is accepted and all documentation is aligned. Next v1.2 stage: design the PyWebView bridge (`window.pywebview.api`) from the backend surface listed in the inventory, then scaffold the React shell on `feat/v1.2-ui-studio`. **Do not commit v1.2 work to `main` or move tag `v1.1`.** `main` and `v1.1` are frozen at `c4116cd`; no remote is configured (`git remote -v` empty), so nothing has been pushed.
+**Resume here:** v1.2 Stage 1 is complete (bridge, library indexer, portable launcher; `pywebview==6.2.1`/`pythonnet==3.2.1` pinned). Next v1.2 stage: scaffold the React frontend on `feat/v1.2-ui-studio`, wire it to `window.pywebview.api` and the `job_state`/`log`/`library_updated` events, then load it via `src/web_app.py` (`--dev-url http://localhost:5173` for development). The v1.1 CustomTkinter `src/gui.py` stays working until the Stage 4 cutover. **Do not commit v1.2 work to `main` or move tag `v1.1`.** `main` and `v1.1` are frozen at `c4116cd`; no remote is configured (`git remote -v` empty), so nothing has been pushed.
 
 **Stage 0 kickoff notes:** three implementation details supplied by the user (private font registration in `main.py`, glob-based caption discovery in `ytdlp_engine.py`, and `--no-playlist` handling for `watch?v=` URLs) are recorded in [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) Round 6 and folded into the relevant stage contracts of [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
@@ -486,3 +487,18 @@
 - **Hygiene:** 1,065 files / 124.0 MiB in `dist/YTTranscript/`; 6 fonts at portable root; no `assets/js/`, no `config.json`/`prompts.json`/`error.log`/`archive.txt`, no `src/`/`tests/`/`docs/`, no heavy optional deps.
 - **Known limitation:** live `mermaid.ink`/`kroki.io` were unreachable during development; PNG rendering was validated with mocked `scale=2` fixtures plus exact URL/theme unit assertions.
 - **Remote:** none configured (`git remote -v` empty); no push performed.
+
+
+---
+
+## v1.2 Stage 1 — Library indexer, PyWebView bridge & portable WebView2 launcher — **done**
+
+- **Date:** 2026-12-02. **Branch:** `feat/v1.2-ui-studio` (from frozen tag `v1.1`); `src/gui.py` and all 97 v1.1 tests remain intact.
+- **Files created:** `src/library_index.py`, `src/ui_bridge.py`, `src/web_app.py`, `tests/test_stage_v12_bridge.py`.
+- **Files modified:** `requirements.txt` (pins `pywebview==6.2.1`, `pythonnet==3.2.1`), `.gitignore` (`data/webview/`), `docs/PROGRESS.md`.
+- **Environment:** installed `pywebview 6.2.1` + `pythonnet 3.2.1` + `pymupdf`-backed Python 3.12.9. `import webview, clr` succeeds. Note: pywebview 6.2.1 does **not** expose `webview.__version__`; version is read via `importlib.metadata.version("pywebview")`.
+- **Library index:** `scan_library(config, query, channel)` read-only scans `Output/<Channel>/Transcript/*.md`, `Summary/*.md` (+ sibling `.pdf`), `assets/<video_id>.jpg` and legacy `Output/<Channel>/*.md`. Records expose `id/title/channel/date/url/video_id`, `transcript_path`, `thumbnail_path`, `summaries[]` (`preset_tag/md_path/pdf_path/mtime`) and `updated_at`; newest-first. `read_document()` validates paths under the configured output root (or explicit `allowed_roots`) and `thumbnail_data_url()`/`file_data_url()` return compact base64 data URLs.
+- **Bridge:** `UiBridge` exposes bootstrap/config, URL inspection, download batch, pause/cancel, summary batch, single-PDF re-export, preset CRUD, library reads, AI test/models, yt-dlp update, archive clear, native shell/dialogs and shutdown. Every method returns `{"ok": ...}` and all events (`job_state`, `log`, `library_updated`) are scrubbed through `secret_safety.sanitize()` before reaching JS. The single `JobController` lock rejects concurrent download/summary/update/AI-test calls. Background work uses an injectable thread factory; dialogs/events are injectable for headless tests.
+- **Launcher:** `src/web_app.py` forces `gui="edgechromium"` and `storage_path=app_root()/data/webview` (never `%APPDATA%`), wires `window.events.closing += bridge.shutdown`, and serves a placeholder HTML page (or `--dev-url http://localhost:5173`). `--smoke N` starts a pre-GUI timer that exits deterministically for CI.
+- **Verification:** `py -3.12 -m py_compile` OK (16 `src/*.py`); full suite **104/104 PASS** (97 existing + 7 new Stage 1 tests). WebView2 timed launch: exit **0**, `data/webview/EBWebView` created inside the repo, **no `error.log`**, profile removed after the smoke. This non-interactive session logs pywebview COM/accessibility warnings while creating the hidden window; they are environmental and do not affect the portable profile or error log.
+- **Known gaps for Stage 2:** `read_document()` intentionally restricts reads to the Output root until the picker flow tracks explicitly selected files; the smoke uses a process-timer exit because `window.destroy()` from a helper thread is not COM-safe. The React shell, real bridge calls and Stage 4 cutover remain.

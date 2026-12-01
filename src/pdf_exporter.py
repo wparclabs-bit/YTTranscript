@@ -56,16 +56,20 @@ WHERE = pymupdf.Rect(
     MEDIABOX.x1 - MARGIN_X, MEDIABOX.y1 - MARGIN_Y,
 )
 PAGE_RECT = MEDIABOX
-MAX_FIGURE_HEIGHT_PT = 96 * 72 / 25.4   # 96 mm, Story-compatible cap for tall PNGs
-MAX_FIGURE_WIDTH_PT = WHERE.width * 0.96  # 96% of the A4 content width
+MAX_FIGURE_HEIGHT_PT = 220 * 72 / 25.4   # fallback raw-PNG cap only
+MAX_FIGURE_WIDTH_PT = WHERE.width * 0.96
 PT_PER_CSS_PX = 72 / 96
-CARD_PADDING_PT = 12
+CARD_WIDTH_PT = 480.0  # A4 (595) minus 108 pt horizontal margins, rounded down
+CARD_PADDING_PT = 12.0
 CARD_TITLE_FONT_SIZE = 11.5
 CARD_TITLE_LINE_HEIGHT = 14
 CARD_DIVIDER_GAP = 6
 CARD_IMAGE_GAP = 8
-MAX_CARD_IMAGE_HEIGHT_PT = 96 * 72 / 25.4  # 96 mm
-MAX_CARD_IMAGE_WIDTH_PT = WHERE.width * 0.96
+MAX_DIAGRAM_H_PT = 550.0  # keeps a composited card under ~605 pt / one A4 page
+MAX_DIAGRAM_SCALE = 1.35
+TRIM_WHITE_THRESHOLD = 248
+TRIM_SAFETY_PX = 4
+MERMAID_PIXEL_SCALE = 2.0  # mermaid.ink is fetched at scale=2
 
 CSS = """
 @font-face { font-family: 'Carlito'; src: url(Carlito-Regular.ttf); font-weight: normal; font-style: normal; }
@@ -117,12 +121,11 @@ img.hero { max-height: 65mm; object-fit: contain; }
   text-align: center; padding: 2px 4px 8pt; break-after: avoid; page-break-after: avoid;
 }
 .mermaid-figure img {
-  max-width: 96%; max-height: 96mm; width: auto; height: auto;
-  display: block; margin: 0 auto; break-inside: avoid; page-break-inside: avoid;
+  display: block; width: 100%; max-width: 100%; height: auto; max-height: 220mm;
+  margin: 0 auto; break-inside: avoid; page-break-inside: avoid;
 }
-/* PyMuPDF Story honours height but ignores max-height; cap only portraits
-   that would otherwise claim the whole page. Compact figures stay natural. */
-.mermaid-figure.tall img { height: 96mm; width: auto; }
+/* Only the rare non-composited fallback needs an explicit Story-compatible height. */
+.mermaid-figure.tall img { height: 220mm; width: auto; }
 /* Orphan diagram-section heading guard: force the heading to open a fresh page
    so "5. Diagram" never strands at the bottom above its first diagram. */
 h2.diagram-section-heading { page-break-before: always; break-before: page; }
@@ -535,7 +538,45 @@ def _translate_latex(latex: str) -> str:
         text = pattern.sub(replacement, text)
     text = text.replace("~", " ")
     text = re.sub(r"\s+", " ", text).strip()
+    # Keep slash abbreviations (B/L, L/C, USD/kg) tight after unwrapping.
+    text = re.sub(r"\s*/\s*", "/", text)
     return text
+
+
+def _trim_white_padding(pixmap: pymupdf.Pixmap) -> pymupdf.Pixmap:
+    """Crop excess white Mermaid.ink padding, keeping a small safety margin."""
+    try:
+        image = pixmap if pixmap.n in (3, 4) else pymupdf.Pixmap(pymupdf.csRGB, pixmap)
+        samples = image.samples
+        channels, stride = image.n, image.stride
+        width, height = image.width, image.height
+        left, top, right, bottom = width, height, -1, -1
+        for y in range(height):
+            row = y * stride
+            for x in range(width):
+                offset = row + x * channels
+                alpha = samples[offset + 3] if channels == 4 else 255
+                if (
+                    alpha < TRIM_WHITE_THRESHOLD
+                    or samples[offset] < TRIM_WHITE_THRESHOLD
+                    or samples[offset + 1] < TRIM_WHITE_THRESHOLD
+                    or samples[offset + 2] < TRIM_WHITE_THRESHOLD
+                ):
+                    left = min(left, x)
+                    right = max(right, x)
+                    top = min(top, y)
+                    bottom = max(bottom, y)
+        if right < left:
+            return image
+        clip = pymupdf.IRect(
+            max(0, left - TRIM_SAFETY_PX),
+            max(0, top - TRIM_SAFETY_PX),
+            min(width - 1, right + TRIM_SAFETY_PX) + 1,
+            min(height - 1, bottom + TRIM_SAFETY_PX) + 1,
+        )
+        return pymupdf.Pixmap(image, width, height, clip)
+    except Exception:
+        return pixmap
 
 
 def compose_diagram_card_png(diagram_png_bytes: bytes, title: str) -> Optional[bytes]:
@@ -551,15 +592,19 @@ def compose_diagram_card_png(diagram_png_bytes: bytes, title: str) -> Optional[b
         return None
 
     try:
-        img_w_pt = diagram.width * PT_PER_CSS_PX
-        img_h_pt = diagram.height * PT_PER_CSS_PX
-        scale = 1.0
-        if img_w_pt > MAX_CARD_IMAGE_WIDTH_PT:
-            scale = min(scale, MAX_CARD_IMAGE_WIDTH_PT / img_w_pt)
-        if img_h_pt > MAX_CARD_IMAGE_HEIGHT_PT:
-            scale = min(scale, MAX_CARD_IMAGE_HEIGHT_PT / img_h_pt)
-        disp_w = max(40.0, img_w_pt * scale)
-        disp_h = max(20.0, img_h_pt * scale)
+        trimmed = _trim_white_padding(diagram)
+        trimmed_png = trimmed.tobytes("png")
+        # mermaid.ink scale=2: two device pixels per CSS pixel.
+        nat_w = trimmed.width / MERMAID_PIXEL_SCALE
+        nat_h = trimmed.height / MERMAID_PIXEL_SCALE
+        inner_w = CARD_WIDTH_PT - 2 * CARD_PADDING_PT
+        scale = min(
+            inner_w / nat_w,
+            MAX_DIAGRAM_H_PT / nat_h,
+            MAX_DIAGRAM_SCALE,
+        )
+        disp_w = max(40.0, nat_w * scale)
+        disp_h = max(20.0, nat_h * scale)
 
         font_path = _asset_path("fonts/Carlito-Bold.ttf")
         if font_path.is_file():
@@ -571,8 +616,7 @@ def compose_diagram_card_png(diagram_png_bytes: bytes, title: str) -> Optional[b
             font_name = "hebo"
             font_file = None
 
-        # Wrap the title to the available inner width.
-        inner_w = max(80.0, disp_w)
+        # Wrap the title to the full A4 inner width (usually one line).
         lines: list[str] = []
         for word in title.split():
             candidate = (lines[-1] + " " + word).strip() if lines else word
@@ -591,7 +635,7 @@ def compose_diagram_card_png(diagram_png_bytes: bytes, title: str) -> Optional[b
             lines = lines[:3]
 
         title_h = len(lines) * CARD_TITLE_LINE_HEIGHT
-        card_w = disp_w + 2 * CARD_PADDING_PT
+        card_w = CARD_WIDTH_PT
         card_h = (
             CARD_PADDING_PT + title_h + CARD_DIVIDER_GAP + 1
             + CARD_IMAGE_GAP + disp_h + CARD_PADDING_PT
@@ -629,7 +673,7 @@ def compose_diagram_card_png(diagram_png_bytes: bytes, title: str) -> Optional[b
         img_y = divider_y + 1 + CARD_IMAGE_GAP
         page.insert_image(
             pymupdf.Rect(img_x, img_y, img_x + disp_w, img_y + disp_h),
-            stream=bytes(diagram_png_bytes),
+            stream=trimmed_png,
         )
 
         pixmap = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), alpha=False)
@@ -725,13 +769,7 @@ def build_html(
             if card_png is not None:
                 name = f"mermaid-{index}.png"
                 archive.add(bytes(card_png), name)
-                card_pixmap = pymupdf.Pixmap(bytes(card_png))
-                disp_w = card_pixmap.width * PT_PER_CSS_PX / 2.0
-                disp_h = card_pixmap.height * PT_PER_CSS_PX / 2.0
-                inner = (
-                    f'<img src="{name}" style="width: {disp_w:.1f}pt; '
-                    f'height: {disp_h:.1f}pt;" alt="{html_lib.escape(title)}">'
-                )
+                inner = f'<img src="{name}" alt="{html_lib.escape(title)}">'
                 chunks.append(
                     f'<figure class="mermaid-figure"><div class="mermaid">{inner}</div></figure>'
                 )

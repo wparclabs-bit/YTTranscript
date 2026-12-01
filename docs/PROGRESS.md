@@ -452,3 +452,14 @@
 - **Release artifact:** `dist/YTTranscript-v1.1-Portable-win64.zip` — **73,175,536 bytes**, `testzip()` clean; `dist/YTTranscript/` = 1,065 files / 124.0 MiB. Hygiene: 6 fonts at portable root, no `assets/js/`, no `config.json`/`prompts.json`/`error.log`/`archive.txt`, no `src/`/`tests/`/`docs/`, no onnx/pandas/pyarrow. Frozen exe embeds the Stage 8 compositor and heading guard.
 - **Known limitation:** live `mermaid.ink`/`kroki.io` endpoints were unreachable in this environment; PNG rendering was verified with mocked `scale=2` fixtures and exact URL/theme unit assertions. Live rendering still needs a network-enabled machine.
 
+---
+
+## v1.1 hotfix (on `main`) — Full-width diagram cards, tall TD scaling & `$B/L$` cleanup — **done**
+
+- **Branch:** `main` (after Stage 9 merge `56b91c6`). Strict TDD red → green → refactor: 1 red failure first (full-width card assertion), then all green.
+- **Files modified:** `src/pdf_exporter.py`, `tests/test_stage_c.py`, `docs/PROGRESS.md`.
+- **Root cause:** Stage 8 sized the composited card to the skinny PNG's width and capped image height at `96mm` (`~272 pt`), shrinking tall vertical flowcharts into tiny unreadable strips and wrapping titles into narrow multi-line banners.
+- **Fix:** `_trim_white_padding()` crops Mermaid.ink white borders (non-white `< 248`, 4 px safety margin, pure PyMuPDF). `compose_diagram_card_png()` now locks `CARD_WIDTH_PT = 480` with `PAD = 12` (`inner_w = 456`), assumes `scale=2` PNG pixels, and scales with `min(inner_w/nat_w, 550/nat_h, 1.35)` so tall diagrams expand up to `550 pt` while cards stay under `~605 pt` / one A4 page. CSS `.mermaid-figure img` is now `width: 100%; max-width: 100%; height: auto; max-height: 220mm;`, and `build_html` no longer sets inline dimensions — cards render 1:1 from the CSS. `_translate_latex` also tightens whitespace around `/` so `$B/L$` unwraps to `B/L` while `$50`/`$100` stay intact.
+- **Verification:** `py -3.12 -m py_compile` OK (13 files); full suite **97/97 PASS** (+3 new hotfix TDD cases). Live smoke (`320x1600` tall TD + two `900x320` compact LR diagrams + `$B/L$` prose): valid **6,593,990-byte** PDF; `5. Diagram Alur` on page 1 with the tall card bbox **589.2 pt** high; both compact cards on page 2 at **200.3 pt** each; `min x0 = 54.0`; `B/L`/`$50`/`$100` visible, no raw `$B/L$`; zero `error.log` bytes added.
+- **Release rebuild:** `py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec` + `py -3.12 scripts/package_portable.py` → `dist/YTTranscript-v1.1-Portable-win64.zip` **73,177,722 bytes**, `testzip()` clean; 1,065 files / 124.0 MiB; 6 fonts at portable root, no `assets/js/`, no user state, no `src/`/`tests/`/`docs/`.
+

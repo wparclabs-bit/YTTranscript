@@ -306,8 +306,8 @@ class DiagramLayoutTests(unittest.TestCase):
         self.assertIn("page-break-after: avoid", pdf_exporter.CSS)
         self.assertIn("break-inside: avoid", pdf_exporter.CSS)
         self.assertIn(".mermaid-figure", pdf_exporter.CSS)
-        self.assertIn("max-height: 96mm", pdf_exporter.CSS)
-        self.assertIn("max-width: 96%", pdf_exporter.CSS)
+        self.assertIn("max-height: 220mm", pdf_exporter.CSS)
+        self.assertIn("width: 100%", pdf_exporter.CSS)
         self.assertIn("margin: 8pt 0 10pt 0", pdf_exporter.CSS)
         self.assertIn("padding: 6pt 8pt", pdf_exporter.CSS)
         self.assertNotIn(".mermaid-figure.tall { break-before: page; page-break-before: always; }", pdf_exporter.CSS)
@@ -665,6 +665,103 @@ class Stage8CardTests(unittest.TestCase):
             self.assertIn("$50", text)
             self.assertIn("$100", text)
             self.assertNotIn("\\rightarrow", text)
+        finally:
+            document.close()
+
+
+class HotfixCardScalingTests(unittest.TestCase):
+    """TDD for full-width cards, tall diagram scaling and slash LaTeX tokens."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.md_path = self.root / "summary.md"
+
+    @staticmethod
+    def _padded_png(width: int, height: int, rect: tuple[int, int, int, int]) -> bytes:
+        """White PNG with one dark content box simulating a Mermaid diagram."""
+        document = pymupdf.open()
+        page = document.new_page(width=width, height=height)
+        page.draw_rect(pymupdf.Rect(*rect), color=(0.12, 0.2, 0.32), fill=(0.12, 0.2, 0.32))
+        image = page.get_pixmap(matrix=pymupdf.Matrix(1, 1), alpha=False).tobytes("png")
+        document.close()
+        return image
+
+    def _render(self, md_text: str, png: bytes) -> pymupdf.Document:
+        self.md_path.write_text(md_text, encoding="utf-8")
+        pdf = self.root / "summary.pdf"
+        with patch.object(pdf_exporter, "fetch_mermaid_png", return_value=png):
+            result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf)
+        self.assertTrue(result.ok, result.message)
+        return pymupdf.open(str(pdf))
+
+    def test_tall_vertical_diagram_card_renders_large_and_full_width(self):
+        tall = self._padded_png(320, 1600, (40, 80, 280, 1520))
+        card = pdf_exporter.compose_diagram_card_png(
+            tall, "Alur 1: Pendirian PT Perorangan via AHU"
+        )
+        self.assertIsNotNone(card)
+        pixmap = pymupdf.Pixmap(card)
+        self.assertAlmostEqual(pixmap.width, 960, delta=8, msg="card must use full A4 column")
+        self.assertGreater(pixmap.height, 900, "tall diagram must not be crushed to 96mm")
+        self.assertLessEqual(pixmap.height, 1220, "card must fit one A4 page")
+
+        md = (
+            "## 5. Diagram Alur\n\n### Alur 1: Pendirian PT Perorangan via AHU\n\n"
+            "```mermaid\nflowchart TD\n A-->B\n```\n"
+        )
+        document = self._render(md, tall)
+        try:
+            heading_page = next(
+                index for index, page in enumerate(document)
+                if "5. Diagram Alur" in page.get_text()
+            )
+            image_pages = [
+                index for index, page in enumerate(document) if page.get_image_info()
+            ]
+            self.assertEqual(heading_page, image_pages[0])
+            heights = [
+                image["bbox"][3] - image["bbox"][1]
+                for page in document for image in page.get_image_info()
+            ]
+            self.assertTrue(any(height > 420 for height in heights), heights)
+        finally:
+            document.close()
+
+    def test_compact_wide_diagrams_still_share_a_single_page(self):
+        wide = self._padded_png(900, 320, (20, 20, 880, 300))
+        md = (
+            "## 5. Diagram\n\n"
+            "### Diagram 1: Alur A\n\n```mermaid\nflowchart LR\n A-->B\n```\n\n"
+            "### Diagram 2: Alur B\n\n```mermaid\nflowchart LR\n C-->D\n```\n"
+        )
+        document = self._render(md, wide)
+        try:
+            heading_page = next(
+                index for index, page in enumerate(document)
+                if "5. Diagram" in page.get_text()
+            )
+            counts = [len(page.get_image_info()) for page in document]
+            self.assertGreaterEqual(
+                counts[heading_page], 2, "both compact cards must share the heading page"
+            )
+        finally:
+            document.close()
+
+    def test_inline_latex_unwraps_slash_abbreviations_like_BL(self):
+        md = (
+            "# Ringkasan\n\n"
+            "Pastikan $B/L$ atau AWB diterima, kirim $B/L$ asli, biaya $50 sampai $100.\n"
+        )
+        document = self._render(md, b"")
+        try:
+            text = "".join(page.get_text() for page in document)
+            self.assertIn("B/L atau AWB", text)
+            self.assertIn("kirim B/L asli", text)
+            self.assertIn("$50", text)
+            self.assertIn("$100", text)
+            self.assertNotIn("$B/L$", text)
         finally:
             document.close()
 

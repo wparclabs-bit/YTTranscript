@@ -3,7 +3,7 @@
 No browser, no browser-side diagram script, no CDN for fonts, and no subprocess. Markdown
 is converted to styled HTML, Mermaid diagrams are fetched as PNG from
 ``mermaid.ink`` with a ``kroki.io`` fallback, and everything is rendered via
-``fitz.Story`` / ``fitz.Archive`` / ``fitz.DocumentWriter`` using bundled fonts.
+``pymupdf.Story`` / ``pymupdf.Archive`` / ``pymupdf.DocumentWriter`` using bundled fonts.
 Failures never modify the source Markdown and produce exactly one warning.
 """
 
@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 import markdown
-import pymupdf as fitz
+import pymupdf
 import requests
 
 from config_manager import app_root
@@ -42,7 +42,7 @@ FONT_FILES = (
 )
 MERMAID_RE = re.compile(r"```mermaid[ \t]*\r?\n(.*?)```", re.DOTALL)
 IMAGE_SRC_RE = re.compile(r'(<img\b[^>]*\bsrc=")([^"]+)(")', re.IGNORECASE)
-PAGE_RECT = fitz.Rect(0, 0, 595, 842)  # A4 points
+PAGE_RECT = pymupdf.Rect(0, 0, 595, 842)  # A4 points
 
 CSS = """
 @font-face { font-family: 'Carlito'; src: url(Carlito-Regular.ttf); font-weight: normal; font-style: normal; }
@@ -174,7 +174,7 @@ def _markdown(text: str) -> str:
     )
 
 
-def _resolve_images(body: str, md_path: Path, archive: fitz.Archive) -> str:
+def _resolve_images(body: str, md_path: Path, archive: pymupdf.Archive) -> str:
     """Copy readable local images into the archive; leave missing ones intact."""
     counter = [0]
     base = md_path.resolve().parent
@@ -200,7 +200,7 @@ def _resolve_images(body: str, md_path: Path, archive: fitz.Archive) -> str:
 def build_html(
     md_text: str,
     md_path: Path,
-    archive: fitz.Archive,
+    archive: pymupdf.Archive,
     fetcher: Callable[[str], Optional[bytes]] | None = None,
 ) -> str:
     """Convert Markdown to HTML, extracting Mermaid blocks before markdown."""
@@ -246,7 +246,7 @@ def export_markdown_to_pdf(
     except (OSError, UnicodeError) as exc:
         return _warn(f"PDF export skipped, summary Markdown is intact: {exc}", log_cb)
 
-    archive = fitz.Archive()
+    archive = pymupdf.Archive()
     for filename in FONT_FILES:
         font_path = _asset_path("fonts/" + filename)
         if font_path.is_file():
@@ -262,8 +262,8 @@ def export_markdown_to_pdf(
         os.close(handle)
         temporary_target = Path(temp_name)
 
-        writer = fitz.DocumentWriter(str(temporary_target))
-        story = fitz.Story(html=html, user_css=CSS, archive=archive, em=11)
+        writer = pymupdf.DocumentWriter(str(temporary_target))
+        story = pymupdf.Story(html=html, user_css=CSS, archive=archive, em=11)
         more = True
         while more:
             device = writer.begin_page(PAGE_RECT)

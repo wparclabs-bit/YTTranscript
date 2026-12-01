@@ -367,4 +367,16 @@
 - **Files added:** `src/secret_safety.py`, `src/error_log.py`, `tests/test_error_log.py`.
 - **Files modified:** `src/summarizer.py` (alias to `secret_safety.sanitize`), `src/config_manager.py` and `src/exporters.py` (delegate to `error_log`), `src/pdf_exporter.py` (full pure-Python rewrite), `tests/test_stage_c.py` (Edge tests replaced by PNG/PyMuPDF tests), `tests/test_stage_d.py` (fixture message), `docs/PROGRESS.md`.
 - **Interfaces:** `error_log.log_path()/record_warn()/record_error()` are lazy, portable-root and scrubbed; `fetch_mermaid_png()` is injectable and PNG-only; `PdfExportResult` / `export_markdown_to_pdf()` are preserved.
-- **Verification:** `py -3.12 -m py_compile` OK; full suite **71/71 PASS**; literal grep of `src/` + `tests/` shows zero Edge/headless/user-data-dir/browser-JS references. Packaging files (`YTTranscript.spec`, `scripts/package_portable.py`, `assets/js/mermaid.min.js`) untouched — Stage 3.
+- **Verification:** `py -3.12 -m py_compile` OK; full suite **71/71 PASS**; literal grep of `src/` + `tests/` shows zero Edge/headless/user-data-dir/browser-JS references. Packaging files (`YTTranscript.spec`, `scripts/package_portable.py`, `assets/js/mermaid.min.js`) untouched at Stage 2.
+
+---
+
+## Pure-Python PDF pivot — Stage 3 (packaging + release) — **done**
+
+- **Cleanup:** uninstalled full `pymupdf` plus `pymupdf-layout`, `pymupdf4llm`, `onnxruntime`, `flatbuffers`; installed/pinned `pymupdf-lite==2.2` (19.9 MB wheel, no layout deps). Replaced `import pymupdf as fitz` with `import pymupdf` in `src/pdf_exporter.py` and `tests/test_stage_c.py`. Repo-wide grep for `edge_path` → zero matches.
+- **Files modified:** `requirements.txt`, `src/pdf_exporter.py`, `tests/test_stage_c.py`, `YTTranscript.spec`, `scripts/package_portable.py`, `README.md`, `docs/PROGRESS.md`.
+- **Files deleted:** `assets/js/mermaid.min.js` (obsolete browser harness).
+- **Spec:** bundles all six fonts and PyMuPDF's native `_mupdf.pyd`/`mupdfcpp64.dll` via `collect_dynamic_libs`; excludes `numpy`, `onnxruntime`, `networkx`, `pymupdf_layout`, `pymupdf4llm`, plus optional `pandas`/`pyarrow`/`jedi`/`pydantic` helpers that PyMuPDF's `to_pandas()` would otherwise drag in (initial `collect_all` produced 228 MiB / 8,291 files; final spec 90.7 MiB).
+- **Verification:** `py -3.12 -m py_compile` OK; full suite **71/71 PASS**; built bundle has 1,056 files / 90.7 MiB in `_internal`, zero onnx/pandas/pyarrow; no `assets/js/`.
+- **Frozen verification:** extracted ZIP copy launched `YTTranscript.exe` cleanly (auto-created `config.json` + `prompts.json`, no `error.log`); bundled `_MEIPASS` fonts resolved and a bracketed Indonesian Markdown + table + timestamp + thumbnail + Mermaid PNG rendered to a valid **1,476,974-byte `%PDF-`** in 0.11 s with **no `error.log`** created.
+- **Artifacts:** `dist/YTTranscript/` (1,065 files / 124.0 MiB) and `dist/YTTranscript-v1.1-Portable-win64.zip` (**73,161,106 bytes**), `testzip()` clean, hygiene audit PASS (empty `Output/` ZIP entry only).

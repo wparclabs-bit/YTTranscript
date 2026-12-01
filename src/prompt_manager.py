@@ -15,7 +15,7 @@ from config_manager import AI_PRESET_IDS, PROMPTS_PATH, atomic_write_text
 
 # Increment whenever built-in prompt text changes. Unmodified built-ins are
 # refreshed to the latest defaults; explicitly customized ones are preserved.
-BUILTIN_PROMPTS_VERSION = 2
+BUILTIN_PROMPTS_VERSION = 3
 
 SAME_LANGUAGE_RULE = (
     "Write ONLY in the exact same language as the transcript. If the transcript "
@@ -57,6 +57,7 @@ Produce this structure:
 5. Mermaid Diagrams — include 1 to 3 focused mini-diagrams ONLY when the video describes workflows, architecture, or structured comparisons. Otherwise omit them completely.
    - STRICT LIMIT: 6-10 nodes MAX per diagram, 3-6 words MAX per node label. Use concise <br/> only when a label must wrap. Never create a giant 24-node chart.
    - One workflow per mermaid block: NEVER pack disconnected flowcharts into one ```mermaid fence. Use a clean section heading like "## 5. Diagram Alur" with distinct descriptive subheadings ("### Alur 1: ...", "### Alur 2: ...") when there are multiple mini-diagrams. Never repeat "Diagram Alur" twice in a row.
+   - Title EVERY diagram with a Markdown heading "### <Judul Diagram>" on the line immediately above its ```mermaid fence, with a blank line between the heading and the fence. Never bold-only **Diagram ...** or __Diagram ...__, and never a bare "Diagram X: ..." label line instead — those leave the title stranded away from the diagram. Keep the complete title on that single heading line.
    - Copy this exact valid flowchart TD template (adjust labels only):
      flowchart TD
      A["..."] --> B{{"..."}}
@@ -96,7 +97,7 @@ Produce this structure:
 2. Mental Models & Frameworks — any models, mental shortcuts, or structured frameworks explained in the video.
 3. Real-World Examples — concrete examples with [MM:SS] timestamp citations.
 4. Key Glossary Terms — important terms with short, precise definitions.
-5. Mermaid Concept Map — include 1 to 3 focused mini-diagrams (6-10 nodes MAX, 3-6 words per label) only when visualizing relationships helps. Use a specific "### Alur 1: ..." heading above each block (never repeat "Diagram Alur"), a valid flowchart TD template like A["..."] --> B{"..."} then B -->|Ya| C["..."] and B -->|Tidak| D["..."], arrow pipes (never A Ya --> B), <br/> inside labels, and never $...$ LaTeX, unclosed pipes, or orphan --> lines.
+5. Mermaid Concept Map — include 1 to 3 focused mini-diagrams (6-10 nodes MAX, 3-6 words per label) only when visualizing relationships helps. Use a specific "### <Judul Diagram>" heading such as "### Alur 1: ..." immediately above each block (never bold-only **Diagram ...** and never repeat "Diagram Alur"), a valid flowchart TD template like A["..."] --> B{"..."} then B -->|Ya| C["..."] and B -->|Tidak| D["..."], arrow pipes (never A Ya --> B), <br/> inside labels, and never $...$ LaTeX, unclosed pipes, or orphan --> lines.
 
 Use only information present in the transcript; flag uncertainty rather than guessing. Return only the finished study notes.""",
     ),

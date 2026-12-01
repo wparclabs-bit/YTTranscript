@@ -44,7 +44,9 @@ MERMAID_RE = re.compile(r"```mermaid[ \t]*\r?\n(.*?)```", re.DOTALL)
 IMAGE_SRC_RE = re.compile(r'(<img\b[^>]*\bsrc=")([^"]+)(")', re.IGNORECASE)
 LIST_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)")
 FRONTMATTER_TITLE_RE = re.compile(r"(?ms)^---\s*\n\s*title:\s*(.+?)\s*\n---\s*$")
-HEADING_RE = re.compile(r"^#{3,4}\s+(.+?)\s*$")
+HEADING_RE = re.compile(r"^#{2,4}\s+(.+?)\s*$")
+BOLD_TITLE_RE = re.compile(r"^(?:\*\*(.+?)\*\*|__(.+?)__)$")
+PLAIN_DIAGRAM_TITLE_RE = re.compile(r"^(?:diagram|alur)\b", re.IGNORECASE)
 MERMAID_TITLE_RE = re.compile(r"(?m)^\s*%%\s*title:\s*(.+?)\s*$")
 MEDIABOX = pymupdf.paper_rect("a4")  # 595 x 842 pt
 MARGIN_X = 54  # ~19 mm left/right
@@ -54,6 +56,9 @@ WHERE = pymupdf.Rect(
     MEDIABOX.x1 - MARGIN_X, MEDIABOX.y1 - MARGIN_Y,
 )
 PAGE_RECT = MEDIABOX
+MAX_FIGURE_HEIGHT_PT = 105 * 72 / 25.4  # 105 mm, Story-compatible cap for tall PNGs
+MAX_FIGURE_WIDTH_PT = WHERE.width * 0.96  # 96% of the A4 content width
+PT_PER_CSS_PX = 72 / 96
 
 CSS = """
 @font-face { font-family: 'Carlito'; src: url(Carlito-Regular.ttf); font-weight: normal; font-style: normal; }
@@ -97,7 +102,7 @@ img.hero { max-height: 65mm; object-fit: contain; }
 .mermaid { text-align: center; page-break-inside: avoid; }
 .mermaid-figure {
   border: 1px solid #E2E8F0; border-radius: 6pt; background: #fff;
-  padding: 8pt; margin: 0.8em 0; break-inside: avoid; page-break-inside: avoid;
+  padding: 6pt 8pt; margin: 8pt 0 10pt 0; break-inside: avoid; page-break-inside: avoid;
 }
 .mermaid-title {
   font-family: 'Host Grotesk', 'Carlito', 'Segoe UI', sans-serif;
@@ -105,10 +110,12 @@ img.hero { max-height: 65mm; object-fit: contain; }
   text-align: center; padding: 2px 4px 8pt; break-after: avoid; page-break-after: avoid;
 }
 .mermaid-figure img {
-  max-width: 100%; max-height: 155mm; width: auto; height: auto;
+  max-width: 96%; max-height: 105mm; width: auto; height: auto;
   display: block; margin: 0 auto; break-inside: avoid; page-break-inside: avoid;
 }
-.mermaid-figure.tall { break-before: page; page-break-before: always; }
+/* PyMuPDF Story honours height but ignores max-height; cap only portraits
+   that would otherwise claim the whole page. Compact figures stay natural. */
+.mermaid-figure.tall img { height: 105mm; width: auto; }
 .mermaid-figure pre { font-size: 8.5pt; line-height: 1.3; padding: 8pt; margin: 0; }
 hr { border: 0; border-top: 1px solid #d9cfc0; margin: 1.4em 0; }
 """
@@ -140,9 +147,9 @@ MERMAID_THEME = """%%{init: {'theme': 'base', 'themeVariables': {
   'background': '#FFFFFF', 'primaryColor': '#EEF4FF',
   'primaryBorderColor': '#2563EB', 'primaryTextColor': '#0F172A',
   'lineColor': '#475569', 'edgeLabelBackground': '#FFFFFF',
-  'fontFamily': 'Arial, Helvetica, sans-serif', 'fontSize': '14px'
-}, 'flowchart': {'curve': 'basis', 'nodeSpacing': 38,
-  'rankSpacing': 42, 'padding': 14}}}%%"""
+  'fontFamily': 'Arial, Helvetica, sans-serif', 'fontSize': '13px'
+}, 'flowchart': {'curve': 'basis', 'nodeSpacing': 28,
+  'rankSpacing': 32, 'padding': 10}}}%%"""
 
 
 def _with_theme(source: str) -> str:
@@ -277,7 +284,9 @@ POST_ARROW_LABEL_RE = re.compile(
 UNCLOSED_PIPE_RE = re.compile(
     r"(?m)^(\s*)([A-Za-z0-9_]+)\s+-->\|\s*([^|\n]+?)\s+([A-Za-z0-9_]+)(\[|\{)"
 )
-QUOTED_LABEL_RE = re.compile(r'\["(.*)"\]')
+QUOTED_LABEL_RE = re.compile(r'\["(.*?)"\]')
+SINGLE_QUOTED_LABEL_RE = re.compile(r"\['([^'\n]*)'\]")
+MATH_GLYPH_MAP = {"\u2260": "!=", "\u00f7": "/", "\u2248": "~"}
 ORPHAN_LABEL_RE = re.compile(r"^(\s*)-->(?=\|)")
 ORPHAN_ARROW_RE = re.compile(r"^(\s*)-->\s+")
 MERMAID_KEYWORDS = {"end", "subgraph", "flowchart", "graph", "classdef", "style", "click"}
@@ -346,8 +355,12 @@ def sanitize_mermaid_source(source: str) -> str:
         result.append(line)
 
     cleaned = "\n".join(result)
+    # Keep Mermaid's valid double-quoted labels: single quotes around a whole
+    # label are rendered as literal apostrophes by Mermaid. Only nested double
+    # quotes are downgraded, and redundant outer single quotes are unwrapped.
+    cleaned = SINGLE_QUOTED_LABEL_RE.sub(r'["\1"]', cleaned)
     return QUOTED_LABEL_RE.sub(
-        lambda match: "['" + match.group(1).replace('"', "'") + "']", cleaned
+        lambda match: '["' + match.group(1).replace('"', "'") + '"]', cleaned
     )
 
 
@@ -418,6 +431,63 @@ def _resolve_images(body: str, md_path: Path, archive: pymupdf.Archive) -> str:
     return IMAGE_SRC_RE.sub(replace, body)
 
 
+def _diagram_title_before(prefix: str) -> tuple[str, int] | None:
+    """Return the title line immediately before a Mermaid fence and its start.
+
+    Blank lines are ignored. Accepted forms are ``##``/``###``/``####``
+    headings, standalone ``**bold**``/``__bold__`` lines, and short colon-titled
+    diagram labels such as ``Diagram 2: ...`` or ``Alur hitung:``. A preceding
+    ``##`` heading with the same normalized text is consumed as well, so no
+    duplicate title is stranded above the figure.
+    """
+    stripped = prefix.rstrip()
+    if not stripped:
+        return None
+    line_start = stripped.rfind("\n") + 1
+    line = stripped[line_start:].strip()
+    title = ""
+    heading = HEADING_RE.match(line)
+    if heading:
+        title = heading.group(1).strip()
+    else:
+        bold = BOLD_TITLE_RE.match(line)
+        if bold:
+            title = (bold.group(1) or bold.group(2)).strip()
+        elif (
+            PLAIN_DIAGRAM_TITLE_RE.match(line)
+            and ":" in line
+            and len(line) <= 100
+            and not line.endswith(".")
+        ):
+            title = line
+    if not title:
+        return None
+
+    before = stripped[:line_start].rstrip()
+    previous = re.search(r"(?m)^##\s+(.+?)\s*$", before)
+    if previous and previous.end() == len(before):
+        def normalize(value: str) -> str:
+            return re.sub(r"^\d+[.)]\s*", "", value.strip()).strip().lower()
+
+        if normalize(previous.group(1)) == normalize(title):
+            line_start = before.rfind(previous.group(0))
+    return title, line_start
+
+
+def _normalize_html_prose(html: str) -> str:
+    """Unwrap inline ``$...$`` and replace glyphs Story cannot resolve.
+
+    PyMuPDF ``Story`` only resolves fonts registered in its ``Archive``, so a
+    CSS fallback such as ``'Segoe UI Symbol'`` cannot supply ``≠``, ``÷`` or
+    ``≈``. Replacing them with plain ASCII keeps the meaning visible instead
+    of letting the characters disappear into blank space.
+    """
+    body = LATEX_WRAPPER_RE.sub(r"\1", html)
+    for glyph, ascii_form in MATH_GLYPH_MAP.items():
+        body = body.replace(glyph, ascii_form)
+    return body
+
+
 def build_html(
     md_text: str,
     md_path: Path,
@@ -451,22 +521,10 @@ def build_html(
             source = source.replace(comment.group(0), "", 1).strip()
 
         if not title:
-            heading = re.search(r"(?m)^#{3,4}\s+(.+?)\s*$", stripped)
-            if heading and heading.end() == len(stripped):
-                title = heading.group(1).strip()
-                heading_text = heading.group(0)
-                heading_start = stripped.rfind(heading_text)
-                # Drop an immediately preceding H2 with the same normalized
-                # text (e.g. "## 5. Diagram Alur" + "### Diagram Alur").
-                before = text[:heading_start].rstrip()
-                previous = re.search(r"(?m)^##\s+(.+?)\s*$", before)
-                if previous and previous.end() == len(before):
-                    normalize = lambda value: re.sub(
-                        r"^\d+[.)]\s*", "", value.strip()
-                    ).strip().lower()
-                    if normalize(previous.group(1)) == normalize(title):
-                        heading_start = before.rfind(previous.group(0))
-                chunks.append(_markdown(text[cursor:heading_start]))
+            found = _diagram_title_before(prefix)
+            if found:
+                title, title_start = found
+                chunks.append(_markdown(text[cursor:title_start]))
                 cursor = match.end()
                 consumed = True
         if not title:
@@ -493,7 +551,13 @@ def build_html(
         tall = ""
         if png:
             try:
-                tall = " tall" if pymupdf.Pixmap(bytes(png)).height > 350 else ""
+                pixmap = pymupdf.Pixmap(bytes(png))
+                width_pt = pixmap.width * PT_PER_CSS_PX
+                height_pt = pixmap.height * PT_PER_CSS_PX
+                if width_pt > MAX_FIGURE_WIDTH_PT:
+                    height_pt *= MAX_FIGURE_WIDTH_PT / width_pt
+                if height_pt > MAX_FIGURE_HEIGHT_PT:
+                    tall = " tall"
             except Exception:
                 pass
         chunks.append(
@@ -506,7 +570,7 @@ def build_html(
     body = _resolve_images("".join(chunks), md_path, archive)
     body = _wrap_metadata(body)
     body = body.replace('<img alt="Thumbnail" src=', '<img class="hero" alt="Thumbnail" src=')
-    return (
+    return _normalize_html_prose(
         "<!DOCTYPE html><html><head><meta charset='utf-8'><style>"
         + CSS + "</style></head><body>" + body + "</body></html>"
     )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import inspect
+import re
 import sys
 import tempfile
 import types
@@ -312,7 +313,11 @@ class DiagramLayoutTests(unittest.TestCase):
         self.assertIn("page-break-after: avoid", pdf_exporter.CSS)
         self.assertIn("break-inside: avoid", pdf_exporter.CSS)
         self.assertIn(".mermaid-figure", pdf_exporter.CSS)
-        self.assertIn("max-height: 155mm", pdf_exporter.CSS)
+        self.assertIn("max-height: 105mm", pdf_exporter.CSS)
+        self.assertIn("max-width: 96%", pdf_exporter.CSS)
+        self.assertIn("margin: 8pt 0 10pt 0", pdf_exporter.CSS)
+        self.assertIn("padding: 6pt 8pt", pdf_exporter.CSS)
+        self.assertNotIn("page-break-before: always", pdf_exporter.CSS)
 
     def test_tight_markdown_list_normalized_outside_fences(self):
         html = self._html("Penjelasan:\n- Poin A\n- Poin B\n")
@@ -322,8 +327,152 @@ class DiagramLayoutTests(unittest.TestCase):
         fenced = self._html("Kode:\n```\n- bukan list\n```\n")
         self.assertNotIn("<ul>", fenced)
 
-    def test_unicode_math_glyph_survives_html(self):
-        self.assertIn("≠", self._html("Laku domestik ≠ laku ekspor"))
+    def test_unsupported_math_glyphs_are_normalized_in_html(self):
+        html = self._html("Laku domestik ≠ laku ekspor dan (A + B) ÷ C ≈ D")
+        self.assertNotIn("≠", html)
+        self.assertNotIn("÷", html)
+        self.assertNotIn("≈", html)
+        self.assertIn("!=", html)
+        self.assertIn("/ C", html)
+        self.assertIn("~ D", html)
+
+
+class Stage7DiagramPolishTests(unittest.TestCase):
+    """TDD for stranded titles, literal quotes, compact figures and math glyphs."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.md_path = self.root / "summary.md"
+        self.md_path.write_text("placeholder", encoding="utf-8")
+        self.archive = pymupdf.Archive()
+
+    def _html(self, md_text: str) -> str:
+        return pdf_exporter.build_html(
+            md_text, self.md_path, self.archive, fetcher=lambda source: PNG_BYTES
+        )
+
+    def _figures(self, html: str) -> list[str]:
+        return re.findall(
+            r'<figure class="mermaid-figure[^"]*">(.*?)</figure>', html, re.DOTALL
+        )
+
+    def test_bold_and_plain_diagram_titles_captured_inside_figure(self):
+        md = (
+            "**Diagram 2: Tangga Tanggung Jawab Incoterms**\n"
+            "```mermaid\nflowchart TD\n A-->B\n```\n\n"
+            "Diagram 3: Urutan Komponen Biaya\n"
+            "```mermaid\nflowchart TD\n C-->D\n```\n"
+        )
+        html = self._html(md)
+        figures = self._figures(html)
+        self.assertEqual(len(figures), 2)
+        self.assertIn(
+            '<figcaption class="mermaid-title">'
+            "Diagram 2: Tangga Tanggung Jawab Incoterms</figcaption>",
+            figures[0],
+        )
+        self.assertIn(
+            '<figcaption class="mermaid-title">'
+            "Diagram 3: Urutan Komponen Biaya</figcaption>",
+            figures[1],
+        )
+        for figure in figures:
+            self.assertEqual(figure.count("<figcaption"), 1)
+            self.assertLess(figure.index("</figcaption>"), figure.index("<img"))
+        self.assertNotIn("<strong>Diagram 2", html, "bold title must not be stranded outside")
+        self.assertNotIn("<p>Diagram 3", html, "plain title must not be stranded outside")
+
+    def test_sanitize_mermaid_preserves_double_quotes_and_strips_outer_single_quotes(self):
+        clean = pdf_exporter.sanitize_mermaid_source(
+            'flowchart TD\n'
+            '  A["Hitung Cost Plus"]\n'
+            '  B["Kata "Kunci""]\n'
+            "  C['Single']\n"
+        )
+        self.assertIn('A["Hitung Cost Plus"]', clean)
+        self.assertNotIn("['Hitung Cost Plus']", clean)
+        self.assertIn('B["Kata \'Kunci\'"]', clean)
+        self.assertIn('C["Single"]', clean)
+        self.assertNotIn("C['Single']", clean)
+
+    def test_compact_diagrams_fit_two_on_one_page_without_splitting(self):
+        compact = pymupdf.Pixmap(
+            pymupdf.csRGB, pymupdf.IRect(0, 0, 240, 90), False
+        ).tobytes("png")
+        tall = pymupdf.Pixmap(
+            pymupdf.csRGB, pymupdf.IRect(0, 0, 480, 1200), False
+        ).tobytes("png")
+        filler = "\n\n".join(["Detail penting tentang alur ekspor."] * 26)
+        md = (
+            "### Diagram 1: Alur Pendek\n\n```mermaid\nflowchart TD\n A-->B\n```\n\n"
+            "**Diagram 2: Urutan Singkat**\n\n```mermaid\nflowchart TD\n C-->D\n```\n\n"
+            + filler
+            + "\n\nDiagram 3: Diagram Tinggi\n\n```mermaid\nflowchart TD\n E-->F\n```\n"
+        )
+        self.md_path.write_text(md, encoding="utf-8")
+        pngs = iter([compact, compact, tall])
+        pdf = self.root / "summary.pdf"
+        with patch.object(pdf_exporter, "fetch_mermaid_png", side_effect=lambda source: next(pngs)):
+            result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf)
+        self.assertTrue(result.ok, result.message)
+
+        document = pymupdf.open(str(pdf))
+        try:
+            locations: dict[str, int] = {}
+            for index, page in enumerate(document):
+                text = page.get_text()
+                for label in ("Diagram 1", "Diagram 2", "Diagram 3"):
+                    if label in text and label not in locations:
+                        locations[label] = index
+            self.assertIn("Diagram 1", locations)
+            self.assertIn("Diagram 2", locations)
+            self.assertIn("Diagram 3", locations)
+            self.assertEqual(
+                locations["Diagram 1"], locations["Diagram 2"],
+                "two compact figures must share one A4 page",
+            )
+            self.assertGreater(
+                locations["Diagram 3"], locations["Diagram 2"],
+                "a tall figure must move intact to the next page",
+            )
+            for label in locations:
+                page = document[locations[label]]
+                caption = next(
+                    block for block in page.get_text("blocks") if label in block[4]
+                )
+                images = [
+                    image for image in page.get_image_info()
+                    if image["bbox"][1] > caption[3] - 2
+                ]
+                self.assertTrue(images, f"{label} caption must stay with its PNG")
+        finally:
+            document.close()
+
+    def test_math_symbols_and_inline_latex_never_drop_to_blank(self):
+        md = (
+            "# Ringkasan\n\n"
+            "Harga domestik ≠ harga ekspor, dan (A + B) ÷ C ≈ D.\n\n"
+            "Rumus $L/C$ dan $EXW=HPP+target$ dijelaskan pada bagian ini.\n"
+        )
+        html = self._html(md)
+        self.assertNotIn("≠", html)
+        self.assertNotIn("÷", html)
+        self.assertNotIn("$", html)
+        self.assertIn("!=", html)
+        self.assertIn("L/C", html)
+
+        self.md_path.write_text(md, encoding="utf-8")
+        pdf = self.root / "summary.pdf"
+        result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf)
+        self.assertTrue(result.ok, result.message)
+        text, _fonts, _images = pdf_facts(pdf)
+        self.assertIn("!=", text)
+        self.assertIn("L/C", text)
+        self.assertIn("EXW", text)
+        self.assertIn("HPP", text)
+        self.assertNotIn("$", text)
 
 
 class PromptDiagramRulesTests(unittest.TestCase):
@@ -342,6 +491,8 @@ class PromptDiagramRulesTests(unittest.TestCase):
         self.assertIn("-->|ya|", prompt)
         self.assertIn("<br/>", prompt)
         self.assertIn("never repeat", prompt)
+        self.assertIn("never bold-only", prompt)
+        self.assertIn("### <judul diagram>", prompt)
 
 
 class PageLayoutTests(unittest.TestCase):

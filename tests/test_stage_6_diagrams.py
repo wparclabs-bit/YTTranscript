@@ -33,11 +33,11 @@ BROKEN = """flowchart TD
 class SanitizerTests(unittest.TestCase):
     def test_repairs_live_exportalk_patterns(self):
         clean = pdf_exporter.sanitize_mermaid_source(BROKEN)
-        self.assertIn("L -->|Punya sertifikat sendiri| M['A']", clean)
-        self.assertIn("L -->|Belum punya| N['B']", clean)
-        self.assertIn("N --> O['C']", clean)
-        self.assertIn("O --> P['D']", clean)
-        self.assertIn("W --> X['E']", clean)
+        self.assertIn('L -->|Punya sertifikat sendiri| M["A"]', clean)
+        self.assertIn('L -->|Belum punya| N["B"]', clean)
+        self.assertIn('N --> O["C"]', clean)
+        self.assertIn('O --> P["D"]', clean)
+        self.assertIn('W --> X["E"]', clean)
         self.assertIn("He said 'yes'", clean)
         self.assertNotIn("$", clean)
         self.assertNotIn("\n0\n", "\n" + clean + "\n")

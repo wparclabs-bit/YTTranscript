@@ -2,6 +2,8 @@
 
 A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with an optional PDF export. Everything stays inside one folder you can copy, move, or share.
 
+> **Release status — v1.1 is closed and frozen.** Final commit `c4116cd`, annotated tag `v1.1`, 97/97 tests passing. Portable artifact: `dist/YTTranscript-v1.1-Portable-win64.zip` (73,177,722 bytes; SHA-256 `c8cf84dcad9060e07ca2a4d97a20a17c9606d4882460a80642ea53e938bffbb3`). See [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md). v1.2 (PyWebView + React shell) is being prepared on `feat/v1.2-ui-studio` — see [`docs/V1_2_UI_INVENTORY.md`](docs/V1_2_UI_INVENTORY.md).
+
 ---
 
 ## Requirements
@@ -107,7 +109,7 @@ The built-in updater still verifies `yt-dlp.exe` with SHA-256 before replacing i
 
 When enabled, each successful `.md` summary is rendered **in-process** with PyMuPDF (`fitz.Story` / `fitz.Archive` / `fitz.DocumentWriter`). Styling uses the bundled `Host Grotesk`, `Carlito` (all four weights), and `JetBrains Mono` fonts — no browser, no CDN, no extra binaries.
 
-Mermaid diagrams are requested as **PNG** from `mermaid.ink`, with `kroki.io` as fallback; on timeout, HTTP error, or invalid syntax a cleanly styled code block is embedded instead and one `[WARN]` is recorded. A PDF failure never changes the `.md` summary. Warnings and errors are written lazily to `error.log` beside `YTTranscript.exe`, with API keys scrubbed.
+Mermaid diagrams are requested as **PNG** from `mermaid.ink`, with `kroki.io` as fallback; on timeout, HTTP error, or invalid syntax a cleanly styled code block is embedded instead and one `[WARN]` is recorded. Each diagram title and its PNG are composited into a **single full-width 480 pt card** (white-border auto-trim, `scale=2`, title banner burned in), so a caption can never split across pages; tall vertical flowcharts expand up to 550 pt while compact diagrams still share pages. The bundled theme tightens spacing, and math/LaTeX artifacts (`×`, `$B/L$`, `$gr\rightarrow…$`) are normalized before layout. A PDF failure never changes the `.md` summary. Warnings and errors are written lazily to `error.log` beside `YTTranscript.exe`, with API keys scrubbed.
 
 ---
 
@@ -123,10 +125,12 @@ Mermaid diagrams are requested as **PNG** from `mermaid.ink`, with `kroki.io` as
 
 ```powershell
 py -3.12 -m pip install -r requirements.txt
-pyinstaller --noconfirm --clean YTTranscript.spec
+py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec
 py -3.12 scripts/package_portable.py
 ```
 
 The spec (`YTTranscript.spec`) bundles all fonts, the PyMuPDF runtime and hidden imports for the Markdown extensions; it excludes the heavy layout-only dependencies. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits exclusions, and writes **`dist/YTTranscript-v1.1-Portable-win64.zip`**.
 
-Run tests with `py -3.12 -m unittest discover -s tests`. Source layout: `src/` modules, `docs/` specifications and progress, `tests/` unit suites, `assets/` bundled fonts only.
+Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.1 baseline: **97/97 PASS**). Source layout: `src/` modules, `docs/` specifications/progress/ADRs and the v1.2 UI inventory, `tests/` unit suites, `assets/` bundled fonts only. No remote is configured; nothing has been pushed.
+
+**Where is v1.2?** On branch `feat/v1.2-ui-studio`, cut from frozen tag `v1.1`. The backend in `src/` stays the source of truth; the new PyWebView bridge and React frontend will call it through the documented API surface. `main` and tag `v1.1` remain untouched until v1.2 is reviewed.

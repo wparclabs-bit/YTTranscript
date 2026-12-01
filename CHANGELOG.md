@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — v1.2 (preparation on `feat/v1.2-ui-studio`)
+
+PyWebView + React shell redesign. No runtime code shipped yet; branch cut from frozen `v1.1` (`c4116cd`). The zero-feature-loss baseline and backend bridge surface are documented in [`docs/V1_2_UI_INVENTORY.md`](docs/V1_2_UI_INVENTORY.md); staging is tracked in [`docs/PROGRESS.md`](docs/PROGRESS.md) and [`AGENTS.md`](AGENTS.md) §6.
+
+- Planned: PyWebView bridge exposing config, transcription, summary, presets, PDF, shell and maintenance functions to a React frontend.
+- Constraint: every v1.1 guardrail and control must survive; Node/npm and WebView2 remain dev/build-only, never shipped runtime dependencies.
+
 ## v1.1 — 2026-12-02 (Closed / Released)
 
 Stable baseline on `main`, annotated tag `v1.1` at commit `9b05dfb`.

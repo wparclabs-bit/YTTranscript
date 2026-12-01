@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — post-v1.2 housekeeping
+
+- Removed the retired v1.1 CustomTkinter UI (`src/gui.py`), its worker classes and all Tk-only widget/geometry tests. Core backend tests that lived in the same files were kept.
+- Dropped `customtkinter` from `requirements.txt`; `YTTranscript.spec` still excludes `tkinter`/`customtkinter` as a packaging guard.
+- Added `docs/ROADMAP.md` (v1.3–v1.5 milestones) and rewrote the root `AGENTS.md` for the PyWebView + React architecture.
+- Verification after removal: `py_compile` OK; **103/103 PASS**; live `--smoke 3.0` probe `mode=real, ready=true, errors=[]`.
+
 ## v1.2 — 2026-12-02 (Released)
 
 Warm Editorial **PyWebView + React Studio** shell on top of the unchanged v1.1 portable backend. Released from `feat/v1.2-ui-studio` into `main` as annotated tag `v1.2`; tag `v1.1` and its ZIP remain untouched.

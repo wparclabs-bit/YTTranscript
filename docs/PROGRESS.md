@@ -2,7 +2,7 @@
 
 **Purpose:** survive interruptions. This file is the authoritative record of what has been done, what is in flight, and exactly where to resume. It is updated at the end of every stage and immediately on any interruption.
 
-**Last updated:** 2026-12-02 — **v1.2 is released and tagged** (`main`, annotated tag `v1.2`). Stage 4 froze the PyWebView Studio build; the final polish added one-click **Open Result Folder** on job completion, then the release ZIP was rebuilt, smoke-tested clean-room, documented, merged and tagged. **v1.1 is frozen at `c4116cd` (tag `v1.1`).** No remote is configured; nothing has been pushed.
+**Last updated:** 2026-12-02 — **v1.2 released and tagged** (`main`, annotated tag `v1.2`), followed by post-release housekeeping: the retired v1.1 CustomTkinter UI and its Tk-only tests are removed, `customtkinter` is gone from `requirements.txt`, and `docs/ROADMAP.md` (v1.3–v1.5) is the approved next plan. **v1.1 is frozen at `c4116cd` (tag `v1.1`).** No remote is configured; nothing has been pushed.
 
 > Note: the stage table and the sections below are archival history (v1.0 three-format plan, AI-summary stages, pure-Python PDF pivot, hotfix, release closure). They are preserved verbatim — do not rewrite them. Current behaviour is **PRD v1.1**: one rich `.md` per video with a `## Verbatim Transcript` section, AI summaries with optional pure-Python PDF, and atomic full-width Mermaid diagram cards. See `IMPLEMENTATION_DECISIONS.md` for refinements.
 
@@ -46,8 +46,9 @@
 | V2-3 | Stage 3 — Live bridge integration + loopback serving | **done** | 2026-12-02 | Contract/async PDF/links/roots/dialog/launcher tests: **111/111 PASS**; live `--smoke 3.5` probe `mode=real, ready=true, errors=[]`; no `error.log` |
 | V2-4 | Stage 4 — Main cutover, PyInstaller packaging & frozen smoke | **done** | 2026-12-02 | **118/118 PASS**; v1.2 ZIP 76,671,215 B (SHA-256 `498f21bb…`); clean-room `--smoke 4.5` exit 0 with `mode=real, ready=true, version=1.2.0, ytdlp=2026.11.23, presets=5, configKeys=16, errors=[]`; no `error.log`; v1.1 ZIP untouched |
 | V2-5 | Release closure — Open Result Folder, final package, merge & tag `v1.2` | **done** | 2026-12-02 | **122/122 PASS**; `result_dir`/`result_path` events + validated `open_result_folder`; ZIP **76,674,754 B** (SHA-256 `63a951f1…e1dc`); clean-room smoke exit 0, `errors=[]`, portable `data/webview/`, no `error.log`; merged `--no-ff` to `main`; annotated tag `v1.2`; v1.1 ZIP byte-identical |
+| V2-6 | Post-v1.2 housekeeping — remove Tk UI, roadmap, AGENTS | **done** | 2026-12-02 | `src/gui.py` + Tk-only tests removed; `customtkinter` dropped from `requirements.txt`; **103/103 PASS**; live `--smoke 3.0` `mode=real, ready=true, errors=[]`; pre-push audit clean |
 
-**Resume here:** v1.2 is **released**. `main` carries the merged Warm Editorial PyWebView Studio plus the Open Result Folder completion action; annotated tags `v1.1` (`c4116cd`) and `v1.2` exist locally. The release ZIP is `dist/YTTranscript-v1.2-Portable-win64.zip` (**76,674,754 bytes**, SHA-256 `63a951f1c8bb21199781212d002886421edcc1f0cb2e70886c24925bf6e8e1dc`); the v1.1 ZIP is untouched (**73,177,722 bytes**, SHA-256 `c8cf84dc…bb3`). Tests on `main`: **122/122 PASS**. No remote is configured; pushing is a user decision.
+**Resume here:** v1.2 is **released** and tagged; post-release housekeeping is committed on `main`. The approved next milestone is **v1.3 — Studio Editing & Knowledge Search** in [`ROADMAP.md`](ROADMAP.md); start it on a fresh `feat/v1.3-...` branch from `main`. Release ZIPs: v1.2 **76,674,754 bytes** / SHA-256 `63a951f1c8bb21199781212d002886421edcc1f0cb2e70886c24925bf6e8e1dc`; v1.1 untouched **73,177,722 bytes** / `c8cf84dc…bb3`. No remote is configured; pushing is a user decision.
 
 **Stage 0 kickoff notes:** three implementation details supplied by the user (private font registration in `main.py`, glob-based caption discovery in `ytdlp_engine.py`, and `--no-playlist` handling for `watch?v=` URLs) are recorded in [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) Round 6 and folded into the relevant stage contracts of [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
@@ -564,3 +565,15 @@
 - **Release artifact:** `dist/YTTranscript-v1.2-Portable-win64.zip` — **76,674,754 bytes**, SHA-256 `63a951f1c8bb21199781212d002886421edcc1f0cb2e70886c24925bf6e8e1dc`, `testzip()` clean, 287 entries, zero user state/dev files. v1.1 ZIP byte-identical (73,177,722 B / `c8cf84dc…bb3`).
 - **Clean-room frozen smoke:** fresh `%TEMP%` extraction of the final ZIP, `--smoke 4.5 --smoke-out`: exit **0**; `{"mode":"real","ready":true,"version":"1.2.0","ytdlp":"2026.11.23","presets":5,"library":0,"configKeys":16,"errors":[]}`; `data/webview/EBWebView` inside the portable folder; **zero `error.log`**; extraction removed.
 - **Release:** merged into `main`, tests re-run on `main` (**122/122 PASS**), annotated tag `v1.2` created. No remote configured — no push.
+
+---
+
+## Post-v1.2 housekeeping — legacy Tk removal, roadmap, AGENTS — **done**
+
+- **Date:** 2026-12-02. **Branch:** `main` (direct housekeeping; no tags moved).
+- **Isolation check:** no module under `src/` imported `gui`, and `gui.py`'s module-level helpers were only used by its own Tk UI/tests — nothing needed extraction.
+- **Removed:** `src/gui.py`; the Tk-only classes/tests in `tests/test_stage_d.py` (`GuiLogicTests`, `GeometryAndScreenshotTests`), the GUI-log test in `tests/test_stage_c.py`, and the widget/geometry/close-button tests in `tests/test_model_dropdown.py` (its `fetch_models` backend tests were kept).
+- **Dependencies:** `customtkinter>=5.2` removed from `requirements.txt`; v1.2 deps (`pywebview`, `pythonnet`, Pillow, requests, markdown, pymupdf-lite) intact.
+- **Docs:** added `docs/ROADMAP.md` (v1.3–v1.5 with scope, architecture notes and TDD criteria); rewrote `AGENTS.md` for the PyWebView architecture and removed-legacy policy; updated `docs/README.md`/`CHANGELOG.md`.
+- **Verification:** `py_compile` OK (15 files); full suite **103/103 PASS**; live `py -3.12 src/web_app.py --smoke 3.0` exit **0** with `{"mode":"real","ready":true,"version":"1.2.0","ytdlp":"2026.11.23","presets":5,"library":0,"configKeys":16,"errors":[]}`; `data/webview/` cleaned up; no root `error.log`.
+- **Pre-push audit:** 81 tracked files; zero tracked `data/config.json`, `data/archive.txt`, `data/prompts.json`, `data/webview/`, `Output/`, `.env`, `error.log`, `dist/*.zip`, `frontend/node_modules/`, or `frontend/dist/`; zero tracked files > 10 MB.

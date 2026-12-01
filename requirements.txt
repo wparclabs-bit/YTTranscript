@@ -1,7 +1,5 @@
 # Runtime dependencies for YTTranscript v1.2 (no AI SDKs, no heavy binaries)
 # Install with: py -3.12 -m pip install -r requirements.txt
-# v1.1 CustomTkinter shell stays until the Stage 4 cutover.
-customtkinter>=5.2
 Pillow>=10
 requests>=2.31
 markdown==3.11.4

@@ -5,23 +5,25 @@ Deliverable folder name: **`YTTranscript`**
 
 ## Read in this order
 
-1. [`../AGENTS.md`](../AGENTS.md) — guardrails: portable storage, zero heavy dependencies, anti-429, Windows subprocess/UI rules, v1.1 closure and v1.2 branch rules (§6).
-2. [`portable_windows_11_youtube_transcript_downloader_prd.md`](portable_windows_11_youtube_transcript_downloader_prd.md) — original PRD (v1.0-era normative text; header notes which parts are superseded).
-3. [`PRD_v1.1_AI_Summary.md`](PRD_v1.1_AI_Summary.md) — normative v1.1 spec: AI summary, pure-Python PDF, schemas, UI and stage scope (delivered/closed).
-4. [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) — decisions resolved after the original PRD was frozen (Rounds 1–8 plus v1.1 pivot, closure and v1.2 direction).
-5. [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) — original build plan, v1.1 stage summary and v1.2 planned phases.
-6. [`adr/`](adr/) — 5 architectural decision records, each annotated with its v1.1/v1.2 status.
-7. [`PROGRESS.md`](PROGRESS.md) — authoritative stage status, verification detail and "Resume here".
-8. [`V1_2_UI_INVENTORY.md`](V1_2_UI_INVENTORY.md) — zero-feature-loss baseline for the PyWebView + React redesign.
-9. [`../CHANGELOG.md`](../CHANGELOG.md) — release record, v1.1 checksum and v1.2 placeholder.
+1. [`../AGENTS.md`](../AGENTS.md) — current PyWebView architecture, removed legacy policy, invariants and commands.
+2. [`ROADMAP.md`](ROADMAP.md) — approved v1.3–v1.5 milestones and the milestone kickoff checklist.
+3. [`portable_windows_11_youtube_transcript_downloader_prd.md`](portable_windows_11_youtube_transcript_downloader_prd.md) — original PRD (v1.0-era normative text; header notes which parts are superseded).
+4. [`PRD_v1.1_AI_Summary.md`](PRD_v1.1_AI_Summary.md) — normative v1.1 spec: AI summary, pure-Python PDF, schemas, UI and stage scope (delivered/closed).
+5. [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) — decisions resolved after the original PRD was frozen (Rounds 1–8 plus v1.1 pivot, closure and v1.2 direction).
+6. [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) — original build plan, v1.1 stage summary and v1.2 phases (historical).
+7. [`adr/`](adr/) — 5 architectural decision records, each annotated with its v1.1/v1.2 status.
+8. [`PROGRESS.md`](PROGRESS.md) — authoritative stage status, verification detail and "Resume here".
+9. [`V1_2_UI_INVENTORY.md`](V1_2_UI_INVENTORY.md) — zero-feature-loss contract for the PyWebView + React Studio.
+10. [`../CHANGELOG.md`](../CHANGELOG.md) — release records and checksums.
 
 ## Current status (2026-12-02)
 
-- **v1.1 is closed and frozen** on `main` at `c4116cd`, annotated tag `v1.1`. No remote configured; nothing pushed.
-- **Release artifact:** `dist/YTTranscript-v1.1-Portable-win64.zip` — 73,177,722 bytes, `testzip()` clean, SHA-256 `c8cf84dcad9060e07ca2a4d97a20a17c9606d4882460a80642ea53e938bffbb3`.
-- **Verification:** `py -3.12 -m py_compile` OK (13 `src/*.py`); `py -3.12 -m unittest discover -s tests -p "test*.py"` **97/97 PASS**, zero skips.
+- **v1.1 is closed and frozen** at `c4116cd`, annotated tag `v1.1`. Artifact: `dist/YTTranscript-v1.1-Portable-win64.zip` — 73,177,722 bytes, SHA-256 `c8cf84dc…bb3`.
+- **v1.2 released (2026-12-02):** Warm Editorial PyWebView + React Studio on `main`, annotated tag `v1.2`. Artifact: `dist/YTTranscript-v1.2-Portable-win64.zip` — 76,674,754 bytes, SHA-256 `63a951f1…e1dc`; both ZIPs are `testzip()` clean.
+- **Post-v1.2 housekeeping:** the v1.1 CustomTkinter UI (`src/gui.py`) is permanently removed and `customtkinter` is no longer installed; backend suite **103/103 PASS**; live `--smoke 3.0` reports `mode=real, ready=true, errors=[]`.
 - **Shipped behaviour:** one rich `.md` per video with a `## Verbatim Transcript` section, optional thumbnail, AI summaries in `Output/<Channel>/Summary/`, and a pure-Python PyMuPDF PDF with PNG Mermaid cards. `.txt`/`.srt` exports were removed (decisions Rounds 7–8).
-- **v1.2 released (2026-12-02):** Warm Editorial PyWebView + React Studio merged into `main` and tagged `v1.2`; tag `v1.1` and both release ZIPs are recorded in `PROGRESS.md`/`CHANGELOG.md`. `V1_2_UI_INVENTORY.md` remains the zero-feature-loss contract.
+- **Next:** [`ROADMAP.md`](ROADMAP.md) — v1.3 Studio Editing & Knowledge Search, then v1.4 and v1.5.
+- No remote is configured; nothing has been pushed.
 
 ## Conventions
 

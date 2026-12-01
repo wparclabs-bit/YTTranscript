@@ -1,7 +1,7 @@
 """Entry point for the portable YTTranscript desktop application.
 
-v1.2 launches the PyWebView React Studio. DPI awareness is enabled before any
-window is created; the v1.1 CustomTkinter GUI is intentionally not imported.
+Launches the PyWebView React Studio. DPI awareness is enabled before any window
+is created; the removed v1.1 CustomTkinter GUI is never imported.
 CLI flags (``--dev-url``, ``--smoke``, ``--smoke-out``) are forwarded to
 ``web_app.run``.
 """
@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         _ensure_standard_streams()
         enable_dpi_awareness()
-        import web_app  # imported after DPI setup; no tkinter/customtkinter here
+        import web_app  # imported after DPI setup; no legacy GUI import here
 
         return web_app.run(argv)
     except Exception as exc:

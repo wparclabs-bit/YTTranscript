@@ -162,45 +162,6 @@ class SingleWarningTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(logs, ["[WARN] PDF failed"])
 
-    def test_gui_pdf_failure_emits_one_clean_warning(self):
-        import gui  # noqa: E402  (Tk import deferred)
-
-        emitted: list[tuple[str, str]] = []
-
-        class FakeApp:
-            closed = False
-            ai_log = object()
-
-            def schedule(self, callback):
-                callback()
-
-            def _append_to(self, widget, message, level="OK"):
-                emitted.append((message, level))
-
-            def set_ai_status(self, *args, **kwargs):
-                pass
-
-            def _summary_finished(self, counts):
-                pass
-
-        worker = gui.SummaryWorker(
-            FakeApp(), [Path("summary.md")],
-            {"ai_export_pdf": True, "ai_selected_preset": None}, None, None,
-            __import__("threading").Event(),
-        )
-        failure = pdf_exporter.PdfExportResult(False, None, "[WARN] PDF export failed")
-        with patch.object(
-            gui.summarizer, "summarize_file",
-            return_value=types.SimpleNamespace(
-                status="success", summary_path=Path("summary.md"), message=""
-            ),
-        ), patch.object(gui.pdf_exporter, "export_markdown_to_pdf", return_value=failure):
-            worker.run()
-        pdf_lines = [item for item in emitted if "PDF export failed" in item[0]]
-        self.assertEqual(len(pdf_lines), 1)
-        self.assertTrue(pdf_lines[0][0].startswith("[PDF] "))
-        self.assertNotIn("[WARN]", pdf_lines[0][0])
-
 
 class PurePdfTests(unittest.TestCase):
     def setUp(self):

@@ -1,4 +1,4 @@
-"""Stage D tests — shared job lock, cooldown pipeline, tab logic and geometry."""
+"""Stage D tests - shared job lock and post-download cooldown pipeline."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
@@ -155,163 +154,6 @@ class PostDownloadAiTests(unittest.TestCase):
         self.assertEqual(orchestration.coerce_chunk_limit("999999"), 120000)
         self.assertEqual(orchestration.coerce_chunk_limit(10), 8000)
         self.assertEqual(orchestration.coerce_chunk_limit("45000"), 45000)
-
-
-@unittest.skipUnless(sys.platform == "win32", "Tk logic check runs on the Windows desktop")
-class GuiLogicTests(unittest.TestCase):
-    def setUp(self):
-        import config_manager
-        import gui
-        import prompt_manager as pm
-
-        self.gui = gui
-        prompt_file = Path(tempfile.gettempdir()) / "stage_d_logic_prompts.json"
-        for patcher in (
-            patch.object(gui, "load_config", return_value=(dict(config_manager.DEFAULT_CONFIG), [])),
-            patch.object(gui, "read_archive", return_value=set()),
-            patch.object(gui, "save_config", side_effect=lambda config: dict(config)),
-            patch.object(pm, "PROMPTS_PATH", prompt_file),
-        ):
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        self.addCleanup(prompt_file.unlink, missing_ok=True)
-        self.app = gui.App(perform_version_check=False)
-        self.addCleanup(self.app.on_close)
-
-    def test_preset_select_save_and_reset(self):
-        self.app.on_ai_preset("Executive Brief")
-        self.assertIn("Executive Brief", self.app.prompt_text.get("1.0", "end"))
-        with patch.object(self.gui.prompt_manager, "update_preset") as update:
-            self.app.on_save_prompt()
-        self.assertEqual(update.call_args.args[0], "brief")
-        with patch.object(self.gui.prompt_manager, "reset_preset") as reset:
-            self.app.on_reset_prompt()
-        self.assertEqual(reset.call_args.args[0], "brief")
-
-    def test_secret_never_appears_in_gui_logs_or_status(self):
-        self.app.config["ai_api_key"] = SENTINEL
-        self.app._append_to(self.app.ai_log, f"provider said {SENTINEL}")
-        self.app._connection_finished(False, f"connection failed with {SENTINEL}")
-        combined = (
-            self.app.ai_log.get("1.0", "end")
-            + self.app.connection_status_label.cget("text")
-        )
-        self.assertNotIn(SENTINEL, combined)
-
-    def test_overlapping_starts_are_rejected(self):
-        self.assertTrue(self.app.job_controller.try_acquire("summary"))
-        with patch.object(self.gui.updater, "verify_and_replace") as verify:
-            self.app.on_update()
-        verify.assert_not_called()
-        self.assertIsNone(self.app.update_thread)
-        self.app.job_controller.release("summary")
-
-    def test_unsaved_prompt_text_is_passed_to_worker(self):
-        transcript = Path(tempfile.gettempdir()) / "stage_d_logic.md"
-        transcript.write_text("# t", encoding="utf-8")
-        self.addCleanup(transcript.unlink, missing_ok=True)
-        self.app.ai_selection = [transcript]
-        self.app.prompt_text.delete("1.0", "end")
-        self.app.prompt_text.insert("1.0", "EDITED PROMPT")
-        captured: dict[str, object] = {}
-
-        class FakeWorker:
-            def __init__(self, app, paths, config, preset_key, custom_prompt, cancel_event):
-                captured["custom_prompt"] = custom_prompt
-                captured["paths"] = paths
-
-            def start(self):
-                pass
-
-        with patch.object(self.gui, "SummaryWorker", FakeWorker):
-            self.app.on_generate()
-        self.assertEqual(captured["custom_prompt"], "EDITED PROMPT")
-        self.assertEqual(captured["paths"], [transcript])
-        self.app.job_controller.release("summary")
-
-
-@unittest.skipUnless(sys.platform == "win32", "Tk geometry check runs on the Windows desktop")
-class GeometryAndScreenshotTests(unittest.TestCase):
-    """Real Tk: 3 tabs at 1100x720 and 960x640, plus six PNG captures."""
-
-    def test_tabs_are_unclipped_at_both_sizes_and_capture_screenshots(self):
-        import config_manager
-        import gui
-        import prompt_manager as pm
-
-        shots = Path(__file__).resolve().parents[1] / "data" / "temp" / "stage_d_screenshots"
-        shots.mkdir(parents=True, exist_ok=True)
-        prompt_file = Path(tempfile.gettempdir()) / "stage_d_test_prompts.json"
-        patchers = [
-            patch.object(gui, "load_config", return_value=(dict(config_manager.DEFAULT_CONFIG), [])),
-            patch.object(gui, "read_archive", return_value=set()),
-            patch.object(pm, "PROMPTS_PATH", prompt_file),
-        ]
-        for patcher in patchers:
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        self.addCleanup(prompt_file.unlink, missing_ok=True)
-
-        app = gui.App(perform_version_check=False)
-        self.addCleanup(app.on_close)
-        app.attributes("-topmost", True)
-        app.deiconify()
-        app.lift()
-        app.focus_force()
-        queried = app.tk.call("wm", "minsize", app._w)
-        self.assertEqual(tuple(int(value) for value in queried), (960, 640))
-
-        groups = {
-            "Download Queue": ["url_text", "start_button", "auto_check", "preset_menu", "activity_log"],
-            "Settings & Maintenance": [
-                "min_entry", "api_base_entry", "api_key_entry", "model_entry",
-                "chunk_entry", "test_button", "pdf_check", "update_button",
-            ],
-            "AI Summary": ["ai_preset_menu", "prompt_text", "generate_button", "overwrite_check", "ai_log"],
-        }
-        import time
-        from PIL import ImageGrab
-
-        for width, height in ((1100, 720), (960, 640)):
-            app.geometry(f"{width}x{height}")
-            app.deiconify()
-            app.lift()
-            app.focus_force()
-            app.update_idletasks()
-            app.update()
-            for tab_name, attributes in groups.items():
-                app.tabs.set(tab_name)
-                app.update_idletasks()
-                app.update()
-                time.sleep(0.2)  # let Tk map the newly raised tab before capture
-                app.update()
-                self.assertLess(
-                    app.tabs._segmented_button.winfo_y(), 80,
-                    f"tab strip drifted down on {tab_name}",
-                )
-                window_right = app.winfo_rootx() + app.winfo_width()
-                window_bottom = app.winfo_rooty() + app.winfo_height()
-                scroll_right = app.settings_scroll.winfo_rootx() + app.settings_scroll.winfo_width()
-                for attribute in attributes:
-                    widget = getattr(app, attribute)
-                    self.assertNotEqual(widget.winfo_manager(), "", f"{attribute} is not mapped")
-                    self.assertGreater(widget.winfo_width(), 0, attribute)
-                    self.assertGreater(widget.winfo_height(), 0, attribute)
-                    right = widget.winfo_rootx() + widget.winfo_width()
-                    bottom = widget.winfo_rooty() + widget.winfo_height()
-                    limit_x = scroll_right if tab_name == "Settings & Maintenance" else window_right
-                    self.assertLessEqual(right, limit_x + 2, f"{attribute} clips horizontally")
-                    if tab_name != "Settings & Maintenance":
-                        self.assertLessEqual(bottom, window_bottom + 2, f"{attribute} clips vertically")
-
-                filename = f"stage_d_{tab_name.split()[0].lower()}_{width}x{height}.png"
-                ImageGrab.grab(
-                    bbox=(
-                        app.winfo_rootx(), app.winfo_rooty(),
-                        window_right, window_bottom,
-                    )
-                ).save(shots / filename)
-        self.assertEqual(len(list(shots.glob("stage_d_*.png"))), 6)
 
 
 if __name__ == "__main__":

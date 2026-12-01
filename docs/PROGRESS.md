@@ -463,3 +463,16 @@
 - **Verification:** `py -3.12 -m py_compile` OK (13 files); full suite **97/97 PASS** (+3 new hotfix TDD cases). Live smoke (`320x1600` tall TD + two `900x320` compact LR diagrams + `$B/L$` prose): valid **6,593,990-byte** PDF; `5. Diagram Alur` on page 1 with the tall card bbox **589.2 pt** high; both compact cards on page 2 at **200.3 pt** each; `min x0 = 54.0`; `B/L`/`$50`/`$100` visible, no raw `$B/L$`; zero `error.log` bytes added.
 - **Release rebuild:** `py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec` + `py -3.12 scripts/package_portable.py` → `dist/YTTranscript-v1.1-Portable-win64.zip` **73,177,722 bytes**, `testzip()` clean; 1,065 files / 124.0 MiB; 6 fonts at portable root, no `assets/js/`, no user state, no `src/`/`tests/`/`docs/`.
 
+
+---
+
+## v1.1 — Closed / Released — **2026-12-02**
+
+- **Status:** frozen baseline on `main`. `v1.1` is the final annotated tag; no further feature work will land on this line. Next work happens on `feat/v1.2-ui-studio`.
+- **Final verification:** `py -3.12 -m py_compile` OK (13 `src/*.py`); `py -3.12 -m unittest discover -s tests -p "test*.py"` **97/97 PASS**, zero skips. Working tree clean; stale gitignored `error.log` removed from the repo root.
+- **Milestones:** portable Windows 11 YouTube transcript downloader (v1.0 baseline); AI Summary with 5 presets, Map-Reduce, secret-scrubbed errors and single-job lock (v1.1 Stages A–E); pure-Python PyMuPDF exporter with PNG Mermaid (`mermaid.ink` → `kroki.io` → styled-code fallback), one-shot LLM repair, preset auto-refresh, atomic composited diagram cards, and portable packaging (pivot Stages 1–8); final full-width card canvas and tall vertical flowchart scaling hotfix on `main`.
+- **Release artifact:** `dist/YTTranscript-v1.1-Portable-win64.zip` — **73,177,722 bytes**, `zipfile.testzip()` clean.
+- **SHA-256:** `c8cf84dcad9060e07ca2a4d97a20a17c9606d4882460a80642ea53e938bffbb3`
+- **Hygiene:** 1,065 files / 124.0 MiB in `dist/YTTranscript/`; 6 fonts at portable root; no `assets/js/`, no `config.json`/`prompts.json`/`error.log`/`archive.txt`, no `src/`/`tests/`/`docs/`, no heavy optional deps.
+- **Known limitation:** live `mermaid.ink`/`kroki.io` were unreachable during development; PNG rendering was validated with mocked `scale=2` fixtures plus exact URL/theme unit assertions.
+- **Remote:** none configured (`git remote -v` empty); no push performed.

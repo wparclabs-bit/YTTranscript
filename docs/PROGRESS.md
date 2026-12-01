@@ -441,3 +441,14 @@
 - **Verification:** `py -3.12 -m py_compile` OK (13 files); full suite **94/94 PASS** (+3 new Stage 8 TDD cases). Live smoke (long text + `## 5. Diagram` + 3 compact diagrams + `×` and `$gr\rightarrow50,7~USD/kg$`) rendered a valid **3,570,375-byte** PDF: `5. Diagram` on page 2 with all 3 cards, every card ~141 pt tall (title banner composited), `Persentase x total`, `gr -> 50,7 USD/kg -> 50.700`, `$50`/`$100` preserved, `min x0 = 54.0`, zero `error.log` bytes added.
 - **Stop gate:** one commit on `feat/AI-Summary`; no merge to `main`, no tag move, no push.
 
+---
+
+## v1.1 — Final release record — **done**
+
+- **Scope:** this section closes out the pure-Python PDF pivot and AI-summary work on `feat/AI-Summary` before the final merge to `main`.
+- **Pivot commits:** Stage 1 `033419f` (docs/spec alignment), Stage 2 `219d4be` (pure-Python PyMuPDF runtime, PNG Mermaid, scrubbed `error.log`), Stage 3 `f54d537` (packaging, drop Edge JS + heavy extras).
+- **Refinement commits:** Stage 4 `f42b7c2` (per-diagram titles, orphan heading guard, prompt/layout polish), Stage 5 `9aa4b4d` (PDF margins, Mermaid sanitizer, page guards), Stage 6 `22bd183` (high-DPI theme, one-shot LLM repair, preset auto-refresh), Stage 7 `ca9f879` (bound bold/plain titles, literal single-quote fix, compact pagination), Stage 8 `ccb31ee` (atomic composited diagram cards, diagram-section heading guard, full math/LaTeX cleanup).
+- **Final verification:** `py -3.12 -m py_compile` on all 13 `src/*.py` OK; full suite `py -3.12 -m unittest discover -s tests -p "test*.py"` **94/94 PASS** with zero skips.
+- **Release artifact:** `dist/YTTranscript-v1.1-Portable-win64.zip` — **73,175,536 bytes**, `testzip()` clean; `dist/YTTranscript/` = 1,065 files / 124.0 MiB. Hygiene: 6 fonts at portable root, no `assets/js/`, no `config.json`/`prompts.json`/`error.log`/`archive.txt`, no `src/`/`tests/`/`docs/`, no onnx/pandas/pyarrow. Frozen exe embeds the Stage 8 compositor and heading guard.
+- **Known limitation:** live `mermaid.ink`/`kroki.io` endpoints were unreachable in this environment; PNG rendering was verified with mocked `scale=2` fixtures and exact URL/theme unit assertions. Live rendering still needs a network-enabled machine.
+

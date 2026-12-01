@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clipboard,
+  FolderOpen,
   ListChecks,
   Pause,
   Play,
@@ -23,6 +24,7 @@ type LivePipelineProps = {
   onCopyLogs: () => void;
   onClearLogs: () => void;
   onNewBatch: () => void;
+  onOpenResult: (path?: string) => void;
 };
 
 const DOWNLOAD_STAGES = [
@@ -73,6 +75,7 @@ export function LivePipeline({
   onCopyLogs,
   onClearLogs,
   onNewBatch,
+  onOpenResult,
 }: LivePipelineProps) {
   if (!job) {
     return (
@@ -98,6 +101,8 @@ export function LivePipeline({
   const running = ["running", "paused", "cancelling"].includes(job.status);
   const finished = ["done", "cancelled", "error"].includes(job.status);
   const counts = job.counts ?? { success: 0, skipped: 0, failed: 0, cancelled: 0 };
+  const canOpenResult =
+    job.status === "done" && (Boolean(job.result_dir) || (counts.success ?? 0) > 0);
 
   return (
     <div className="mx-auto w-full max-w-[980px] px-8 py-8">
@@ -140,8 +145,23 @@ export function LivePipeline({
             </Button>
           ) : null}
           {finished ? (
-            <Button size="sm" variant="primary" icon={<Play className="h-3.5 w-3.5" />} onClick={onNewBatch}>
+            <Button
+              size="sm"
+              variant={canOpenResult ? "secondary" : "primary"}
+              icon={<Play className="h-3.5 w-3.5" />}
+              onClick={onNewBatch}
+            >
               New Batch
+            </Button>
+          ) : null}
+          {canOpenResult ? (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<FolderOpen className="h-3.5 w-3.5" />}
+              onClick={() => onOpenResult(job.result_dir)}
+            >
+              Open Result Folder
             </Button>
           ) : null}
         </div>

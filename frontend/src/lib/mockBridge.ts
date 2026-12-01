@@ -188,6 +188,15 @@ export class MockBridge implements Bridge {
         stage_label: label,
         progress,
         counts: { success: doneCount, skipped: 0, failed: 0, cancelled: 0 },
+        ...(stage === "done"
+          ? {
+              result_dir: "D:\\WingAI\\Projects\\YT-Transcript\\Output\\Ekspor Indonesia",
+              result_path:
+                total === 1
+                  ? "D:\\WingAI\\Projects\\YT-Transcript\\Output\\Ekspor Indonesia\\Transcript\\2026-12-02 - Panduan Ekspor.md"
+                  : undefined,
+            }
+          : {}),
       });
       if (stage === "downloading") this.log("OK", "yt-dlp", "Captions saved; native language track selected.");
       if (stage === "cooldown") this.log("WAIT", "queue", "Cooling down 62s to prevent HTTP 429.");
@@ -286,6 +295,15 @@ export class MockBridge implements Bridge {
         current_title: "Panduan Ekspor: Incoterms & Dokumen",
         stage, stage_label: label, progress,
         counts: { success: doneCount, skipped: 0, failed: 0, cancelled: 0 },
+        ...(stage === "done"
+          ? {
+              result_dir: "D:\\WingAI\\Projects\\YT-Transcript\\Output\\Ekspor Indonesia\\Summary",
+              result_path:
+                total === 1
+                  ? "D:\\WingAI\\Projects\\YT-Transcript\\Output\\Ekspor Indonesia\\Summary\\2026-12-02 - Panduan Ekspor.md"
+                  : undefined,
+            }
+          : {}),
       });
       if (stage === "summarizing") this.log("AI", "summary", `${preset.name}: chunk ${doneCount}/${total} complete.`);
       if (stage === "exporting_pdf" && exportPdf) this.log("AI", "pdf", "PDF exported with one-shot Mermaid repair enabled.");
@@ -459,6 +477,11 @@ export class MockBridge implements Bridge {
 
   async open_output_folder(): Promise<Envelope<{ path: string }>> {
     return ok({ path: "Output" });
+  }
+
+  async open_result_folder(path?: string): Promise<Envelope<{ path: string }>> {
+    await delay(60);
+    return ok({ path: path || "D:\\WingAI\\Projects\\YT-Transcript\\Output" });
   }
 
   async open_archive_file(): Promise<Envelope<{ path: string }>> {

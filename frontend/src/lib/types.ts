@@ -80,6 +80,8 @@ export type JobState = {
   progress: number;
   paused: boolean;
   counts: JobCounts;
+  result_dir?: string;
+  result_path?: string;
   ytdlp_version?: string;
   message?: string;
 };
@@ -162,6 +164,7 @@ export type Bridge = {
   update_ytdlp(): Promise<Envelope<{ started: boolean }>>;
   clear_archive(): Promise<Envelope<{ archive_count: number }>>;
   open_output_folder(): Promise<Envelope<{ path: string }>>;
+  open_result_folder(path?: string): Promise<Envelope<{ path: string }>>;
   open_archive_file(): Promise<Envelope<{ path: string }>>;
   open_path(path: string): Promise<Envelope<{ path: string }>>;
   reveal_in_explorer(path: string): Promise<Envelope<{ path: string }>>;

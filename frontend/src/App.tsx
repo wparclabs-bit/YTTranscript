@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FolderOpen, X } from "lucide-react";
 import { Rail } from "./components/Rail";
-import { Toast } from "./components/ui";
+import { Button, IconButton, Toast } from "./components/ui";
 import { getBridge } from "./lib/bridge";
 import type {
   Bootstrap,
@@ -44,6 +45,7 @@ export default function App() {
   const [logsExpanded, setLogsExpanded] = useState(initialLogs);
   const [unread, setUnread] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const [completionDismissed, setCompletionDismissed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(Boolean(initialSettings));
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
     initialSettings ?? "ai",
@@ -137,6 +139,12 @@ export default function App() {
   }, [bridge, loadLibrary]);
 
   useEffect(() => {
+    if (job && ["running", "paused", "cancelling"].includes(job.status)) {
+      setCompletionDismissed(false);
+    }
+  }, [job]);
+
+  useEffect(() => {
     const timer = window.setTimeout(() => {
       bridge.inspect_urls(urls).then((result) => {
         if (result.ok && result.data) setDetected(result.data.detected_count);
@@ -205,6 +213,20 @@ export default function App() {
   }, [bootstrap, library.length, bridge]);
 
   const selectedItem = library.find((item) => item.id === selectedId) ?? null;
+
+  const completedJob =
+    job && job.job !== "update" && job.status === "done" &&
+    (Boolean(job.result_dir) || (job.counts?.success ?? 0) > 0)
+      ? job
+      : null;
+  const showCompletionBanner = Boolean(
+    completedJob && view !== "pipeline" && !completionDismissed,
+  );
+
+  const openResultFolder = async (path?: string) => {
+    const result = await bridge.open_result_folder(path);
+    if (!result.ok) notify(result.error ?? "Could not open the result folder");
+  };
 
   const startBatch = async () => {
     const result = await bridge.start_download_batch(urls, {
@@ -342,6 +364,7 @@ export default function App() {
                 onCopyLogs={copyLogs}
                 onClearLogs={() => setLogs([])}
                 onNewBatch={() => setView("batch")}
+                onOpenResult={openResultFolder}
               />
             ) : null}
             {view === "manual" ? (
@@ -389,6 +412,32 @@ export default function App() {
       />
 
       <Toast message={toast} />
+
+      {showCompletionBanner && completedJob ? (
+        <div className="toast-enter fixed bottom-5 left-5 z-[60] flex max-w-[440px] flex-wrap items-center gap-3 rounded-xl border border-subtle bg-surface px-4 py-3 shadow-lg">
+          <div className="min-w-0">
+            <div className="text-[12.5px] font-semibold text-ink">
+              {completedJob.job === "summary" ? "Summary finished" : "Batch finished"}
+            </div>
+            <div className="mt-0.5 max-w-[250px] truncate text-[11px] text-muted">
+              {completedJob.result_dir ?? "Results are ready in the output folder"}
+            </div>
+          </div>
+          <div className="ml-auto flex items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<FolderOpen className="h-3.5 w-3.5" />}
+              onClick={() => openResultFolder(completedJob.result_dir)}
+            >
+              Open Result Folder
+            </Button>
+            <IconButton label="Dismiss" onClick={() => setCompletionDismissed(true)}>
+              <X className="h-3.5 w-3.5" />
+            </IconButton>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

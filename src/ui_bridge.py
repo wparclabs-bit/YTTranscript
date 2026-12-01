@@ -148,8 +148,10 @@ class UiBridge:
         current_title: str = "",
         progress: float = 0.0,
         counts: dict[str, int] | None = None,
+        result_dir: str | None = None,
+        result_path: str | None = None,
     ) -> None:
-        self.emit("job_state", {
+        payload: dict[str, Any] = {
             "job": job,
             "status": status,
             "active_index": active_index,
@@ -160,7 +162,42 @@ class UiBridge:
             "progress": max(0.0, min(1.0, progress)),
             "paused": self._pause_event.is_set(),
             "counts": counts or {},
-        })
+        }
+        if result_dir:
+            payload["result_dir"] = result_dir
+        if result_path:
+            payload["result_path"] = result_path
+        self.emit("job_state", payload)
+
+    def _result_location(self, produced: Any) -> dict[str, str]:
+        """Resolve ``result_dir``/``result_path`` from the files a job wrote."""
+        files: list[Path] = []
+        for item in produced or ():
+            if not item:
+                continue
+            try:
+                files.append(Path(item).resolve())
+            except (OSError, ValueError):
+                continue
+        directories: list[Path] = []
+        for path in files:
+            directory = path if path.is_dir() else path.parent
+            if directory not in directories:
+                directories.append(directory)
+        if not directories:
+            return {}
+        if len(directories) == 1:
+            result_dir = directories[0]
+        else:
+            try:
+                result_dir = Path(os.path.commonpath([str(item) for item in directories]))
+            except (OSError, ValueError):
+                result_dir = resolve_output_dir(self.config).resolve()
+        payload = {"result_dir": str(result_dir)}
+        files_only = [path for path in files if path.is_file()]
+        if len(files_only) == 1 and files_only[0].parent == result_dir:
+            payload["result_path"] = str(files_only[0])
+        return payload
 
     def _spawn(self, target: Callable[[], None]) -> None:
         thread = self._thread_factory(target=target, daemon=True)
@@ -273,6 +310,7 @@ class UiBridge:
 
     def _run_download(self, video_ids: list[str], config: dict[str, Any]) -> None:
         counts = {"success": 0, "skipped": 0, "failed": 0, "cancelled": 0}
+        produced: list[str] = []
         cookies = str(config.get("cookies_path") or "")
         total = len(video_ids)
         try:
@@ -330,6 +368,7 @@ class UiBridge:
                 counts["success"] += 1
                 saved = result.get("md")
                 if saved:
+                    produced.append(str(saved))
                     self._log("OK", "download", f"Saved: {Path(saved).name}")
                 self.emit("library_updated", {"reason": "download"})
                 self._stage("download", "done", total=total, active_index=index,
@@ -352,6 +391,7 @@ class UiBridge:
                             progress_cb=lambda msg: self._log("AI", "summary", msg),
                             log_cb=lambda msg: self._log("WARN" if str(msg).startswith("[WARN]") else "AI", "summary", msg),
                             cancel_event=self._cancel_event,
+                            on_summary=lambda path: produced.append(str(path)),
                         )
                         self.emit("library_updated", {"reason": "auto-summary"})
 
@@ -363,8 +403,9 @@ class UiBridge:
                     self._cooldown(config)
 
             final = "cancelled" if self._cancel_event.is_set() else "done"
+            extra = self._result_location(produced) if final == "done" else {}
             self._stage("download", final, status=final, total=total,
-                        progress=1.0 if final == "done" else 0.0, counts=counts)
+                        progress=1.0 if final == "done" else 0.0, counts=counts, **extra)
         except Exception as exc:
             self._log("ERROR", "download", self._scrub(exc))
             self._stage("download", "error", status="error", counts=counts)
@@ -459,6 +500,7 @@ class UiBridge:
         export_pdf: bool,
     ) -> None:
         counts = {"success": 0, "skipped": 0, "failed": 0, "cancelled": 0}
+        produced: list[str] = []
         try:
             results = summarizer.summarize_paths(
                 paths,
@@ -476,6 +518,8 @@ class UiBridge:
             counts = self._summary_counts(results)
             for index, result in enumerate(results, start=1):
                 summary_path = getattr(result, "summary_path", None)
+                if getattr(result, "status", "") == "success" and summary_path:
+                    produced.append(str(summary_path))
                 if (
                     export_pdf
                     and getattr(result, "status", "") == "success"
@@ -493,8 +537,9 @@ class UiBridge:
                     if not getattr(pdf, "ok", False):
                         self._log("WARN", "pdf", getattr(pdf, "message", "PDF export failed"))
             final = "cancelled" if self._ai_cancel_event.is_set() else "done"
+            extra = self._result_location(produced) if final == "done" else {}
             self._stage("summary", final, status=final, total=len(results),
-                        progress=1.0 if final == "done" else 0.0, counts=counts)
+                        progress=1.0 if final == "done" else 0.0, counts=counts, **extra)
         except Exception as exc:
             self._log("ERROR", "summary", self._scrub(exc))
             self._stage("summary", "error", status="error", counts=counts)
@@ -529,8 +574,9 @@ class UiBridge:
             )
             if getattr(pdf, "ok", False):
                 self._log("OK", "pdf", f"PDF exported: {getattr(pdf, 'pdf_path', '')}")
+                extra = self._result_location([getattr(pdf, "pdf_path", None)])
                 self._stage("summary", "done", status="done", total=1,
-                            active_index=1, current_title=path.stem, progress=1.0)
+                            active_index=1, current_title=path.stem, progress=1.0, **extra)
                 self.emit("library_updated", {"reason": "pdf"})
             else:
                 message = getattr(pdf, "message", "PDF export failed")
@@ -699,6 +745,40 @@ class UiBridge:
         try:
             os.startfile(str(resolve_output_dir(self.config)))
             return self._ok({"path": str(resolve_output_dir(self.config))})
+        except Exception as exc:
+            return self._err(exc)
+
+    def _allowed_shell_roots(self) -> list[Path]:
+        """Configured Output/ plus any folder the user picked in this session."""
+        roots: list[Path] = []
+        try:
+            roots.append(resolve_output_dir(self.config).resolve())
+        except OSError:
+            pass
+        for root in self._allowed_read_roots:
+            try:
+                resolved = Path(root).resolve()
+            except OSError:
+                continue
+            # A picked file authorises browsing its containing folder.
+            roots.append(resolved.parent if resolved.is_file() else resolved)
+        return roots
+
+    def open_result_folder(self, path: str = "") -> dict[str, Any]:
+        """Open the folder holding a finished job's result in Explorer."""
+        try:
+            raw = str(path or "").strip()
+            candidate = Path(raw).resolve() if raw else resolve_output_dir(self.config).resolve()
+            target = candidate.parent if candidate.is_file() else candidate
+            if not target.is_dir():
+                return self._err(f"Folder not found: {target}")
+            roots = self._allowed_shell_roots()
+            if not any(target == root or root in target.parents for root in roots):
+                return self._err(
+                    f"Refusing to open a folder outside the allowed output roots: {target}"
+                )
+            os.startfile(str(target))
+            return self._ok({"path": str(target)})
         except Exception as exc:
             return self._err(exc)
 

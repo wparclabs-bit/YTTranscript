@@ -19,6 +19,7 @@ if str(SRC_DIR) not in sys.path:
 
 import config_manager  # noqa: E402
 import pdf_exporter  # noqa: E402
+import summarizer  # noqa: E402
 import ui_bridge  # noqa: E402
 import web_app  # noqa: E402
 
@@ -46,6 +47,7 @@ EXPECTED_TS_METHODS = {
     "update_ytdlp",
     "clear_archive",
     "open_output_folder",
+    "open_result_folder",
     "open_archive_file",
     "open_path",
     "reveal_in_explorer",
@@ -93,6 +95,7 @@ class BridgeContractTests(unittest.TestCase):
         )
         self.assertEqual(params("test_ai_connection"), ["self", "base_url", "api_key", "model"])
         self.assertEqual(params("export_single_pdf"), ["self", "md_path"])
+        self.assertEqual(params("open_result_folder"), ["self", "path"])
         self.assertEqual(params("open_external_url"), ["self", "url"])
 
 
@@ -227,6 +230,148 @@ class WebAppDistTests(unittest.TestCase):
             with patch.object(web_app.sys, "_MEIPASS", str(bundle), create=True), \
                  patch.object(web_app, "app_root", return_value=Path(temporary) / "nope"):
                 self.assertEqual(web_app.resolve_frontend_dist(), dist)
+
+
+class ImmediateThread:
+    """Deterministic thread double: runs the target synchronously on start()."""
+
+    def __init__(self, target, daemon=True):
+        self._target = target
+
+    def start(self):
+        self._target()
+
+
+class ResultFolderEventTests(unittest.TestCase):
+    """A finished job reports where its results landed (Open Result Folder)."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.output = self.root / "Output"
+        self.summary_dir = self.output / "ChannelA" / "Summary"
+        self.summary_dir.mkdir(parents=True)
+        self.events: list[tuple[str, dict]] = []
+        self.save_patch = patch.object(
+            ui_bridge,
+            "save_config",
+            side_effect=lambda config: config_manager.normalize_config(config)[0],
+        )
+        self.save_patch.start()
+        self.addCleanup(self.save_patch.stop)
+        self.bridge = ui_bridge.UiBridge(
+            config={"output_dir": str(self.output)},
+            emit=lambda kind, payload: self.events.append((kind, payload)),
+            thread_factory=ImmediateThread,
+        )
+
+    def _done_state(self) -> dict:
+        done = [
+            payload
+            for kind, payload in self.events
+            if kind == "job_state" and payload.get("status") == "done"
+        ]
+        self.assertTrue(done, self.events)
+        return done[-1]
+
+    def test_start_summary_batch_reports_single_result_dir_and_path(self):
+        md = self.summary_dir / "2026-12-02 - Alpha [Exhaustive].md"
+        md.write_text("# Summary\n", encoding="utf-8")
+        result = summarizer.SummaryResult(
+            "success", self.root / "input.md", md, "exhaustive", "Exhaustive", 1, "ok"
+        )
+        with patch.object(ui_bridge.summarizer, "summarize_paths", return_value=[result]):
+            response = self.bridge.start_summary_batch(
+                [str(self.root / "input.md")], "exhaustive", export_pdf=False
+            )
+        self.assertTrue(response["ok"], response)
+        state = self._done_state()
+        self.assertEqual(state["result_dir"], str(self.summary_dir.resolve()))
+        self.assertEqual(state["result_path"], str(md.resolve()))
+
+    def test_summary_batch_spanning_directories_uses_common_parent(self):
+        first = self.summary_dir / "2026-12-02 - Alpha [Exhaustive].md"
+        second_dir = self.output / "ChannelB" / "Summary"
+        second_dir.mkdir(parents=True)
+        second = second_dir / "2026-12-02 - Beta [Exhaustive].md"
+        first.write_text("# Summary\n", encoding="utf-8")
+        second.write_text("# Summary\n", encoding="utf-8")
+        results = [
+            summarizer.SummaryResult(
+                "success", self.root / f"input{index}.md", path,
+                "exhaustive", "Exhaustive", 1, "ok",
+            )
+            for index, path in enumerate((first, second))
+        ]
+        with patch.object(ui_bridge.summarizer, "summarize_paths", return_value=results):
+            response = self.bridge.start_summary_batch(
+                [str(self.root / "input0.md"), str(self.root / "input1.md")],
+                "exhaustive",
+                export_pdf=False,
+            )
+        self.assertTrue(response["ok"], response)
+        state = self._done_state()
+        self.assertEqual(state["result_dir"], str(self.output.resolve()))
+        self.assertNotIn("result_path", state)
+
+    def test_export_single_pdf_reports_result_dir_and_path(self):
+        md = self.summary_dir / "2026-12-02 - Alpha [Exhaustive].md"
+        md.write_text("# Summary\n", encoding="utf-8")
+        pdf = md.with_suffix(".pdf")
+        pdf.write_bytes(b"%PDF-1.4\n%fake\n")
+        success = pdf_exporter.PdfExportResult(True, pdf, "ok")
+        with patch.object(ui_bridge.pdf_exporter, "export_markdown_to_pdf", return_value=success):
+            response = self.bridge.export_single_pdf(str(md))
+        self.assertTrue(response["ok"], response)
+        state = self._done_state()
+        self.assertEqual(state["result_dir"], str(self.summary_dir.resolve()))
+        self.assertEqual(state["result_path"], str(pdf.resolve()))
+
+
+class OpenResultFolderTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.output = self.root / "Output"
+        self.summary_dir = self.output / "ChannelA" / "Summary"
+        self.summary_dir.mkdir(parents=True)
+        self.summary_md = self.summary_dir / "2026-12-02 - Alpha [Exhaustive].md"
+        self.summary_md.write_text("# Summary\n", encoding="utf-8")
+        self.external = self.root / "external"
+        self.external.mkdir()
+
+    def test_open_result_folder_opens_allowed_dirs_and_rejects_outside(self):
+        bridge = ui_bridge.UiBridge(
+            config={"output_dir": str(self.output)},
+            dialog_handler=lambda kind: [str(self.external)],
+        )
+        with patch.object(ui_bridge.os, "startfile", create=True) as startfile:
+            allowed = bridge.open_result_folder(str(self.summary_dir))
+            self.assertTrue(allowed["ok"], allowed)
+            startfile.assert_called_once_with(str(self.summary_dir.resolve()))
+
+            startfile.reset_mock()
+            as_file = bridge.open_result_folder(str(self.summary_md))
+            self.assertTrue(as_file["ok"], as_file)
+            startfile.assert_called_once_with(str(self.summary_dir.resolve()))
+
+            startfile.reset_mock()
+            default = bridge.open_result_folder()
+            self.assertTrue(default["ok"], default)
+            startfile.assert_called_once_with(str(self.output.resolve()))
+
+            startfile.reset_mock()
+            picked = bridge.pick_transcript_folder()
+            self.assertTrue(picked["ok"], picked)
+            self.assertTrue(bridge.open_result_folder(str(self.external))["ok"])
+            startfile.assert_called_once_with(str(self.external.resolve()))
+
+            startfile.reset_mock()
+            denied = bridge.open_result_folder("C:\\Windows")
+            self.assertFalse(denied["ok"], denied)
+            startfile.assert_not_called()
 
 
 if __name__ == "__main__":

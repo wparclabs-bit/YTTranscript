@@ -84,6 +84,7 @@ class RealBridge implements Bridge {
   update_ytdlp() { return this.call("update_ytdlp"); }
   clear_archive() { return this.call("clear_archive"); }
   open_output_folder() { return this.call("open_output_folder"); }
+  open_result_folder(path?: string) { return this.call("open_result_folder", path ?? ""); }
   open_archive_file() { return this.call("open_archive_file"); }
   open_path(path: string) { return this.call("open_path", path); }
   reveal_in_explorer(path: string) { return this.call("reveal_in_explorer", path); }

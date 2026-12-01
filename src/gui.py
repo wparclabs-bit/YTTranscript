@@ -336,7 +336,12 @@ class SummaryWorker(threading.Thread):
                     self._emit(f"Saved: {result.summary_path}", "OK")
                     if self.config.get("ai_export_pdf"):
                         try:
-                            pdf = pdf_exporter.export_markdown_to_pdf(result.summary_path)
+                            pdf = pdf_exporter.export_markdown_to_pdf(
+                                result.summary_path,
+                                repair_fn=lambda broken, error: summarizer.repair_mermaid(
+                                    broken, error, self.config
+                                ),
+                            )
                             self._emit(
                                 f"[PDF] {pdf.message.removeprefix('[WARN] ')}",
                                 "OK" if pdf.ok else "WARN",

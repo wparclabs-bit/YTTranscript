@@ -14,7 +14,7 @@ from typing import Any, Callable, Iterator, Optional
 
 from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN
 from pdf_exporter import PdfExportResult, export_markdown_to_pdf
-from summarizer import summarize_file
+from summarizer import repair_mermaid, summarize_file
 
 
 class JobBusyError(RuntimeError):
@@ -152,7 +152,10 @@ def run_post_download_ai(
     if config.get("ai_export_pdf") and summary_path:
         try:
             # pdf_exporter already puts [WARN] in its message; log it once here.
-            pdf = (pdf_fn or export_markdown_to_pdf)(summary_path)
+            pdf = (pdf_fn or export_markdown_to_pdf)(
+                summary_path,
+                repair_fn=lambda broken, error: repair_mermaid(broken, error, config),
+            )
             if not getattr(pdf, "ok", False):
                 detail = scrub(getattr(pdf, "message", "PDF export failed"), config)
                 say("[WARN] " + detail.removeprefix("[WARN] "))

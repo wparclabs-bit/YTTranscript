@@ -389,7 +389,7 @@
 - **Prompt rules:** the built-in `Exhaustive` (and `Study Notes`) presets now require **one workflow per `mermaid` block**, a mandatory `### <Judul Diagram>` heading immediately above every block, vertical `flowchart TD` with short labels (<=12 nodes), and a blank line before every list. Existing `data/prompts.json` is never overwritten — users who customized prompts must click **Reset Default** in Tab 3 to receive the updated built-in text.
 - **Exporter:** a preceding `###`/`####` heading (or Mermaid frontmatter `title:`, or `%% title:` comment) is consumed and rendered as a `<figcaption class="mermaid-title">` inside one `<figure class="mermaid-figure">` together with the PNG/fallback code — atomic, `break-inside: avoid`, A4-sized (`max-height: 210mm`). Untitled diagrams get `Diagram Alur` (single) or `Diagram 1`, `Diagram 2`, ... (multiple). Headings gained `break-after: avoid`; tight lists are normalized with a blank line outside fenced code; body font stack gained explicit symbol fallbacks after Carlito.
 - **Verification:** `py -3.12 -m py_compile` OK; full suite **78/78 PASS** (+7 new TDD cases). Live smoke on a two-diagram Indonesian fixture with `≠` and tight lists: valid **758,355-byte `%PDF-`**, both titles rendered above their diagrams on the same page, `≠` extractable, no `error.log`.
-- **Note:** `mermaid.ink` URL uses `?type=png&bgColor=!white` with PNG-magic validation and `kroki.io` fallback; no `scale` parameter was added (existing crisp PNG output verified).
+- **Note (superseded by Stage 6):** `mermaid.ink` now requests `?type=png&bgColor=FFFFFF&scale=2` with an executive theme directive and `kroki.io` fallback.
 
 ---
 
@@ -400,3 +400,14 @@
 - **Sanitizer:** `sanitize_mermaid_source()` collapses newlines inside `[...]/{...}/(...)` into `<br/>`, rewrites `X Ya --> Y` and `0 -- Tidak --> J` into `-->|Label|` form, removes `B1 [Label]` spacing, and preserves valid `A -->|Ya| B`. Applied before PNG encoding; the source `.md` is never mutated.
 - **Figures:** consecutive `## 5. Diagram Alur` + `### Diagram Alur` with matching normalized text collapse to one caption; `.mermaid-figure` now forces a fresh page (`break-before: page`), clamps images to `max-height: 165mm`, and compacts fallback `<pre>` blocks, so caption + diagram stay together.
 - **Verification:** `py -3.12 -m py_compile` OK; full suite **82/82 PASS** (+4 new TDD cases + prompt assertions). Live-style smoke on the exact broken Indonesian fixture: valid **2,078,260-byte `%PDF-`**, single `Diagram Alur` title, `≠` extractable, tight list rendered, sanitized source verified at the fetch seam, `min x0 = 54.0 pt` and `min right space = 162.9 pt` on all text blocks, no `error.log`.
+
+---
+
+## Stage 6 — Crisp diagrams, one-shot LLM repair & preset auto-refresh — **done**
+
+- **Files modified:** `src/pdf_exporter.py`, `src/summarizer.py`, `src/orchestration.py`, `src/gui.py`, `src/prompt_manager.py`, `tests/test_stage_c.py`, `docs/PROGRESS.md`; **created:** `tests/test_stage_6_diagrams.py`.
+- **Theme/high-DPI:** injects a single `%%{init:...}%%` executive theme (blue-slate palette, Arial 14px, basis curves) and requests `type=png&bgColor=FFFFFF&scale=2`; figure cards use `#E2E8F0` borders, centered captions, `max-height: 155mm`, `break-inside: avoid`, and only tall PNGs (>350 px) force a fresh page so compact diagrams can share one page.
+- **Sanitizer:** now repairs post-arrow bare labels, unclosed `|...|` pipes, orphan continuation arrows (attaching prior source/target), `$...$` LaTeX wrappers, stray single-token lines and inner double quotes in labels, on top of all Stage 5 rules; Mermaid header lines are exempt.
+- **One-shot repair:** `repair_fn(source, error)` is called at most once on HTTP 400/invalid syntax (never offline), supplied by `summarizer.repair_mermaid()` via `temperature=0`, `max_retries=0`, 10–15 s timeout; wired from Tab 3 and cooldown auto-summarize exports.
+- **Preset auto-refresh:** `BUILTIN_PROMPTS_VERSION = 2` stored in `prompts.json`; unmodified built-ins refresh to new 6–10-node / 3–6-word rules with a valid `flowchart TD` template, while customized built-ins and user-created presets are preserved. Reset Default clears the customized flag.
+- **Verification:** `py -3.12 -m py_compile` OK; full suite **87/87 PASS** (+5 new TDD cases). Mocked high-DPI smoke (1280×720 PNG) produced a 2,858,099-byte PDF with no `error.log`; two-diagram fixture embedded two PNG figures with no `<pre>` fallback and `min x0 = 54.0 pt`. Live `mermaid.ink`/`kroki.io` were unreachable in this environment, so live PNG dimensions came from the mocked `scale=2`-sized fixture; URL/theme parameters are asserted in unit tests.

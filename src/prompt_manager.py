@@ -13,6 +13,10 @@ from typing import Any
 
 from config_manager import AI_PRESET_IDS, PROMPTS_PATH, atomic_write_text
 
+# Increment whenever built-in prompt text changes. Unmodified built-ins are
+# refreshed to the latest defaults; explicitly customized ones are preserved.
+BUILTIN_PROMPTS_VERSION = 2
+
 SAME_LANGUAGE_RULE = (
     "Write ONLY in the exact same language as the transcript. If the transcript "
     "is in Spanish, write only in Spanish; if it is in Japanese, write only in "
@@ -27,6 +31,7 @@ def _preset(preset_id: str, name: str, file_tag: str, system_prompt: str) -> dic
         "name": name,
         "file_tag": file_tag,
         "system_prompt": system_prompt.strip(),
+        "customized": False,
     }
 
 
@@ -49,11 +54,15 @@ Produce this structure:
 2. In-Depth Breakdown — adapted to the detected type: steps and outcomes for (A); speakers, perspectives, and themes for (B); arguments, evidence, and narrative arc for (C). Support key claims with [MM:SS] timestamp citations from the transcript.
 3. Critical Takeaways & Data Points — 5-10 items with exact numbers, frameworks, tools, named entities, and verbatim quotes where relevant; cite timestamps.
 4. Actionable Checklist — concrete next steps the viewer can take.
-5. Mermaid Diagrams — include a fenced ```mermaid block ONLY when the video describes a workflow, architecture, or structured comparison. Otherwise omit them completely.
-   - One workflow per mermaid block: NEVER pack multiple disconnected or side-by-side flowcharts into a single ```mermaid fence. If there are several distinct workflows or topics, emit separate ```mermaid blocks.
-   - Every diagram MUST have a concise, descriptive "### <Judul Diagram>" heading on its own line immediately above its ```mermaid block, even when there is only one diagram.
-   - Prefer a vertical "flowchart TD" with short node labels (ideally at most 12 nodes per diagram) so the PNG stays crisp and readable on A4.
-   - Valid Mermaid syntax is mandatory: use arrow pipes like A -->|Ya| B, never the invalid A Ya --> B. Use <br/> instead of raw newlines inside node labels. Use one specific descriptive heading such as "### Alur ..." above the diagram and never repeat "Diagram Alur" twice in a row.
+5. Mermaid Diagrams — include 1 to 3 focused mini-diagrams ONLY when the video describes workflows, architecture, or structured comparisons. Otherwise omit them completely.
+   - STRICT LIMIT: 6-10 nodes MAX per diagram, 3-6 words MAX per node label. Use concise <br/> only when a label must wrap. Never create a giant 24-node chart.
+   - One workflow per mermaid block: NEVER pack disconnected flowcharts into one ```mermaid fence. Use a clean section heading like "## 5. Diagram Alur" with distinct descriptive subheadings ("### Alur 1: ...", "### Alur 2: ...") when there are multiple mini-diagrams. Never repeat "Diagram Alur" twice in a row.
+   - Copy this exact valid flowchart TD template (adjust labels only):
+     flowchart TD
+     A["..."] --> B{{"..."}}
+     B -->|Ya| C["..."]
+     B -->|Tidak| D["..."]
+   - Valid Mermaid syntax is mandatory: use arrow pipes like A -->|Ya| B, never A Ya --> B. Never use $...$ LaTeX around arrows, unclosed |...| pipes, or orphan --> lines without a source node.
 6. Clean Markdown lists: always put a blank line before a bullet ("- ") or numbered ("1. ") list, and put each item on its own line.
 
 Accuracy rules: use only information present in the transcript; never invent facts, numbers, or quotes. If a detail is unclear, say so briefly instead of guessing. Return only the finished summary text.""",
@@ -87,7 +96,7 @@ Produce this structure:
 2. Mental Models & Frameworks — any models, mental shortcuts, or structured frameworks explained in the video.
 3. Real-World Examples — concrete examples with [MM:SS] timestamp citations.
 4. Key Glossary Terms — important terms with short, precise definitions.
-5. Mermaid Concept Map — include a fenced ```mermaid block only when visualizing relationships between concepts genuinely helps; otherwise omit it completely. Use one workflow per mermaid block, place a specific "### Alur ..." heading immediately above every block (never repeat "Diagram Alur" twice in a row), prefer a vertical "flowchart TD" with short labels, use arrow pipes like A -->|Ya| B (never A Ya --> B), and use <br/> instead of raw newlines inside node labels.
+5. Mermaid Concept Map — include 1 to 3 focused mini-diagrams (6-10 nodes MAX, 3-6 words per label) only when visualizing relationships helps. Use a specific "### Alur 1: ..." heading above each block (never repeat "Diagram Alur"), a valid flowchart TD template like A["..."] --> B{"..."} then B -->|Ya| C["..."] and B -->|Tidak| D["..."], arrow pipes (never A Ya --> B), <br/> inside labels, and never $...$ LaTeX, unclosed pipes, or orphan --> lines.
 
 Use only information present in the transcript; flag uncertainty rather than guessing. Return only the finished study notes.""",
     ),
@@ -146,13 +155,28 @@ def _normalize_presets(raw: Any) -> list[dict[str, str]]:
                 value = saved.get(key)
                 if isinstance(value, str) and value.strip():
                     base[key] = value.strip()
+            if saved.get("customized") is True:
+                base["customized"] = True
         base["id"] = preset_id
         normalized.append(base)
+    # User-created presets are never dropped, even though the UI only offers
+    # the five built-ins.
+    saved_ids = {str(item.get("id", "")).strip() for item in entries}
+    for item in entries:
+        preset_id = str(item.get("id", "")).strip()
+        if not preset_id or preset_id in AI_PRESET_IDS:
+            continue
+        extra = dict(item)
+        extra["id"] = preset_id
+        for key in ("name", "file_tag", "system_prompt"):
+            if not isinstance(extra.get(key), str):
+                extra[key] = ""
+        normalized.append(extra)
     return normalized
 
 
 def load_presets() -> list[dict[str, str]]:
-    """Load presets, auto-creating defaults when the file is missing or corrupt."""
+    """Load presets, refreshing unmodified built-ins on version upgrades."""
     path = Path(PROMPTS_PATH)
     if not path.exists():
         return save_presets(default_presets())
@@ -161,13 +185,38 @@ def load_presets() -> list[dict[str, str]]:
             raw = json.load(handle)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return save_presets(default_presets())
-    return _normalize_presets(raw)
+
+    version = int(raw.get("builtin_version", 0) or 0) if isinstance(raw, dict) else 0
+    presets = _normalize_presets(raw)
+    if version < BUILTIN_PROMPTS_VERSION:
+        entries = raw.get("presets", []) if isinstance(raw, dict) else []
+        saved_by_id = {
+            str(item.get("id", "")).strip(): item
+            for item in entries if isinstance(item, dict)
+        }
+        defaults = {item["id"]: item for item in DEFAULT_PRESETS}
+        for preset in presets:
+            saved = saved_by_id.get(preset["id"], {})
+            if preset["id"] in defaults and saved.get("customized") is not True:
+                preset.update(dict(defaults[preset["id"]]))
+        atomic_write_text(
+            path,
+            json.dumps(
+                {"version": 1, "builtin_version": BUILTIN_PROMPTS_VERSION, "presets": presets},
+                indent=2, ensure_ascii=False,
+            ) + "\n",
+        )
+    return presets
 
 
 def save_presets(presets: Any) -> list[dict[str, str]]:
     """Normalize and persist presets; return exactly what was written."""
     normalized = _normalize_presets(presets)
-    payload = {"version": 1, "presets": normalized}
+    payload = {
+        "version": 1,
+        "builtin_version": BUILTIN_PROMPTS_VERSION,
+        "presets": normalized,
+    }
     atomic_write_text(
         Path(PROMPTS_PATH),
         json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
@@ -201,6 +250,7 @@ def update_preset(
             if not isinstance(value, str):
                 raise TypeError(f"{key} must be a string")
             target[key] = value.strip()
+    target["customized"] = True
     return save_presets(presets)
 
 

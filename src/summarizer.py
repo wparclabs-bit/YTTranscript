@@ -247,6 +247,7 @@ def _chat_completion(
     cancel_event: Any = None,
     max_retries: int = 3,
     backoff_sec: float = 0.5,
+    temperature: float | None = None,
 ) -> str:
     """POST one chat completion with bounded retry; return clean message text."""
     payload: dict[str, Any] = {
@@ -256,6 +257,8 @@ def _chat_completion(
             {"role": "user", "content": user_text},
         ],
     }
+    if temperature is not None:
+        payload["temperature"] = temperature
     if max_tokens is not None:
         payload["max_tokens"] = max_tokens
     headers = _headers(api_key)
@@ -312,6 +315,35 @@ def _chat_completion(
         if not isinstance(content, str) or not content.strip():
             raise ProviderError("Provider returned an empty response.", status_code)
         return content.strip()
+
+
+def repair_mermaid(source: str, error: str, config: dict[str, Any]) -> Optional[str]:
+    """One-shot, best-effort LLM repair of invalid Mermaid syntax."""
+    key = str(config.get("ai_api_key") or "").strip()
+    if not key:
+        return None  # local providers without a key are skipped, never blocking export
+    system = (
+        "Fix the Mermaid syntax error below. Return ONLY valid flowchart TD code "
+        "with max 10 nodes, no markdown fences, no commentary."
+    )
+    user = (
+        f"Mermaid syntax error:\n{_sanitize_error(error, key)[:500]}\n\n"
+        f"Broken source:\n{source[:2000]}"
+    )
+    try:
+        return _chat_completion(
+            build_endpoint(config.get("ai_api_base_url", "")),
+            key,
+            str(config.get("ai_model") or "gpt-4o-mini"),
+            system,
+            user,
+            timeout=(10, 15),
+            max_tokens=600,
+            max_retries=0,
+            temperature=0,
+        )
+    except Exception:
+        return None
 
 
 def test_connection(

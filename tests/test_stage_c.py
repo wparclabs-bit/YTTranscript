@@ -91,7 +91,10 @@ class MermaidPngTests(unittest.TestCase):
         self.assertIn("?type=png", url)
         self.assertNotIn("svg", url)
         encoded = url.split("/img/", 1)[1].split("?", 1)[0]
-        self.assertEqual(encoded, base64.urlsafe_b64encode(source.encode()).decode())
+        payload = base64.urlsafe_b64decode(encoded).decode("utf-8")
+        self.assertIn("%%{init:", payload)
+        self.assertIn("graph LR", payload)
+        self.assertIn("A --> B", payload)
         self.assertEqual(self.get_calls[0][1]["timeout"], 12)
         self.assertEqual(self.get_calls[0][1]["headers"]["User-Agent"], "YTTranscript/1.1")
         self.assertEqual(self.post_calls, [])
@@ -112,7 +115,9 @@ class MermaidPngTests(unittest.TestCase):
             url, kwargs = self.post_calls[0]
             self.assertEqual(url, "https://kroki.io/mermaid/png")
             self.assertIn("text/plain", kwargs["headers"]["Content-Type"])
-            self.assertEqual(kwargs["data"], "graph TD; A-->B")
+            self.assertIn("%%{init:", kwargs["data"])
+            self.assertIn("graph TD; A", kwargs["data"])
+            self.assertIn("--> B", kwargs["data"])
             self.assertEqual(kwargs["timeout"], 12)
 
     def test_long_url_skips_mermaid_ink(self):
@@ -307,7 +312,7 @@ class DiagramLayoutTests(unittest.TestCase):
         self.assertIn("page-break-after: avoid", pdf_exporter.CSS)
         self.assertIn("break-inside: avoid", pdf_exporter.CSS)
         self.assertIn(".mermaid-figure", pdf_exporter.CSS)
-        self.assertIn("max-height: 165mm", pdf_exporter.CSS)
+        self.assertIn("max-height: 155mm", pdf_exporter.CSS)
 
     def test_tight_markdown_list_normalized_outside_fences(self):
         html = self._html("Penjelasan:\n- Poin A\n- Poin B\n")

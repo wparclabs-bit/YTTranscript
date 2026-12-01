@@ -96,19 +96,19 @@ img { max-width: 100%; height: auto; display: block; margin: 0.8em auto; }
 img.hero { max-height: 65mm; object-fit: contain; }
 .mermaid { text-align: center; page-break-inside: avoid; }
 .mermaid-figure {
-  border: 1px solid #e0d6c7; border-radius: 6px; background: #fff;
-  padding: 8px; margin: 1em 0; break-inside: avoid; page-break-inside: avoid;
-  break-before: page; page-break-before: always;
+  border: 1px solid #E2E8F0; border-radius: 6pt; background: #fff;
+  padding: 8pt; margin: 0.8em 0; break-inside: avoid; page-break-inside: avoid;
 }
 .mermaid-title {
   font-family: 'Host Grotesk', 'Carlito', 'Segoe UI', sans-serif;
-  font-weight: bold; font-size: 11pt; color: #2b2216;
-  text-align: left; padding: 2px 4px 8px; break-after: avoid; page-break-after: avoid;
+  font-weight: bold; font-size: 11pt; color: #0F172A;
+  text-align: center; padding: 2px 4px 8pt; break-after: avoid; page-break-after: avoid;
 }
 .mermaid-figure img {
-  max-width: 100%; max-height: 165mm; width: auto; height: auto;
+  max-width: 100%; max-height: 155mm; width: auto; height: auto;
   display: block; margin: 0 auto; break-inside: avoid; page-break-inside: avoid;
 }
+.mermaid-figure.tall { break-before: page; page-break-before: always; }
 .mermaid-figure pre { font-size: 8.5pt; line-height: 1.3; padding: 8pt; margin: 0; }
 hr { border: 0; border-top: 1px solid #d9cfc0; margin: 1.4em 0; }
 """
@@ -136,37 +136,81 @@ def _default_post(url: str, **kwargs: Any) -> tuple[int, bytes]:
     return int(response.status_code), response.content
 
 
+MERMAID_THEME = """%%{init: {'theme': 'base', 'themeVariables': {
+  'background': '#FFFFFF', 'primaryColor': '#EEF4FF',
+  'primaryBorderColor': '#2563EB', 'primaryTextColor': '#0F172A',
+  'lineColor': '#475569', 'edgeLabelBackground': '#FFFFFF',
+  'fontFamily': 'Arial, Helvetica, sans-serif', 'fontSize': '14px'
+}, 'flowchart': {'curve': 'basis', 'nodeSpacing': 38,
+  'rankSpacing': 42, 'padding': 14}}}%%"""
+
+
+def _with_theme(source: str) -> str:
+    """Inject the executive theme once, never duplicating an existing directive."""
+    cleaned = source.strip()
+    if "%%{init:" in cleaned:
+        return cleaned
+    return MERMAID_THEME + "\n" + cleaned
+
+
 def fetch_mermaid_png(
     source: str,
     *,
     http_get: Callable[..., tuple[int, bytes]] | None = None,
     http_post: Callable[..., tuple[int, bytes]] | None = None,
+    repair_fn: Callable[[str, str], Optional[str]] | None = None,
 ) -> Optional[bytes]:
-    """Fetch a Mermaid diagram as PNG; return None after one clean warning."""
+    """Fetch a themed PNG, optionally asking an LLM once to repair bad syntax."""
     getter = http_get or _default_get
     poster = http_post or _default_post
-    encoded = base64.urlsafe_b64encode(source.encode("utf-8")).decode("ascii")
-    ink_url = f"{MERMAID_INK}{encoded}?type=png&bgColor=!white"
 
-    if len(ink_url) <= MAX_INK_URL:
+    def attempt(payload: str) -> tuple[Optional[bytes], str, bool]:
+        encoded = base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii")
+        ink_url = f"{MERMAID_INK}{encoded}?type=png&bgColor=FFFFFF&scale=2"
+        syntax_error = ""
+        syntax_failure = False
+        if len(ink_url) <= MAX_INK_URL:
+            try:
+                status, body = getter(ink_url, timeout=MERMAID_TIMEOUT, headers=MERMAID_HEADERS)
+                if status == 200 and body.startswith(PNG_MAGIC):
+                    return bytes(body), "", False
+                if status == 400:
+                    syntax_error = str(body)[:500]
+                    syntax_failure = True
+            except Exception:
+                pass
         try:
-            status, body = getter(ink_url, timeout=MERMAID_TIMEOUT, headers=MERMAID_HEADERS)
+            status, body = poster(
+                KROKI_MERMAID,
+                data=payload,
+                timeout=MERMAID_TIMEOUT,
+                headers={"Content-Type": "text/plain; charset=utf-8", **MERMAID_HEADERS},
+            )
             if status == 200 and body.startswith(PNG_MAGIC):
-                return bytes(body)
+                return bytes(body), "", False
+            if status == 400:
+                syntax_error = str(body)[:500]
+                syntax_failure = True
+            elif syntax_error:
+                syntax_failure = False  # a non-400 provider failure is not a syntax error
         except Exception:
             pass
+        return None, syntax_error, syntax_failure
 
-    try:
-        status, body = poster(
-            KROKI_MERMAID,
-            data=source,
-            timeout=MERMAID_TIMEOUT,
-            headers={"Content-Type": "text/plain; charset=utf-8", **MERMAID_HEADERS},
-        )
-        if status == 200 and body.startswith(PNG_MAGIC):
-            return bytes(body)
-    except Exception:
-        pass
+    prepared = _with_theme(sanitize_mermaid_source(source))
+    png, error, syntax_failure = attempt(prepared)
+    if png:
+        return png
+    if repair_fn and syntax_failure:
+        repaired = repair_fn(prepared, error)
+        if repaired:
+            cleaned = repaired.strip()
+            if cleaned.startswith("```mermaid"):
+                cleaned = cleaned[len("```mermaid"):]
+            cleaned = cleaned.replace("```", "").strip()
+            png, _, _ = attempt(_with_theme(sanitize_mermaid_source(cleaned)))
+            if png:
+                return png
 
     record_warn("[WARN] Mermaid diagram could not be rendered as PNG; using a styled code block.")
     return None
@@ -225,15 +269,86 @@ BARE_EDGE_RE = re.compile(
     r"(?m)^(\s*)([A-Za-z0-9_]+)\s+(?!-->)([A-Za-z0-9_][^\n]*?)\s+-->\s+([A-Za-z0-9_]+)\s*$"
 )
 NODE_BRACKET_RE = re.compile(r"([A-Za-z0-9_]+)\s+([\[\{])")
+LATEX_WRAPPER_RE = re.compile(r"\$([^\n$]+)\$")
+TIGHT_ARROW_RE = re.compile(r"([A-Za-z0-9_\]\}\)])\s*-->(?!\|)\s*")
+POST_ARROW_LABEL_RE = re.compile(
+    r"(?m)^(\s*)([A-Za-z0-9_]+)\s+-->\s+(.+?)\s+([A-Za-z0-9_]+)(\[|\{)"
+)
+UNCLOSED_PIPE_RE = re.compile(
+    r"(?m)^(\s*)([A-Za-z0-9_]+)\s+-->\|\s*([^|\n]+?)\s+([A-Za-z0-9_]+)(\[|\{)"
+)
+QUOTED_LABEL_RE = re.compile(r'\["(.*)"\]')
+ORPHAN_LABEL_RE = re.compile(r"^(\s*)-->(?=\|)")
+ORPHAN_ARROW_RE = re.compile(r"^(\s*)-->\s+")
+MERMAID_KEYWORDS = {"end", "subgraph", "flowchart", "graph", "classdef", "style", "click"}
+
+
+def _repair_orphans(source: str) -> str:
+    """Attach orphan continuation arrows to the previous edge's source/target."""
+    result: list[str] = []
+    last_source = ""
+    last_target = ""
+    for line in source.splitlines():
+        stripped = line.strip()
+        if ORPHAN_LABEL_RE.match(line) and last_source:
+            line = line.replace("-->", f"{last_source} -->", 1)
+        elif ORPHAN_ARROW_RE.match(line) and last_target:
+            line = line.replace("-->", f"{last_target} -->", 1)
+        elif stripped and re.match(r"^[A-Za-z0-9_]+$", stripped):
+            # Drop stray single-token lines, but keep Mermaid keywords.
+            if stripped.lower() in MERMAID_KEYWORDS:
+                result.append(line)
+            continue
+        edge = re.match(r"^\s*([A-Za-z0-9_]+)\s+-->", line)
+        if edge:
+            last_source = edge.group(1)
+            target = re.search(r"-->(?:\|[^|]*\|)?\s*([A-Za-z0-9_]+)", line)
+            if target:
+                last_target = target.group(1)
+        result.append(line)
+    return "\n".join(result)
 
 
 def sanitize_mermaid_source(source: str) -> str:
     """Deterministically repair common LLM-authored Mermaid syntax mistakes."""
     cleaned = _collapse_label_newlines(source.replace("\r\n", "\n"))
-    cleaned = BARE_EDGE_DASH_RE.sub(r"\1\2 -->|\3| \4", cleaned)
-    cleaned = BARE_EDGE_RE.sub(r"\1\2 -->|\3| \4", cleaned)
-    cleaned = NODE_BRACKET_RE.sub(r"\1\2", cleaned)
-    return cleaned
+    result: list[str] = []
+    last_source = ""
+    last_target = ""
+    for raw_line in cleaned.splitlines():
+        line = LATEX_WRAPPER_RE.sub(r"\1", raw_line)
+        line = TIGHT_ARROW_RE.sub(r"\1 --> ", line)
+        is_header = line.strip().lower().startswith(("graph ", "flowchart ", "subgraph "))
+        if not is_header:
+            line = UNCLOSED_PIPE_RE.sub(r"\1\2 -->|\3| \4\5", line)
+            line = POST_ARROW_LABEL_RE.sub(r"\1\2 -->|\3| \4\5", line)
+            line = BARE_EDGE_DASH_RE.sub(r"\1\2 -->|\3| \4", line)
+            line = BARE_EDGE_RE.sub(r"\1\2 -->|\3| \4", line)
+        line = NODE_BRACKET_RE.sub(r"\1\2", line)
+
+        if ORPHAN_LABEL_RE.match(line) and last_source:
+            line = line.replace("-->", f"{last_source} -->", 1)
+        elif ORPHAN_ARROW_RE.match(line) and last_target:
+            line = line.replace("-->", f"{last_target} -->", 1)
+
+        edge = re.match(r"^\s*([A-Za-z0-9_]+)\s+-->", line)
+        if edge:
+            last_source = edge.group(1)
+            target = re.search(r"-->(?:\|[^|]*\|)?\s*([A-Za-z0-9_]+)", line)
+            if target:
+                last_target = target.group(1)
+
+        stripped = line.strip()
+        if re.fullmatch(r"[A-Za-z0-9_]+", stripped):
+            if stripped.lower() in MERMAID_KEYWORDS:
+                result.append(line)
+            continue  # drop stray single-token lines
+        result.append(line)
+
+    cleaned = "\n".join(result)
+    return QUOTED_LABEL_RE.sub(
+        lambda match: "['" + match.group(1).replace('"', "'") + "']", cleaned
+    )
 
 
 def _normalize_lists(text: str) -> str:
@@ -375,8 +490,14 @@ def build_html(
             inner = f'<img src="{name}" alt="Diagram: {html_lib.escape(title)}">'
         else:
             inner = "<pre><code>" + html_lib.escape(source) + "</code></pre>"
+        tall = ""
+        if png:
+            try:
+                tall = " tall" if pymupdf.Pixmap(bytes(png)).height > 350 else ""
+            except Exception:
+                pass
         chunks.append(
-            '<figure class="mermaid-figure">'
+            f'<figure class="mermaid-figure{tall}">'
             f'<figcaption class="mermaid-title">{html_lib.escape(title)}</figcaption>'
             f'<div class="mermaid">{inner}</div></figure>'
         )
@@ -396,6 +517,7 @@ def export_markdown_to_pdf(
     pdf_path: Optional[Path] = None,
     timeout: int = 60,
     log_cb: Optional[Callable[[str], None]] = None,
+    repair_fn: Optional[Callable[[str, str], Optional[str]]] = None,
 ) -> PdfExportResult:
     """Render a summary ``.md`` to PDF in-process; never harm the ``.md``."""
     source = Path(md_path)
@@ -413,7 +535,10 @@ def export_markdown_to_pdf(
 
     temporary_target: Path | None = None
     try:
-        html = build_html(text, source, archive)
+        fetcher = None
+        if repair_fn is not None:
+            fetcher = lambda src: fetch_mermaid_png(src, repair_fn=repair_fn)
+        html = build_html(text, source, archive, fetcher=fetcher)
         destination.parent.mkdir(parents=True, exist_ok=True)
         handle, temp_name = tempfile.mkstemp(
             dir=destination.parent, prefix=".yt-pdf-", suffix=".tmp"

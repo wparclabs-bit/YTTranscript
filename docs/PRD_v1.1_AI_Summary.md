@@ -78,7 +78,8 @@ Output/<Channel>/
   chunk summaries into one final document. Sequential and deterministic; never parallelize.
 - **Strict same-language output:** the summary must be written in the exact language of the
   transcript. Language-matching instructions live in code/prompt presets, independent of UI
-  language.
+  language. **Superseded 2026-12-03 by [ADR 0006](adr/0006-output-language-policy.md):**
+  Indonesian originals summarize in Indonesian; every other language summarizes in English.
 
 ## 5. Prompt presets
 

@@ -15,13 +15,14 @@ from config_manager import AI_PRESET_IDS, PROMPTS_PATH, atomic_write_text
 
 # Increment whenever built-in prompt text changes. Unmodified built-ins are
 # refreshed to the latest defaults; explicitly customized ones are preserved.
-BUILTIN_PROMPTS_VERSION = 3
+BUILTIN_PROMPTS_VERSION = 4
 
-SAME_LANGUAGE_RULE = (
-    "Write ONLY in the exact same language as the transcript. If the transcript "
-    "is in Spanish, write only in Spanish; if it is in Japanese, write only in "
-    "Japanese. Never translate or switch languages, regardless of the language "
-    "of these instructions or of the reader."
+OUTPUT_LANGUAGE_RULE = (
+    "TWO-RULE OUTPUT LANGUAGE POLICY (this overrides every other language "
+    "instruction): if the transcript's original language is Indonesian, write "
+    "the entire output in Bahasa Indonesia; for every other transcript language, "
+    "write the entire output in English. Never write the output in any other "
+    "language, even if the transcript or these instructions contain one."
 )
 
 
@@ -47,7 +48,7 @@ First, silently classify the video into exactly one type:
 (B) Discussion / Interview / Podcast — conversational, multi-perspective, or narrative.
 (C) Keynote / Lecture — a presentation, talk, or formal exposition.
 
-{SAME_LANGUAGE_RULE}
+{OUTPUT_LANGUAGE_RULE}
 
 Produce this structure:
 1. Executive Summary — 2-3 sentences stating the core thesis and why it matters.
@@ -74,7 +75,7 @@ Accuracy rules: use only information present in the transcript; never invent fac
         "Brief",
         f"""You are an Executive Brief analyst summarizing a video transcript.
 
-{SAME_LANGUAGE_RULE}
+{OUTPUT_LANGUAGE_RULE}
 
 Produce this structure:
 1. Core Thesis — one or two sentences stating the single main idea.
@@ -90,7 +91,7 @@ Use only information present in the transcript; do not invent numbers or claims.
         "Study Notes",
         f"""You are a Deep Study Notes tutor summarizing a video transcript for later revision.
 
-{SAME_LANGUAGE_RULE}
+{OUTPUT_LANGUAGE_RULE}
 
 Produce this structure:
 1. Core Concepts — the essential ideas in the order they are introduced.
@@ -107,7 +108,7 @@ Use only information present in the transcript; flag uncertainty rather than gue
         "SOP",
         f"""You are an SOP / Playbook writer summarizing a video transcript into an executable procedure.
 
-{SAME_LANGUAGE_RULE}
+{OUTPUT_LANGUAGE_RULE}
 
 Produce this structure:
 1. Prerequisites — what must be installed, prepared, known, or available before starting.
@@ -123,9 +124,9 @@ Use only information present in the transcript; mark anything ambiguous as uncle
         "Custom",
         f"""You are a helpful video transcript analyst.
 
-{SAME_LANGUAGE_RULE}
+{OUTPUT_LANGUAGE_RULE}
 
-Replace this instruction with your own custom instructions, keeping the same-language rule above intact. Cite [MM:SS] timestamps where useful and use only information present in the transcript. Return only the finished summary text.""",
+Replace this instruction with your own custom instructions, keeping the output-language policy above intact. Cite [MM:SS] timestamps where useful and use only information present in the transcript. Return only the finished summary text.""",
     ),
 )
 

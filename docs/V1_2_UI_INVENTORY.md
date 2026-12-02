@@ -120,7 +120,7 @@ Output layout: `Output/<Channel>/Transcript/<YYYY-MM-DD - Title>.md`, `Output/<C
 1. **Queue → download:** paste/load URLs → extract video IDs and container URLs → expand playlists → drop archived IDs → cap at 10 → sequential `yt-dlp` fetches with `--sleep-requests 1.5 --sleep-subtitles 5`, native-language captions only, randomized 45–75 s cooldown, pause/cancel support, `CREATE_NO_WINDOW`, no `ffmpeg`.
 2. **Caption → transcript:** VTT/json3 parse, non-speech stripping, paragraph grouping (pause/chapters), YAML-frontmatter Markdown with `[MM:SS]` jump links and `../assets/<video_id>.jpg` thumbnail, atomic write, archive append.
 3. **Auto-summarize:** inside each cooldown window, `orchestration.run_post_download_ai()` summarizes the fresh transcript and optionally exports PDF; failures isolate to one `[WARN]`.
-4. **Manual summarize:** file/folder discovery → preset prompt (with unsaved-edit pass-through) → Map-Reduce with same-language rule → `Output/<Channel>/Summary/...` → optional PyMuPDF PDF with Mermaid PNG cards and one-shot LLM repair.
+4. **Manual summarize:** file/folder discovery → preset prompt (with unsaved-edit pass-through) → Map-Reduce with the two-rule output language policy (Indonesian → Indonesian, otherwise English) → `Output/<Channel>/Summary/...` → optional PyMuPDF PDF with Mermaid PNG cards and one-shot LLM repair.
 5. **Maintenance:** yt-dlp version check and checksum-verified self-update; API connection test; remote model fetch; preset save/reset.
 6. **Single active job:** one `JobController` lock shared by download / summary / update; connection test and model fetch reject while any job is active; all UI updates marshalled to the main thread.
 

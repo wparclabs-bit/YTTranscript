@@ -2,7 +2,7 @@
 
 **Purpose:** survive interruptions. This file is the authoritative record of what has been done, what is in flight, and exactly where to resume. It is updated at the end of every stage and immediately on any interruption.
 
-**Last updated:** 2026-12-03 — **auto-dub caption fix implemented** on `fix/auto-dub-captions` (branched from `main`): original spoken language is now resolved from metadata before track selection, so multi-audio/auto-dubbed videos request only their `{lang}-orig` track instead of being skipped. **v1.2 remains released and tagged; v1.1 frozen at `c4116cd`.** No remote is configured; nothing has been pushed.
+**Last updated:** 2026-12-03 - **auto-dub caption fix + two-rule summary language policy** on `fix/auto-dub-captions` (two commits; branched from `main`). English/other-language videos summarize in English, Indonesian videos in Bahasa Indonesia, with a bounded CJK retry. **v1.2 remains released and tagged; v1.1 frozen at `c4116cd`.** No remote is configured; nothing has been pushed.
 
 > Note: the stage table and the sections below are archival history (v1.0 three-format plan, AI-summary stages, pure-Python PDF pivot, hotfix, release closure). They are preserved verbatim — do not rewrite them. Current behaviour is **PRD v1.1**: one rich `.md` per video with a `## Verbatim Transcript` section, AI summaries with optional pure-Python PDF, and atomic full-width Mermaid diagram cards. See `IMPLEMENTATION_DECISIONS.md` for refinements.
 
@@ -48,8 +48,9 @@
 | V2-5 | Release closure — Open Result Folder, final package, merge & tag `v1.2` | **done** | 2026-12-02 | **122/122 PASS**; `result_dir`/`result_path` events + validated `open_result_folder`; ZIP **76,674,754 B** (SHA-256 `63a951f1…e1dc`); clean-room smoke exit 0, `errors=[]`, portable `data/webview/`, no `error.log`; merged `--no-ff` to `main`; annotated tag `v1.2`; v1.1 ZIP byte-identical |
 | V2-6 | Post-v1.2 housekeeping — remove Tk UI, roadmap, AGENTS | **done** | 2026-12-02 | `src/gui.py` + Tk-only tests removed; `customtkinter` dropped from `requirements.txt`; **103/103 PASS**; live `--smoke 3.0` `mode=real, ready=true, errors=[]`; pre-push audit clean |
 | V2-7 | Auto-dub / multi-audio caption fix (`fix/auto-dub-captions`) | **done** | 2026-12-03 | **121/121 PASS** (103 + 18 new); live `H2nWsau3ItE` selects only `en-orig` (392 cues → 36 paragraphs, 37,427 B MD); no `error.log`; no archive/Output writes |
+| V2-8 | Two-rule summary output language (`fix/auto-dub-captions`, 2nd commit) | **done** | 2026-12-03 | **132/132 PASS** (121 + 11 new); `npm run typecheck` PASS; CJK retry verified for English and Indonesian; prompt version 3 -> 4; ADR 0006 added |
 
-**Resume here:** the auto-dub caption fix is implemented and verified on branch `fix/auto-dub-captions` (from `main`); it is **not yet merged** — merge is the user's decision. Re-run `py -3.12 -m unittest discover -s tests -p "test*.py"` (**121/121**) before merging. After that, the approved next milestone is **v1.3 — Studio Editing & Knowledge Search** in [`ROADMAP.md`](ROADMAP.md) on a fresh `feat/v1.3-...` branch. v1.2 remains tagged; v1.1 untouched **73,177,722 bytes** / `c8cf84dc…bb3`. No remote is configured; pushing is a user decision.
+**Resume here:** branch `fix/auto-dub-captions` now carries **two commits** - the auto-dub caption fix and the two-rule summary language policy - both verified with **132/132** tests; neither is merged. Rebuild the `.exe` after approval, then merge is the user's decision. Next milestone remains **v1.3 - Studio Editing & Knowledge Search** in [`ROADMAP.md`](ROADMAP.md). v1.2 remains tagged; v1.1 untouched **73,177,722 bytes** / `c8cf84dc...bb3`. No remote is configured; pushing is a user decision.
 
 **Stage 0 kickoff notes:** three implementation details supplied by the user (private font registration in `main.py`, glob-based caption discovery in `ytdlp_engine.py`, and `--no-playlist` handling for `watch?v=` URLs) are recorded in [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) Round 6 and folded into the relevant stage contracts of [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
@@ -591,3 +592,15 @@
 - **Tests:** 18 new tests (`tests/test_caption_selection.py`) covering manual-first, single `*-orig` with unknown language, the 20-track `H2nWsau3ItE` shape (selects `en-orig` only), regional `en-US-orig`, zero captions, `live_chat` only, no plain-auto fallback when `*-orig` exists, format-based language detection, plain automatic when no `*-orig`, case-insensitive file matching, the three download errors, 429 detection in `run_ytdlp`, and bridge reporting.
 - **Verification:** `py_compile` OK (16 files); full suite **121/121 PASS** (103 + 18). Live `H2nWsau3ItE`: detected `en-US`, selected `auto-orig 'en-orig'`, downloaded a single 231,226 B `.en-orig.json3` file, parsed **392 cues / 36 paragraphs**, and wrote a 37,427 B Markdown transcript with `language: "en-US"` / `caption_source: "auto-generated"` to a temp output root; no repo `Output/`, `data/archive.txt` or `error.log` writes.
 - **Scope:** backend only - no Settings UI, no Whisper, no new dependencies, no spec/packaging changes. Not merged yet.
+
+---
+
+## Two-rule summary output language - **done** (2nd commit on `fix/auto-dub-captions`)
+
+- **Date:** 2026-12-03. **Trigger:** an English `en-US` transcript produced a fully Chinese AI summary via `deepseek-v4.1-flash:free` (`tokenharbor.ai`), which ignored the old "same language" rule.
+- **Files modified:** `src/prompt_manager.py`, `src/summarizer.py`, `tests/test_stage_a.py`, `tests/test_stage_b.py`, `docs/PROGRESS.md`; **created:** `tests/test_summary_language.py`, `docs/adr/0006-output-language-policy.md`.
+- **Policy:** original language Indonesian (`id`, `id-ID`, legacy `in`, or `Indonesian`) -> summary in Bahasa Indonesia; every other original language -> summary in English; missing/unknown -> English. Transcripts remain verbatim and are never translated.
+- **Resolution:** `parse_transcript_markdown()` reads `language:` from frontmatter and strips surrounding quotes/whitespace; `summary_language()` normalises the code. The rule is embedded in all built-in presets (`BUILTIN_PROMPTS_VERSION` 3 -> 4 so unmodified `data/prompts.json` presets refresh), the appended system block, and the final user-message directive.
+- **CJK retry:** any predominantly-CJK response triggers exactly one corrective retry for both English and Indonesian targets; if the retry is still CJK, a single `[WARN]` is logged and the retry output is returned - no loop.
+- **UI safety:** no frontend, bridge, settings or config-schema changes; `npm run typecheck` PASS.
+- **Verification:** `py_compile` OK (16 files); full suite **132/132 PASS** (121 + 11 new) including CJK retry for both targets, frontmatter quote stripping, end-to-end Chinese->English retry, and Indonesian prompt targeting.

@@ -11,7 +11,7 @@ Deliverable folder name: **`YTTranscript`**
 4. [`PRD_v1.1_AI_Summary.md`](PRD_v1.1_AI_Summary.md) — normative v1.1 spec: AI summary, pure-Python PDF, schemas, UI and stage scope (delivered/closed).
 5. [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) — decisions resolved after the original PRD was frozen (Rounds 1–8 plus v1.1 pivot, closure and v1.2 direction).
 6. [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) — original build plan, v1.1 stage summary and v1.2 phases (historical).
-7. [`adr/`](adr/) — 5 architectural decision records, each annotated with its v1.1/v1.2 status.
+7. [`adr/`](adr/) — 6 architectural decision records, each annotated with its v1.1/v1.2 status; 0006 records the 2026-12-03 two-rule summary language policy.
 8. [`PROGRESS.md`](PROGRESS.md) — authoritative stage status, verification detail and "Resume here".
 9. [`V1_2_UI_INVENTORY.md`](V1_2_UI_INVENTORY.md) — zero-feature-loss contract for the PyWebView + React Studio.
 10. [`../CHANGELOG.md`](../CHANGELOG.md) — release records and checksums.

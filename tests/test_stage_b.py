@@ -268,7 +268,7 @@ class StageBTests(unittest.TestCase):
         self.assertIn("Summarizing (single pass)...", progress)
         self.assertEqual(len(calls), 1)
         system_prompt = calls[0]["json"]["messages"][0]["content"]
-        self.assertIn("same language", system_prompt.lower())
+        self.assertIn("output language", system_prompt.lower())
         self.assertIn("never translate", system_prompt.lower())
         self.assertIn("Executive Summary", system_prompt)
 
@@ -317,7 +317,7 @@ class StageBTests(unittest.TestCase):
             self.assertIn(f"Chunk {index}/{len(chunks)}...", progress)
         self.assertIn("Synthesizing final summary...", progress)
         for call in calls:  # map AND reduce prompts both enforce language
-            self.assertIn("same language", call["json"]["messages"][0]["content"].lower())
+            self.assertIn("output language", call["json"]["messages"][0]["content"].lower())
             self.assertIn("never translate", call["json"]["messages"][0]["content"].lower())
         self.assertIn("Sintesis final.", result.summary_path.read_text(encoding="utf-8"))
 

@@ -329,20 +329,38 @@ class UiBridge:
                     info = engine.fetch_metadata(video_id, cookies_path=cookies)
                     track = engine.select_caption_track(info)
                     if not track:
-                        record_error("No original captions available", video_id=video_id)
+                        reason = engine.describe_missing_track(info)
+                        record_error(reason, video_id=video_id)
                         counts["skipped"] += 1
-                        self._log("WARN", "download", f"Skipped {video_id}: no original captions")
+                        self._log("WARN", "download", f"Skipped {video_id}: {reason}")
                         continue
+                    source = track.get("source_kind") or track.get("source") or ""
+                    self._log(
+                        "INFO",
+                        "download",
+                        f"{video_id} captions: source={source} "
+                        f"track='{track.get('sub_langs', '')}' "
+                        f"original_language='{track.get('lang', '')}'",
+                    )
                     self._stage("download", "downloading", total=total, active_index=index,
                                 current_title=str(info.get("title") or video_id),
                                 progress=progress, counts=counts)
-                    caption_file = engine.download_captions(
-                        video_id, track, cookies_path=cookies
-                    )
-                    if not caption_file:
-                        record_error("Caption file was not saved", video_id=video_id)
+                    try:
+                        caption_file = engine.download_captions(
+                            video_id, track, cookies_path=cookies
+                        )
+                    except engine.CaptionsUnavailable as exc:
+                        record_error(f"Caption track unavailable: {exc}", video_id=video_id)
                         counts["skipped"] += 1
-                        self._log("WARN", "download", f"Skipped {video_id}: no caption file")
+                        self._log("WARN", "download", f"Skipped {video_id}: {exc}")
+                        continue
+                    except engine.CaptionDownloadError as exc:
+                        record_error(f"Caption download failed: {exc}", video_id=video_id)
+                        counts["failed"] += 1
+                        self._log(
+                            "ERROR", "download",
+                            f"Failed {video_id}: caption download failed: {exc}",
+                        )
                         continue
                     self._stage("download", "parsing", total=total, active_index=index,
                                 current_title=str(info.get("title") or video_id),
@@ -352,7 +370,11 @@ class UiBridge:
                     result = write_all(info, cues, grouped, config, video_id, track=track)
                 except engine.RateLimitError:
                     counts["failed"] += 1
-                    self._log("ERROR", "download", "HTTP 429 detected - queue halted")
+                    record_error("HTTP 429 rate-limited by YouTube", video_id=video_id)
+                    self._log(
+                        "ERROR", "download",
+                        f"Failed {video_id}: HTTP 429 rate-limited by YouTube",
+                    )
                     self._stage("download", "error", status="error", total=total,
                                 active_index=index, counts=counts)
                     break

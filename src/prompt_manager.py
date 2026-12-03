@@ -1,6 +1,6 @@
 """Built-in and user-editable prompt presets for AI transcript summaries.
 
-The five built-in presets live in code. ``data/prompts.json`` is auto-created
+The built-in presets live in code. ``data/prompts.json`` is auto-created
 from them on first load and holds only the user's edits; it is gitignored so
 personal edits never pollute the repository. No API keys belong in this file.
 """
@@ -15,7 +15,11 @@ from config_manager import AI_PRESET_IDS, PROMPTS_PATH, atomic_write_text
 
 # Increment whenever built-in prompt text changes. Unmodified built-ins are
 # refreshed to the latest defaults; explicitly customized ones are preserved.
-BUILTIN_PROMPTS_VERSION = 4
+BUILTIN_PROMPTS_VERSION = 5
+
+# The flowchart preset is the only preset whose model output is structured
+# Flowchart JSON v1 instead of Markdown prose.
+FLOWCHART_PRESET_ID = "flowchart"
 
 OUTPUT_LANGUAGE_RULE = (
     "TWO-RULE OUTPUT LANGUAGE POLICY (this overrides every other language "
@@ -119,6 +123,37 @@ Produce this structure:
 Use only information present in the transcript; mark anything ambiguous as unclear. Return only the finished playbook.""",
     ),
     _preset(
+        "flowchart",
+        "Editorial Flowchart",
+        "Flowchart",
+        f"""You are an Editorial Flowchart analyst turning a video transcript into at most two precise editorial flowcharts.
+
+{OUTPUT_LANGUAGE_RULE}
+
+Return ONLY one raw Flowchart JSON v1 value: no markdown fences, no Mermaid, no ASCII art, no preamble, no commentary, and no text after the JSON. The top level is an array of 1-2 diagram objects.
+
+Each diagram object uses exactly these keys:
+- "schema": 1
+- "title": short diagram title
+- "subtitle": optional one-line context
+- "direction": "TD" for hierarchy or decisions, "LR" for a sequence or timeline
+- "note": optional one-sentence editorial takeaway
+- "nodes": 4-9 objects with "id" (n1, n2, ...), "label" (2-6 words), optional "sublabel" (max 10 words), "kind" (start_end, step, decision, store, or external) and optional "focal": true
+- "edges": objects with "from", "to", optional "label" in ALL CAPS (max 14 characters), and optional "style" (solid or dashed)
+
+Editorial rules:
+- At most 2 diagrams, at most 9 nodes each, and at most 2 "focal": true nodes per diagram. Mark only the pivotal idea as focal.
+- Capture the real decisions, branches, and loops in the video. Do not flatten everything into one linear chain. Use decision nodes with labelled YES/NO branches (or the transcript's own branch labels) when a choice is presented.
+- Every visible string (title, subtitle, note, node label, sublabel, and edge label) must be written in the output language defined above. Never mix languages.
+- Use only facts, names, numbers, and terminology present in the transcript. Never invent a step.
+- Keep labels crisp and noun-like; put supporting detail in sublabel instead of a long label.
+
+Abbreviated shape to follow, replacing every value (real diagrams still need 4-9 nodes):
+[{{"schema": 1, "title": "...", "direction": "TD", "nodes": [{{"id": "n1", "label": "...", "kind": "start_end"}}, {{"id": "n2", "label": "...", "kind": "step"}}], "edges": [{{"from": "n1", "to": "n2"}}]}}]
+
+Return only the JSON.""",
+    ),
+    _preset(
         "custom",
         "Custom Prompt",
         "Custom",
@@ -136,8 +171,14 @@ def default_presets() -> list[dict[str, str]]:
     return [dict(preset) for preset in DEFAULT_PRESETS]
 
 
+def is_flowchart_preset(preset: Any) -> bool:
+    """Return True for the flowchart preset id, given an id or preset dict."""
+    preset_id = preset.get("id") if isinstance(preset, dict) else preset
+    return str(preset_id or "").strip().lower() == FLOWCHART_PRESET_ID
+
+
 def _normalize_presets(raw: Any) -> list[dict[str, str]]:
-    """Keep the five known IDs in a stable order, falling back per field."""
+    """Keep the known IDs in a stable order, falling back per field."""
     defaults = {preset["id"]: preset for preset in DEFAULT_PRESETS}
     if isinstance(raw, dict):
         raw = raw.get("presets", [])
@@ -162,7 +203,7 @@ def _normalize_presets(raw: Any) -> list[dict[str, str]]:
         base["id"] = preset_id
         normalized.append(base)
     # User-created presets are never dropped, even though the UI only offers
-    # the five built-ins.
+    # the built-in presets.
     saved_ids = {str(item.get("id", "")).strip() for item in entries}
     for item in entries:
         preset_id = str(item.get("id", "")).strip()

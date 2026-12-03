@@ -17,7 +17,13 @@ import requests
 
 from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN, atomic_write_text, normalize_config, resolve_output_dir
 from exporters import build_summary_path, discover_transcripts
-from prompt_manager import OUTPUT_LANGUAGE_RULE, load_presets
+from flowchart_spec import (
+    FlowchartSpecError,
+    encode_flowchart_payload,
+    extract_visible_text,
+    parse_flowcharts,
+)
+from prompt_manager import OUTPUT_LANGUAGE_RULE, is_flowchart_preset, load_presets
 from secret_safety import sanitize as _scrub
 
 # Used when the caller supplies an unnormalized config or a custom limit.
@@ -40,6 +46,21 @@ REDUCE_INSTRUCTION = (
     "You are synthesizing segment summaries into ONE final document. Follow the "
     "requested structure exactly, merge duplicate points, keep exact numbers and "
     "[MM:SS] timestamps, and do not invent information. This is the final output."
+)
+# Map/reduce stays plain text for the flowchart preset; only the final
+# synthesis call is allowed to emit Flowchart JSON v1.
+FLOWCHART_MAP_INSTRUCTION = (
+    "You are extracting evidence from ONE SEGMENT of a longer transcript for a "
+    "later editorial flowchart. Return concise plain-text bullets only: "
+    "decisions, branches, loops, sequence steps, actors, exact numbers and "
+    "[MM:SS] timestamps. Do not draw a diagram, do not output JSON, do not use "
+    "Mermaid, and do not write the final summary."
+)
+FLOWCHART_REDUCE_INSTRUCTION = (
+    "You are merging segment notes for a later editorial flowchart. Return "
+    "concise plain-text bullets that preserve decisions, branches, loops, "
+    "sequence, exact numbers and [MM:SS] timestamps. Do not output JSON or a "
+    "diagram yet."
 )
 
 TRANSIENT_STATUSES = {429, 500, 502, 503, 504}
@@ -623,6 +644,121 @@ def _chat_with_language_retry(
     return retried
 
 
+def _validated_flowcharts(raw: str) -> tuple[list[dict] | None, str]:
+    """Parse and validate model output; return ``(diagrams, error)``.
+
+    A usable response must yield at least one diagram with two or more nodes.
+    Empty fragments are dropped so they can never reach the renderer.
+    """
+    try:
+        diagrams, _warnings = parse_flowcharts(raw)
+    except FlowchartSpecError:
+        return None, "the response was not valid Flowchart JSON v1"
+    usable = [diagram for diagram in diagrams if len(diagram.get("nodes") or []) >= 2]
+    if not usable:
+        return None, "no diagram had at least two nodes"
+    return usable, ""
+
+
+def _flowchart_language_drift(diagrams: list[dict]) -> bool:
+    """Evaluate CJK drift on visible strings only, never on raw JSON keys."""
+    return _looks_cjk(extract_visible_text(diagrams))
+
+
+def _target_language_is_non_cjk(language: str) -> bool:
+    return summary_language(language) in {TARGET_ENGLISH, TARGET_INDONESIAN}
+
+
+def _flowchart_correction_prompt(user_text: str, language: str, reason: str) -> str:
+    """Targeted one-shot retry prompt for schema/JSON or language drift."""
+    target = summary_language(language)
+    if reason == "language":
+        language_note = (
+            f"Your previous response used Chinese characters. Rewrite every visible "
+            f"string in {target} only and do not use Chinese characters."
+        )
+    else:
+        language_note = f"Write every visible string in {target} only."
+    return (
+        f"{user_text}\n\n"
+        f"[OUTPUT LANGUAGE: {target}. {language_note}]\n\n"
+        "[FORMAT CORRECTION: Return ONLY one raw Flowchart JSON v1 value. No "
+        "markdown fences, no Mermaid, no ASCII art, no commentary. The top level "
+        "is an array of 1-2 diagram objects; each has schema, title, direction, "
+        "nodes (id, label, kind, optional sublabel/focal) and edges (from, to, "
+        "optional label/style), with 4-9 nodes and at least two nodes.]"
+    )
+
+
+def _chat_flowchart_with_retry(
+    endpoint: str,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    user_text: str,
+    *,
+    language: str,
+    cancel_event: Any = None,
+    log_cb: Callable[[str], None] | None = None,
+) -> str:
+    """Ask for Flowchart JSON v1 with exactly one targeted retry.
+
+    The retry covers both failure modes: unparseable/malformed output and CJK
+    drift. Drift is measured on :func:`flowchart_spec.extract_visible_text`, so
+    English JSON keys cannot dilute a Chinese diagram below the threshold. A
+    second failure raises :class:`ProviderError`; the caller never writes a
+    corrupt tagged payload.
+    """
+    content = _chat_completion(
+        endpoint,
+        api_key,
+        model,
+        system_prompt,
+        _user_prompt(user_text, language),
+        cancel_event=cancel_event,
+    )
+    diagrams, error = _validated_flowcharts(content)
+    correction = ""
+    if diagrams is None:
+        correction = "schema"
+        _emit(
+            log_cb,
+            f"[WARN] Flowchart output was invalid ({error}); retrying once.",
+            api_key,
+        )
+    elif _target_language_is_non_cjk(language) and _flowchart_language_drift(diagrams):
+        correction = "language"
+        _emit(
+            log_cb,
+            "[WARN] Flowchart language check failed; retrying once in the target language.",
+            api_key,
+        )
+    else:
+        return encode_flowchart_payload(diagrams)
+
+    retried = _chat_completion(
+        endpoint,
+        api_key,
+        model,
+        system_prompt,
+        _flowchart_correction_prompt(user_text, language, correction),
+        cancel_event=cancel_event,
+    )
+    diagrams, error = _validated_flowcharts(retried)
+    if diagrams is None:
+        raise ProviderError(
+            f"Provider did not return valid Flowchart JSON v1 after one retry ({error})."
+        )
+    if _target_language_is_non_cjk(language) and _flowchart_language_drift(diagrams):
+        _emit(
+            log_cb,
+            "[WARN] Flowchart language check failed after one retry; "
+            "returning the validated diagram.",
+            api_key,
+        )
+    return encode_flowchart_payload(diagrams)
+
+
 def _resolve_preset(config: dict[str, Any], preset_key: str | None) -> dict[str, str]:
     presets = load_presets()
     wanted = str(preset_key or config.get("ai_selected_preset") or "exhaustive").strip().lower()
@@ -683,6 +819,7 @@ def summarize_file(
     preset = _resolve_preset(normalized, preset_key)
     preset_key_used = preset["id"]
     preset_tag = preset["file_tag"]
+    flowchart_mode = is_flowchart_preset(preset)
 
     def result(status: str, summary_path: Optional[Path], chunks: int, message: str) -> SummaryResult:
         return SummaryResult(
@@ -723,15 +860,26 @@ def summarize_file(
     endpoint = build_endpoint(base_url)
     try:
         if len(parsed.body_text) <= limit:
-            _emit(progress_cb, "Summarizing (single pass)...", api_key)
-            body = _chat_with_language_retry(
-                endpoint, api_key, model,
-                _system_prompt(preset, custom_prompt, parsed.language),
-                parsed.body_text,
-                language=parsed.language,
-                cancel_event=cancel_event,
-                log_cb=log_cb,
-            )
+            if flowchart_mode:
+                _emit(progress_cb, "Generating editorial flowchart...", api_key)
+                body = _chat_flowchart_with_retry(
+                    endpoint, api_key, model,
+                    _system_prompt(preset, custom_prompt, parsed.language),
+                    parsed.body_text,
+                    language=parsed.language,
+                    cancel_event=cancel_event,
+                    log_cb=log_cb,
+                )
+            else:
+                _emit(progress_cb, "Summarizing (single pass)...", api_key)
+                body = _chat_with_language_retry(
+                    endpoint, api_key, model,
+                    _system_prompt(preset, custom_prompt, parsed.language),
+                    parsed.body_text,
+                    language=parsed.language,
+                    cancel_event=cancel_event,
+                    log_cb=log_cb,
+                )
             chunks_used = 1
         else:
             chunks = chunk_text(parsed.body_text, limit)
@@ -740,10 +888,19 @@ def summarize_file(
                 if _is_cancelled(cancel_event):
                     raise _Cancelled()
                 _emit(progress_cb, f"Chunk {index}/{len(chunks)}...", api_key)
-                map_prompt = (
-                    _system_prompt(preset, custom_prompt, parsed.language)
-                    + "\n\n" + MAP_INSTRUCTION
-                )
+                if flowchart_mode:
+                    # Evidence extraction stays plain text: JSON is never
+                    # concatenated across map calls.
+                    map_prompt = (
+                        FLOWCHART_MAP_INSTRUCTION
+                        + _language_block(parsed.language)
+                        + "\n\n" + MAP_INSTRUCTION
+                    )
+                else:
+                    map_prompt = (
+                        _system_prompt(preset, custom_prompt, parsed.language)
+                        + "\n\n" + MAP_INSTRUCTION
+                    )
                 map_summaries.append(
                     _chat_with_language_retry(
                         endpoint, api_key, model, map_prompt,
@@ -756,6 +913,16 @@ def summarize_file(
             chunks_used = len(chunks)
 
             combined = "\n\n".join(map_summaries)
+            if flowchart_mode:
+                reduce_notes_system = (
+                    FLOWCHART_REDUCE_INSTRUCTION + _language_block(parsed.language)
+                    + "\n\n" + REDUCE_INSTRUCTION
+                )
+            else:
+                reduce_notes_system = (
+                    _system_prompt(preset, custom_prompt, parsed.language)
+                    + "\n\n" + REDUCE_INSTRUCTION
+                )
             # Bounded hierarchical reduce (max 2 extra levels) for extreme length.
             for _ in range(2):
                 if len(combined) <= limit:
@@ -763,8 +930,7 @@ def summarize_file(
                 combined = "\n\n".join(
                     _chat_with_language_retry(
                         endpoint, api_key, model,
-                        _system_prompt(preset, custom_prompt, parsed.language)
-                        + "\n\n" + REDUCE_INSTRUCTION,
+                        reduce_notes_system,
                         f"Combine these partial summaries:\n\n{piece}",
                         language=parsed.language,
                         cancel_event=cancel_event,
@@ -773,16 +939,29 @@ def summarize_file(
                     for piece in chunk_text(combined, limit)
                 )
 
-            _emit(progress_cb, "Synthesizing final summary...", api_key)
-            body = _chat_with_language_retry(
-                endpoint, api_key, model,
-                _system_prompt(preset, custom_prompt, parsed.language)
-                + "\n\n" + REDUCE_INSTRUCTION,
-                f"Synthesize these segment summaries into the final document:\n\n{combined}",
-                language=parsed.language,
-                cancel_event=cancel_event,
-                log_cb=log_cb,
-            )
+            if flowchart_mode:
+                _emit(progress_cb, "Synthesizing final flowchart...", api_key)
+                body = _chat_flowchart_with_retry(
+                    endpoint, api_key, model,
+                    _system_prompt(preset, custom_prompt, parsed.language)
+                    + "\n\n" + REDUCE_INSTRUCTION,
+                    "Design the final editorial flowchart from these segment "
+                    f"notes:\n\n{combined}",
+                    language=parsed.language,
+                    cancel_event=cancel_event,
+                    log_cb=log_cb,
+                )
+            else:
+                _emit(progress_cb, "Synthesizing final summary...", api_key)
+                body = _chat_with_language_retry(
+                    endpoint, api_key, model,
+                    _system_prompt(preset, custom_prompt, parsed.language)
+                    + "\n\n" + REDUCE_INSTRUCTION,
+                    f"Synthesize these segment summaries into the final document:\n\n{combined}",
+                    language=parsed.language,
+                    cancel_event=cancel_event,
+                    log_cb=log_cb,
+                )
     except _Cancelled:
         return result("cancelled", None, 0, "Cancelled — no summary file written.")
     except ProviderError as exc:

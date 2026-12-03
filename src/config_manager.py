@@ -20,7 +20,7 @@ APP_FOLDER_NAME = "YTTranscript"
 
 HARD_MAX_BATCH = 10
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
-AI_PRESET_IDS = ("exhaustive", "brief", "study", "sop", "custom")
+AI_PRESET_IDS = ("exhaustive", "brief", "study", "sop", "flowchart", "custom")
 AI_CHUNK_MIN = 8000
 AI_CHUNK_MAX = 120000
 

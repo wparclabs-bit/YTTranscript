@@ -164,7 +164,7 @@ class BridgeBootstrapTests(unittest.TestCase):
         self.assertIn("ytdlp_version", data)
         self.assertEqual(set(data["config"]), CONFIG_KEYS)
         self.assertEqual(data["config"]["ai_api_key"], "sk-stage1-secret")
-        self.assertEqual(len(data["presets"]), 5)
+        self.assertEqual(len(data["presets"]), len(config_manager.AI_PRESET_IDS))
         self.assertIsInstance(data["archive_count"], int)
         self.assertIn("Output", data["output_dir"])
 

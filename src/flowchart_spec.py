@@ -37,7 +37,19 @@ DEFAULT_TITLE = "Flowchart"
 NODE_KINDS = ("start_end", "step", "decision", "store", "external")
 EDGE_STYLES = ("solid", "dashed")
 
+# Canonical fence used to carry validated Flowchart JSON v1 inside the
+# string-based summary pipeline (markdown history, clipboard, PDF export and
+# the M3 studio all detect flowchart output through this single tag).
+FLOWCHART_FENCE_TAG = "yt-flowchart-json"
+
 _FENCE_RE = re.compile(r"```(?:json|JSON)?\s*(.*?)```", re.DOTALL)
+_FLOWCHART_FENCE_RE = re.compile(
+    r"```[ \t]*" + re.escape(FLOWCHART_FENCE_TAG) + r"[ \t]*\r?\n?(.*?)```",
+    re.DOTALL | re.IGNORECASE,
+)
+_FLOWCHART_OPEN_RE = re.compile(
+    r"```[ \t]*" + re.escape(FLOWCHART_FENCE_TAG) + r"\b", re.IGNORECASE
+)
 _WS_RE = re.compile(r"\s+")
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _ID_RE = re.compile(r"[^0-9A-Za-z_-]+")
@@ -506,3 +518,50 @@ def extract_visible_text(diagrams: Any) -> str:
                     if isinstance(value, str) and value.strip():
                         parts.append(value.strip())
     return "\n".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Pipeline payload codec (M2)
+# ---------------------------------------------------------------------------
+
+
+def encode_flowchart_payload(diagrams: Sequence[dict]) -> str:
+    """Wrap validated diagrams in the canonical ``yt-flowchart-json`` fence.
+
+    The summary pipeline is string-based, so a fence is the smallest contract
+    that lets history, clipboard, the PDF exporter and the M3 studio recognise
+    a flowchart output without changing any existing ``str`` caller.
+    """
+    body = canonical_json(diagrams)
+    return f"```{FLOWCHART_FENCE_TAG}\n{body}\n```"
+
+
+def is_flowchart_payload(text: Any) -> bool:
+    """Return True when ``text`` contains an opening ``yt-flowchart-json`` fence."""
+    return isinstance(text, str) and bool(_FLOWCHART_OPEN_RE.search(text))
+
+
+def decode_flowchart_payload(text: Any) -> list[dict] | None:
+    """Recover validated diagrams from an encoded payload, or ``None``.
+
+    Parsing goes through :func:`parse_flowcharts`, so a tolerated payload is
+    always canonical: repaired ids, clamped focal nodes and normalised labels.
+    A tag without parseable JSON is treated as absent output, never as a
+    half-valid diagram list.
+    """
+    if not isinstance(text, str):
+        return None
+    lower = text.lower()
+    tag_index = lower.find(FLOWCHART_FENCE_TAG)
+    if tag_index < 0:
+        return None
+    match = _FLOWCHART_FENCE_RE.search(text)
+    if match is not None:
+        candidate = match.group(1)
+    else:
+        candidate = text[tag_index + len(FLOWCHART_FENCE_TAG):]
+    try:
+        diagrams, _warnings = parse_flowcharts(candidate)
+    except FlowchartSpecError:
+        return None
+    return diagrams or None

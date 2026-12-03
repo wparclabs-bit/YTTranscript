@@ -4,9 +4,9 @@
 
 - Nothing has shipped yet. Planned scope lives in `docs/ROADMAP.md` (v1.3 — Studio Editing & Knowledge Search).
 
-## v1.2.1 — 2026-12-04 (Pending tag)
+## v1.2.1 — 2026-12-04 (Released)
 
-Patch release on top of v1.2: original-caption resolution for auto-dubbed / multi-audio videos, plus a deterministic two-rule summary language policy. No UI, config-schema, dependency or packaging changes. The `v1.2` tag and its ZIP remain untouched; the `v1.2.1` tag and portable ZIP are published only after packaging and a clean-room frozen smoke run.
+Patch release on top of v1.2: original-caption resolution for auto-dubbed / multi-audio videos, plus a deterministic two-rule summary language policy. No UI, config-schema, dependency or packaging changes. Released from `fix/auto-dub-captions` into `main` as merge commit `cf02837` and annotated tag `v1.2.1`; the `v1.2` tag and its ZIP remain untouched.
 
 ### Fixed
 - Auto-dubbed / multi-audio videos were skipped as `no original captions` because the metadata language (`en-US`) was compared against YouTube's base caption keys (`en`, `en-orig`) as exact strings. The original spoken language is now resolved from `info["language"]`, then from the original audio format's language, and caption keys are matched base-aware (legacy `iw`/`in`/`ji`/`jw`/`mo`/`tl` aliases mapped). Exactly one track is requested per video, plain automatic captions are never substituted when `*-orig` tracks exist, and `live_chat` is ignored.
@@ -28,6 +28,10 @@ Patch release on top of v1.2: original-caption resolution for auto-dubbed / mult
 - Live run on `H2nWsau3ItE`: detected `en-US`, selected `auto-orig` `en-orig` only, 392 cues → 36 paragraphs → 37,427 B Markdown; no `error.log`, no `Output/` or `data/archive.txt` writes.
 - Live frozen `.exe` QA pass: `mode=real`, `ready=true`, `errors=[]`, portable `data/webview/` inside the app folder.
 - Post-Tk-removal check (pre-release): `py_compile` OK; **103/103 PASS**; live `--smoke 3.0` probe `mode=real, ready=true, errors=[]`.
+- Clean-room frozen smoke from a fresh `%TEMP%` extraction of the release ZIP: exit `0`, `{"mode":"real","ready":true,"version":"1.2.1","ytdlp":"2026.11.23","presets":5,"library":0,"configKeys":16,"errors":[]}`, portable `data/webview/EBWebView` created inside the folder, `error.log` absent.
+- Release artifact: `dist/YTTranscript-v1.2.1-Portable-win64.zip` — **76,682,605 bytes**, `testzip()` clean, 287 entries, zero user state/dev files, `bin/yt-dlp.exe` included.
+- SHA-256: `ff2c53cbb249a293b5b89e1ecfe63b100bf588157cd181b6c059cf93c3911856`
+- Prior artifacts untouched: v1.2 ZIP **76,674,754 bytes** / `63a951f1c8bb21199781212d002886421edcc1f0cb2e70886c24925bf6e8e1dc`; v1.1 ZIP **73,177,722 bytes** / `c8cf84dcad9060e07ca2a4d97a20a17c9606d4882460a80642ea53e938bffbb3`.
 
 ## v1.2 — 2026-12-02 (Released)
 

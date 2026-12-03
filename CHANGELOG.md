@@ -1,8 +1,28 @@
 # Changelog
 
-## Unreleased — next milestone (v1.3)
+## v1.3.0 — 2026-12-04 (Release prep; tag pending)
 
-- Nothing has shipped yet. Planned scope lives in `docs/ROADMAP.md` (v1.3 — Studio Editing & Knowledge Search).
+Feature release on top of v1.2.1: the **Editorial Flowchart Engine** turns a video transcript into validated `yt-flowchart-json` diagrams, renders them as deterministic Light/Dark editorial SVGs in the Studio, and exports them as direct vector PDFs, standalone SVGs or a self-contained HTML page. Summaries are still one portable `.md` file, now with a zero-plugin Obsidian Mermaid preview above the collapsed JSON source. Prepared on `feat/editorial-flowchart-engine`; merge to `main`, annotated tag `v1.3.0` and the portable ZIP happen only after the manual GUI smoke test and release approval. v1.2.1/v1.2/v1.1 tags and ZIPs remain untouched.
+
+### Added
+- **Editorial Flowchart preset** (`flowchart`, file tag `Flowchart`) with a strict Flowchart JSON v1 schema (`yt-flowchart-json` fence): 1–2 diagrams, 4–9 nodes each, at most 2 focal nodes, semantic kinds, real decisions/branches/loops. Map/reduce phases stay plain text; only the final synthesis emits JSON, with exactly one targeted retry for malformed output or CJK drift.
+- **Deterministic editorial SVG engine** (pure Python + PyMuPDF text measurement): paper/ink/accent tokens baked in, explicit arrow polygons, orthogonal routing, chamfered decisions, light/dark themes, and auto-orientation that flips wide `LR` ribbons to `TD` (>5 ranks, >1250 px, or >1050 px with aspect >2.4) while compact 3–5 stage rows stay horizontal.
+- **Document Studio viewer upgrades:** live theme-synced SVG cards, **Fit / 100%** zoom, **Copy JSON**, **Export SVG** and self-contained **Export HTML** alongside the existing PDF actions. Malformed payloads fall back to the raw JSON with a subtle notice.
+- **Direct vector SVG-to-PDF export:** `convert_to_pdf()` + `show_pdf_page(keep_proportion=True)` on one page per diagram, with automatic **A4 Portrait / Landscape** selection (aspect > 1.35 → landscape), selectable text and zero raster images (~198–203 KB per 9-node diagram vs the ~4.4 MB M1 Story probe).
+- **Zero-plugin Obsidian hybrid `.md`:** `<!-- yt-flowchart-preview:start/end -->` Mermaid preview (`flowchart TD|LR`, kind-specific shapes, escaped labels, `classDef focal`, reserved/collision-safe node IDs) above `<details><summary>Flowchart Source (YT-Transcript)</summary>` with the canonical `yt-flowchart-json` fence. No `.svg` sidecars are written on summarize; manual **Export SVG** still writes `[Diagram N].svg` beside the `.md`.
+
+### Changed
+- App version is now **1.3.0** in the bridge, frontend package/lockfile, mock bridge, portable packager and packaging tests; the portable archive target is `YTTranscript-v1.3.0-Portable-win64.zip`.
+- Built-in prompt version 6 (TD-first guidance; `LR` reserved for compact 3–5 stage flows). Unmodified `data/prompts.json` presets refresh; customized/user presets are preserved.
+- Legacy Mermaid summaries and Markdown PDFs keep their previous rendering/export path unchanged; flowchart documents auto-detect through the `yt-flowchart-json` fence (legacy bare-fence, M3.5 image hybrid and M3.6 Mermaid hybrid all decode).
+
+### Verification
+- `py_compile` on all `src/*.py`: OK (17 files).
+- `py -3.12 -m unittest discover -s tests -p "test*.py"`: **230/230 PASS**.
+- Frontend: `npm run typecheck` and `npm run build` PASS (offline bundle, no new packages).
+- Real WebView2 smoke probe (`py -3.12 src/web_app.py --smoke 4.5 --smoke-out smoke.json`): exit `0`, `{"mode":"real","ready":true,"version":"1.3.0","ytdlp":"2026.11.23","presets":6,"library":0,"configKeys":16,"errors":[]}`; no `error.log`.
+- PDF spot checks: 9-node `TD` 1 page / 202,442 B portrait; compact `LR` 1 page / 198,659 B landscape; two-diagram hybrid 2 pages / 204,751 B (portrait + landscape, 0 raster images).
+- Pending: manual GUI smoke checklist, merge to `main`, annotated `v1.3.0` tag, PyInstaller + portable ZIP + clean-room frozen smoke.
 
 ## v1.2.1 — 2026-12-04 (Released)
 

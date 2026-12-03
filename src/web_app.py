@@ -1,4 +1,4 @@
-"""Portable PyWebView launcher for the v1.2 React Studio.
+"""Portable PyWebView launcher for the v1.3 React Studio.
 
 Forces the Edge WebView2 backend and serves the bundled ``frontend/dist`` via
 PyWebView's local loopback HTTP server (correct handling of ES modules, fonts
@@ -223,7 +223,7 @@ def start(
 
 
 def run(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="YTTranscript v1.2 PyWebView shell")
+    parser = argparse.ArgumentParser(description="YTTranscript v1.3 PyWebView shell")
     parser.add_argument("--dev-url", default=None, help="e.g. http://localhost:5173")
     parser.add_argument("--smoke", type=float, default=None, help="probe and exit after N seconds")
     parser.add_argument("--smoke-out", default=None, help="write smoke probe JSON to this path")

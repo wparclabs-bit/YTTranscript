@@ -1,4 +1,4 @@
-# YT Studio — v1.2 Frontend
+# YT Studio — v1.3 Frontend
 
 Warm editorial React shell for the PyWebView bridge (`src/ui_bridge.py`).
 

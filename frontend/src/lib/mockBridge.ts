@@ -157,7 +157,7 @@ export class MockBridge implements Bridge {
   async get_bootstrap(): Promise<Envelope<Bootstrap>> {
     await delay(80);
     return ok({
-      version: "1.2.1",
+      version: "1.3.0",
       ytdlp_version: this.ytdlpVersion,
       config: clone(this.config),
       presets: clone(this.presets),

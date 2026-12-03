@@ -1,4 +1,4 @@
-"""Headless PyWebView bridge for the v1.2 React shell.
+"""Headless PyWebView bridge for the v1.3 React shell.
 
 Every public method returns a JSON-serializable envelope:
 ``{"ok": True, "data": ...}`` or ``{"ok": False, "error": "..."}``.
@@ -74,7 +74,7 @@ SVG_ROOT_SIZE_RE = re.compile(r'<svg\b[^>]*\bwidth="([0-9.]+)"[^>]*\bheight="([0
 class UiBridge:
     """JS-facing API object passed to ``webview.create_window(js_api=...)``."""
 
-    VERSION = "1.2.1"
+    VERSION = "1.3.0"
 
     def __init__(
         self,

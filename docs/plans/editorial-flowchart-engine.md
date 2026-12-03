@@ -1,8 +1,8 @@
-# Editorial Flowchart Engine — living handoff (M1 → M2 → M3)
+# Editorial Flowchart Engine — living handoff (M1 → M3.6 → v1.3.0)
 
 **Purpose:** let a fresh session resume this feature without re-reading the full implementation. This file is the working plan; `docs/PROGRESS.md` is the stage log and `docs/adr/0007-editorial-flowchart-engine.md` is the locked decision record.
 
-**Last updated:** 2026-12-04 — **M3.6 (single-file Mermaid hybrid, no auto sidecars) committed locally; awaiting review + manual WebView2 smoke test.** Not pushed, not merged, no tag, `1.2.1` untouched.
+**Last updated:** 2026-12-04 — **M1–M3.6 complete, reserved-ID hardening included, v1.3.0 release prep committed on `feat/editorial-flowchart-engine`.** Not pushed, not merged, no tag yet; the app version is now `1.3.0`.
 
 ## Branch and base
 
@@ -12,8 +12,11 @@
 | Branched from | `main` @ `5378669` (tag `v1.2.1`) |
 | M1 commit | `7c98bcc` — schema/layout engine + ADR 0007 |
 | M2 commit | `a9baf73` — preset, prompt, codec, validation/retry |
-| M3 commit | latest local `HEAD` — run `git log -1 --oneline` |
-| Release state | `v1.2.1` released; `v1.2`/`v1.1` tags immutable |
+| M3 commit | `25208fa` — Studio viewer, vector PDF, SVG/HTML export |
+| M3.5 commit | `f80838e` — LR readability/landscape, Fit/100%, sidecars |
+| M3.6 commit | `b778019` — single-file Mermaid hybrid; reserved-ID hardening `766459a` |
+| Release prep | this commit — version `1.3.0`, docs, clean smoke probe |
+| Release state | `v1.2.1` released; `v1.2`/`v1.1` tags immutable; `v1.3.0` tag pending review |
 | Push policy | local only until the user approves |
 
 ## Milestones
@@ -40,8 +43,23 @@
   - `src/flowchart_spec.py` (`diagram_to_mermaid`, `flowchart_markdown`), `src/flowchart_render.py` (effective directions + tightened `auto_orient`)
   - `src/summarizer.py` (no sidecar writes), `src/pdf_exporter.py` (strip preview markers), `frontend/` (strip preview block, mock hybrid)
   - tests: compiler shapes/escaping/focal, all three payload formats, no auto SVGs, manual export, compact 4-stage LR
+- [x] **M3.6 hardening - Mermaid reserved-ID sanitizer (`766459a`)**
+  - keyword/collision-safe ids across node declarations, edges and `class … focal;`; payload untouched
 
 Test totals: 179 after M1 → 198 after M2 → 215 after M3 → 221 after M3.5 → **230 after M3.6** (9 new M3.6 tests, including reserved-ID hardening). No network calls in the suite.
+
+## v1.3.0 release readiness
+
+- [x] Editorial Flowchart preset + schema/prompt pipeline (M1/M2)
+- [x] Light/Dark editorial SVG viewer, theme sync, Fit/100%, Copy JSON, Export SVG/HTML (M3/M3.5)
+- [x] Direct vector SVG→PDF with A4 Portrait/Landscape sizing and lean ~200 KB output (M3/M3.5)
+- [x] Single-file Mermaid + collapsed JSON hybrid for zero-plugin Obsidian; no auto sidecars (M3.6)
+- [x] Wide-ribbon auto-orientation and Mermaid reserved-ID hardening (M3.5/M3.6)
+- [x] App version bumped to `1.3.0` (bridge, frontend package/lock, mock bridge, packager, tests)
+- [x] `py_compile`, **230/230** unit tests, `npm run typecheck`, `npm run build`
+- [x] Real WebView2 smoke probe: `mode=real`, `ready=true`, `presets=6`, `errors=[]`
+- [ ] Manual GUI smoke test (checklist below) and merge/tag/push approval
+- [ ] Rebuild `frontend/dist`, PyInstaller + portable ZIP, clean-room frozen smoke
 
 ## M1 API surface (do not re-read the full files)
 
@@ -335,5 +353,5 @@ cd frontend; npm run typecheck; npm run build
 
 - Never recreate a Tkinter/CustomTkinter UI.
 - No new packages; no network in tests; no secrets in fixtures/logs.
-- Do not push, merge, tag, or bump `1.2.1` without explicit approval.
+- Do not push, merge, or tag `v1.3.0` without explicit approval; the release commit already sets the app version to `1.3.0`.
 - Update this file, `docs/PROGRESS.md`, and ADR 0007 at each milestone.

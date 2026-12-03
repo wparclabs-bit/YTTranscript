@@ -1,0 +1,9 @@
+# Two-rule summary output language
+
+Status: accepted — **2026-12-03** (branch `fix/auto-dub-captions`, second commit).
+
+AI summaries use exactly two output languages: if the video's original spoken language is Indonesian, the summary is written in Bahasa Indonesia; for every other original language the summary is written in English. Transcripts themselves stay verbatim in the caption language and are never translated. The original language is read from the transcript frontmatter `language:` (written from the resolved original caption track) and normalised so `id`, `id-ID`, legacy `in`, and `Indonesian` all count as Indonesian; missing or unknown values fall back to English.
+
+We rejected the previous "write in the exact same language as the transcript" rule because it made non-Indonesian videos produce summaries in whatever language the configured model preferred — a free provider returned a Chinese summary for an English `en-US` transcript. Enforcement is layered: the policy is embedded in every built-in preset (bumped `BUILTIN_PROMPTS_VERSION` to 4 so unmodified presets refresh), appended again to the system prompt with the resolved target, and repeated as the final line of every user message. Because some providers still ignore system prompts, any predominantly-Chinese response is retried once with a corrective instruction for **both** targets; if the retry is still Chinese the original output is kept and a single `[WARN]` is logged — the loop is hard-bounded and never retries more than once.
+
+The cost is determinism over fidelity: an Indonesian video with an English transcript frontmatter would be summarised in English, and a model that ignores the instruction twice still ships its output. The alternative — runtime language detection plus post-translation — was rejected as higher risk and out of scope.

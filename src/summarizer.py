@@ -17,18 +17,19 @@ import requests
 
 from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN, atomic_write_text, normalize_config, resolve_output_dir
 from exporters import build_summary_path, discover_transcripts
-from prompt_manager import SAME_LANGUAGE_RULE, load_presets
+from prompt_manager import OUTPUT_LANGUAGE_RULE, load_presets
 from secret_safety import sanitize as _scrub
 
 # Used when the caller supplies an unnormalized config or a custom limit.
 CHUNK_FLOOR = AI_CHUNK_MIN
 CHUNK_CEIL = AI_CHUNK_MAX
 
-LANGUAGE_INSTRUCTION = (
-    "STRICT LANGUAGE RULE: write the output in the EXACT SAME LANGUAGE as the "
-    "source transcript. Never translate it and never switch languages, even if "
-    "this instruction is written in a different language."
-)
+TARGET_INDONESIAN = "Indonesian"
+TARGET_ENGLISH = "English"
+INDONESIAN_LANGUAGE_KEYS = {"id", "in", "indonesian"}
+CJK_RE = re.compile(r"[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+LATIN_RE = re.compile(r"[A-Za-z]")
+
 MAP_INSTRUCTION = (
     "You are summarizing ONE SEGMENT of a longer transcript. Preserve concrete "
     "facts, exact numbers, frameworks, tools, verbatim quotes, original "
@@ -77,6 +78,7 @@ class ParsedTranscript:
     video_id: str
     thumbnail_rel_path: Optional[str]
     body_text: str
+    language: str = ""
 
 
 @dataclass
@@ -445,6 +447,7 @@ def parse_transcript_markdown(path: Path | str) -> ParsedTranscript:
     # New layout: <Output>/<Channel>/Transcript/<file>.md → channel is grandparent.
     channel_dir = source.parent.parent if source.parent.name.lower() == "transcript" else source.parent
     channel = metadata.get("channel", "").strip() or channel_dir.name
+    language = metadata.get("language", "").strip().strip("\"'").strip()
 
     video_url = metadata.get("url", "").strip()
     video_id = metadata.get("video_id", "").strip()
@@ -474,6 +477,7 @@ def parse_transcript_markdown(path: Path | str) -> ParsedTranscript:
         video_id=video_id,
         thumbnail_rel_path=thumbnail_rel_path,
         body_text=body_text,
+        language=language,
     )
 
 
@@ -522,13 +526,101 @@ def chunk_text(text: str, limit: int) -> list[str]:
     return [chunk for chunk in chunks if chunk]
 
 
-def _language_block() -> str:
-    return f"\n\n{SAME_LANGUAGE_RULE}\n\n{LANGUAGE_INSTRUCTION}"
+def summary_language(language: Any) -> str:
+    """Two-rule policy: Indonesian originals -> Indonesian, everything else -> English."""
+    normalized = str(language or "").strip().strip("\"'").replace("_", "-").lower()
+    primary = normalized.split("-", 1)[0]
+    if primary in INDONESIAN_LANGUAGE_KEYS:
+        return TARGET_INDONESIAN
+    return TARGET_ENGLISH
 
 
-def _system_prompt(preset: dict[str, str], custom_prompt: str | None) -> str:
+def _language_instruction(language: str) -> str:
+    if summary_language(language) == TARGET_INDONESIAN:
+        return (
+            "STRICT LANGUAGE RULE: this transcript's original language is Indonesian. "
+            "Write the entire output in Bahasa Indonesia. Never translate it into "
+            "English or any other language."
+        )
+    return (
+        "STRICT LANGUAGE RULE: this transcript's original language is not Indonesian. "
+        "Write the entire output in English. Never translate it into Chinese or any "
+        "other language."
+    )
+
+
+def _language_block(language: str) -> str:
+    return f"\n\n{OUTPUT_LANGUAGE_RULE}\n\n{_language_instruction(language)}"
+
+
+def _system_prompt(
+    preset: dict[str, str], custom_prompt: str | None, language: str = ""
+) -> str:
     base = custom_prompt.strip() if custom_prompt and custom_prompt.strip() else preset["system_prompt"]
-    return base + _language_block()
+    return base + _language_block(language)
+
+
+def _user_prompt(text: str, language: str) -> str:
+    target = summary_language(language)
+    return (
+        f"{text}\n\n[OUTPUT LANGUAGE: {target}. "
+        f"Write the entire response in {target} only.]"
+    )
+
+
+def _looks_cjk(text: str) -> bool:
+    body = str(text or "")
+    cjk = len(CJK_RE.findall(body))
+    if cjk < 20:
+        return False
+    latin = len(LATIN_RE.findall(body))
+    return cjk / max(cjk + latin, 1) > 0.2
+
+
+def _chat_with_language_retry(
+    endpoint: str,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    user_text: str,
+    *,
+    language: str,
+    cancel_event: Any = None,
+    log_cb: Callable[[str], None] | None = None,
+) -> str:
+    """One bounded retry when a response is predominantly CJK; never loops."""
+    content = _chat_completion(
+        endpoint,
+        api_key,
+        model,
+        system_prompt,
+        _user_prompt(user_text, language),
+        cancel_event=cancel_event,
+    )
+    if not _looks_cjk(content):
+        return content
+    target = summary_language(language)
+    corrected = (
+        f"{user_text}\n\n[OUTPUT LANGUAGE: {target}. Your previous response was "
+        f"in Chinese. Rewrite the entire response in {target} only. Do not use "
+        "Chinese characters.]"
+    )
+    retried = _chat_completion(
+        endpoint,
+        api_key,
+        model,
+        system_prompt,
+        corrected,
+        cancel_event=cancel_event,
+    )
+    if _looks_cjk(retried):
+        _emit(
+            log_cb,
+            "[WARN] Summary language check failed after one retry; "
+            "returning the model output unchanged.",
+            api_key,
+        )
+    return retried
 
 
 def _resolve_preset(config: dict[str, Any], preset_key: str | None) -> dict[str, str]:
@@ -632,11 +724,13 @@ def summarize_file(
     try:
         if len(parsed.body_text) <= limit:
             _emit(progress_cb, "Summarizing (single pass)...", api_key)
-            body = _chat_completion(
+            body = _chat_with_language_retry(
                 endpoint, api_key, model,
-                _system_prompt(preset, custom_prompt),
+                _system_prompt(preset, custom_prompt, parsed.language),
                 parsed.body_text,
+                language=parsed.language,
                 cancel_event=cancel_event,
+                log_cb=log_cb,
             )
             chunks_used = 1
         else:
@@ -647,14 +741,16 @@ def summarize_file(
                     raise _Cancelled()
                 _emit(progress_cb, f"Chunk {index}/{len(chunks)}...", api_key)
                 map_prompt = (
-                    _system_prompt(preset, custom_prompt)
+                    _system_prompt(preset, custom_prompt, parsed.language)
                     + "\n\n" + MAP_INSTRUCTION
                 )
                 map_summaries.append(
-                    _chat_completion(
+                    _chat_with_language_retry(
                         endpoint, api_key, model, map_prompt,
                         f"Segment {index} of {len(chunks)}:\n\n{piece}",
+                        language=parsed.language,
                         cancel_event=cancel_event,
+                        log_cb=log_cb,
                     )
                 )
             chunks_used = len(chunks)
@@ -665,21 +761,27 @@ def summarize_file(
                 if len(combined) <= limit:
                     break
                 combined = "\n\n".join(
-                    _chat_completion(
+                    _chat_with_language_retry(
                         endpoint, api_key, model,
-                        _system_prompt(preset, custom_prompt) + "\n\n" + REDUCE_INSTRUCTION,
+                        _system_prompt(preset, custom_prompt, parsed.language)
+                        + "\n\n" + REDUCE_INSTRUCTION,
                         f"Combine these partial summaries:\n\n{piece}",
+                        language=parsed.language,
                         cancel_event=cancel_event,
+                        log_cb=log_cb,
                     )
                     for piece in chunk_text(combined, limit)
                 )
 
             _emit(progress_cb, "Synthesizing final summary...", api_key)
-            body = _chat_completion(
+            body = _chat_with_language_retry(
                 endpoint, api_key, model,
-                _system_prompt(preset, custom_prompt) + "\n\n" + REDUCE_INSTRUCTION,
+                _system_prompt(preset, custom_prompt, parsed.language)
+                + "\n\n" + REDUCE_INSTRUCTION,
                 f"Synthesize these segment summaries into the final document:\n\n{combined}",
+                language=parsed.language,
                 cancel_event=cancel_event,
+                log_cb=log_cb,
             )
     except _Cancelled:
         return result("cancelled", None, 0, "Cancelled — no summary file written.")

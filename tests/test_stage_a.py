@@ -199,7 +199,8 @@ class PromptManagerTests(unittest.TestCase):
         }
         for preset in presets:
             self.assertEqual((preset["name"], preset["file_tag"]), expected[preset["id"]])
-            self.assertIn("exact same language", preset["system_prompt"].lower())
+            self.assertIn("output language", preset["system_prompt"].lower())
+            self.assertIn("indonesian", preset["system_prompt"].lower())
         payload = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(len(payload["presets"]), 5)
 

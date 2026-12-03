@@ -61,7 +61,7 @@ STAGE_LABELS = {
 class UiBridge:
     """JS-facing API object passed to ``webview.create_window(js_api=...)``."""
 
-    VERSION = "1.2.0"
+    VERSION = "1.2.1"
 
     def __init__(
         self,

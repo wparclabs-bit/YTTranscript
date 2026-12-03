@@ -1,11 +1,33 @@
 # Changelog
 
-## Unreleased — post-v1.2 housekeeping
+## Unreleased — next milestone (v1.3)
 
+- Nothing has shipped yet. Planned scope lives in `docs/ROADMAP.md` (v1.3 — Studio Editing & Knowledge Search).
+
+## v1.2.1 — 2026-12-04 (Pending tag)
+
+Patch release on top of v1.2: original-caption resolution for auto-dubbed / multi-audio videos, plus a deterministic two-rule summary language policy. No UI, config-schema, dependency or packaging changes. The `v1.2` tag and its ZIP remain untouched; the `v1.2.1` tag and portable ZIP are published only after packaging and a clean-room frozen smoke run.
+
+### Fixed
+- Auto-dubbed / multi-audio videos were skipped as `no original captions` because the metadata language (`en-US`) was compared against YouTube's base caption keys (`en`, `en-orig`) as exact strings. The original spoken language is now resolved from `info["language"]`, then from the original audio format's language, and caption keys are matched base-aware (legacy `iw`/`in`/`ji`/`jw`/`mo`/`tl` aliases mapped). Exactly one track is requested per video, plain automatic captions are never substituted when `*-orig` tracks exist, and `live_chat` is ignored.
+- Caption failures are now reported separately and honestly: *no captions*, *track unavailable*, *HTTP 429 rate-limited*, and download errors no longer collapse into one message.
+- English transcripts could be summarised in whatever language the model preferred (a free provider returned a fully Chinese summary for an `en-US` transcript). Summaries now follow exactly two rules: Indonesian originals → Bahasa Indonesia, every other original language → English, missing/unknown → English. Transcripts stay verbatim and are never translated.
+- A predominantly-CJK summary triggers exactly one corrective retry for both targets; a second CJK response is kept with a single `[WARN]` — the retry loop is hard-bounded.
+- Built-in presets bumped to prompt version 4 so unmodified `data/prompts.json` presets refresh with the language policy.
+
+### Changed
 - Removed the retired v1.1 CustomTkinter UI (`src/gui.py`), its worker classes and all Tk-only widget/geometry tests. Core backend tests that lived in the same files were kept.
 - Dropped `customtkinter` from `requirements.txt`; `YTTranscript.spec` still excludes `tkinter`/`customtkinter` as a packaging guard.
-- Added `docs/ROADMAP.md` (v1.3–v1.5 milestones) and rewrote the root `AGENTS.md` for the PyWebView + React architecture.
-- Verification after removal: `py_compile` OK; **103/103 PASS**; live `--smoke 3.0` probe `mode=real, ready=true, errors=[]`.
+- Added `docs/ROADMAP.md` (v1.3–v1.5 milestones), rewrote the root `AGENTS.md` for the PyWebView + React architecture, and added the Windows build/release workflow (`.github/workflows/release.yml`).
+- Added `docs/adr/0006-output-language-policy.md` recording the two-rule language decision and its trade-offs.
+
+### Verification
+- `py -3.12 -m py_compile` on all `src/*.py`: OK (16 files).
+- `py -3.12 -m unittest discover -s tests -p "test*.py"`: **132/132 PASS** (103 baseline + 18 caption-selection + 11 summary-language).
+- `frontend`: `npm run typecheck` PASS.
+- Live run on `H2nWsau3ItE`: detected `en-US`, selected `auto-orig` `en-orig` only, 392 cues → 36 paragraphs → 37,427 B Markdown; no `error.log`, no `Output/` or `data/archive.txt` writes.
+- Live frozen `.exe` QA pass: `mode=real`, `ready=true`, `errors=[]`, portable `data/webview/` inside the app folder.
+- Post-Tk-removal check (pre-release): `py_compile` OK; **103/103 PASS**; live `--smoke 3.0` probe `mode=real, ready=true, errors=[]`.
 
 ## v1.2 — 2026-12-02 (Released)
 

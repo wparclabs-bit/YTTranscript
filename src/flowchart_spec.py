@@ -548,18 +548,59 @@ def _mermaid_text(value: Any) -> str:
     return text
 
 
-def _mermaid_id(raw: Any, used: set[str]) -> str:
-    """Stable, Mermaid-safe node id (letters/digits/underscore, never a digit)."""
-    base = re.sub(r"[^0-9A-Za-z_]", "_", str(raw or "node")) or "node"
-    if base[0].isdigit():
-        base = "n" + base
-    candidate = base
-    suffix = 2
-    while candidate in used:
-        candidate = f"{base}_{suffix}"
-        suffix += 1
-    used.add(candidate)
-    return candidate
+# Mermaid flowchart keywords are parsed as statements, so they cannot be used as
+# bare node ids. Keep this set lowercase and compare case-insensitively.
+MERMAID_RESERVED_IDS = frozenset({
+    "end", "subgraph", "graph", "flowchart", "class", "classdef", "style",
+    "linkstyle", "click", "direction", "call", "href", "default",
+    "interpolate", "acctitle", "accdescr",
+})
+
+
+def _mermaid_base_id(raw: Any) -> str:
+    """Collapse any unsafe character to ``_`` (Mermaid ids are ``[A-Za-z0-9_]``)."""
+    return re.sub(r"[^0-9A-Za-z_]", "_", str(raw or "").strip())
+
+
+def _mermaid_id_needs_prefix(base: str) -> bool:
+    return (
+        not base
+        or base[0].isdigit()
+        or base.lower() in MERMAID_RESERVED_IDS
+    )
+
+
+def _mermaid_id_map(node_ids: Sequence[str]) -> list[str]:
+    """Map raw node ids (in declaration order) to Mermaid-safe identifiers.
+
+    Safe ids keep their readable name. Reserved/digit-leading/empty ids get an
+    ``n_`` prefix, and collisions are disambiguated deterministically with
+    ``_2``, ``_3``... A two-pass mapping means an already-safe ``n_end`` keeps
+    its name even when a reserved ``end`` also needs one.
+    """
+    used: set[str] = set()
+    mapped: list[str | None] = [None] * len(node_ids)
+    pending: list[tuple[int, str]] = []
+
+    for index, raw in enumerate(node_ids):
+        base = _mermaid_base_id(raw)
+        if _mermaid_id_needs_prefix(base) or base in used:
+            pending.append((index, raw))
+            continue
+        used.add(base)
+        mapped[index] = base
+
+    for index, raw in pending:
+        base = _mermaid_base_id(raw)
+        candidate = ("n_" + base) if _mermaid_id_needs_prefix(base) else base
+        unique = candidate
+        suffix = 2
+        while unique in used:
+            unique = f"{candidate}_{suffix}"
+            suffix += 1
+        used.add(unique)
+        mapped[index] = unique
+    return [value or "n_" for value in mapped]
 
 
 _MERMAID_SHAPES = {
@@ -579,22 +620,25 @@ def diagram_to_mermaid(
     ``effective_direction`` is the post-``auto_orient`` orientation, so a wide
     ``LR`` ribbon compiles as ``flowchart TD`` and stays readable in Obsidian.
     Shapes follow the editorial kinds; focal nodes get one high-contrast
-    ``classDef`` that works in both Light and Dark themes.
+    ``classDef`` that works in both Light and Dark themes. Node ids are mapped to
+    safe, collision-free Mermaid identifiers without touching the source payload.
     """
     direction = "LR" if str(effective_direction).strip().upper() == "LR" else "TD"
     lines = [f"flowchart {direction}"]
-    used: set[str] = set()
-    id_map: dict[str, str] = {}
 
     nodes = [
         node
         for node in (diagram.get("nodes") or [])
         if isinstance(node, Mapping) and node.get("id")
     ]
-    for node in nodes:
+    node_ids = [str(node["id"]) for node in nodes]
+    mapped_ids = _mermaid_id_map(node_ids)
+    id_map: dict[str, str] = {}
+    for raw_id, mermaid_id in zip(node_ids, mapped_ids):
+        id_map.setdefault(raw_id, mermaid_id)
+
+    for node, mermaid_id in zip(nodes, mapped_ids):
         raw_id = str(node["id"])
-        mermaid_id = _mermaid_id(raw_id, used)
-        id_map[raw_id] = mermaid_id
         label = _mermaid_text(node.get("label")) or raw_id
         sublabel = _mermaid_text(node.get("sublabel"))
         if sublabel:

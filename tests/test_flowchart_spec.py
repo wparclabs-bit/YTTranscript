@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -307,10 +308,114 @@ class MermaidCompilerTests(unittest.TestCase):
             ],
         }
         mermaid = spec.diagram_to_mermaid(raw)
-        self.assertIn('    n1_node["One"]', mermaid)
+        self.assertIn('    n_1_node["One"]', mermaid)
         self.assertIn('    has_space["Two"]', mermaid)
         self.assertIn('    has_space_2["Three"]', mermaid)
-        self.assertIn("    n1_node --> has_space", mermaid)
+        self.assertIn("    n_1_node --> has_space", mermaid)
+
+    def test_reserved_mermaid_ids_are_prefixed_everywhere(self):
+        raw = {
+            "title": "Reserved",
+            "nodes": [
+                {"id": "end", "label": "Finish", "kind": "start_end", "focal": True},
+                {"id": "End", "label": "Upper", "kind": "step"},
+                {"id": "subgraph", "label": "Group", "kind": "step"},
+                {"id": "class", "label": "Class", "kind": "step"},
+                {"id": "style", "label": "Style", "kind": "step"},
+            ],
+            "edges": [
+                {"from": "end", "to": "End"},
+                {"from": "End", "to": "subgraph"},
+                {"from": "subgraph", "to": "class"},
+                {"from": "class", "to": "style"},
+            ],
+        }
+        diagrams, _ = spec.parse_flowcharts(raw)
+        diagram = diagrams[0]
+        original = json.loads(json.dumps(diagram))
+        mermaid = spec.diagram_to_mermaid(diagram, "TD")
+
+        self.assertIn('    n_end(["Finish"])', mermaid)
+        self.assertIn('    n_End["Upper"]', mermaid)
+        self.assertIn('    n_subgraph["Group"]', mermaid)
+        self.assertIn('    n_class["Class"]', mermaid)
+        self.assertIn('    n_style["Style"]', mermaid)
+        self.assertIn("    n_end --> n_End", mermaid)
+        self.assertIn("    n_End --> n_subgraph", mermaid)
+        self.assertIn("    n_subgraph --> n_class", mermaid)
+        self.assertIn("    n_class --> n_style", mermaid)
+        self.assertIn("    class n_end focal;", mermaid)
+        # Only the compiled preview changes; the JSON payload is untouched.
+        self.assertEqual(diagram, original)
+
+    def test_reserved_collision_with_safe_id_is_disambiguated(self):
+        raw = {
+            "title": "Collision",
+            "nodes": [
+                {"id": "end", "label": "Reserved end", "kind": "start_end",
+                 "focal": True},
+                {"id": "n_end", "label": "Already safe", "kind": "step"},
+            ],
+            "edges": [{"from": "end", "to": "n_end"}],
+        }
+        diagrams, _ = spec.parse_flowcharts(raw)
+        mermaid = spec.diagram_to_mermaid(diagrams[0], "TD")
+        self.assertIn('    n_end["Already safe"]', mermaid)
+        self.assertIn('    n_end_2(["Reserved end"])', mermaid)
+        self.assertIn("    n_end_2 --> n_end", mermaid)
+        self.assertIn("    class n_end_2 focal;", mermaid)
+        self.assertNotIn("    end[", mermaid)
+        self.assertNotIn("    end ", mermaid)
+
+    def test_unsafe_and_digit_leading_ids_sanitize_cleanly(self):
+        raw = {
+            "title": "Unsafe ids",
+            "nodes": [
+                {"id": "1st", "label": "One", "kind": "step"},
+                {"id": "has space", "label": "Two", "kind": "step"},
+                {"id": "a-b", "label": "Three", "kind": "step"},
+                {"id": "///", "label": "Four", "kind": "step"},
+            ],
+            "edges": [
+                {"from": "1st", "to": "has space"},
+                {"from": "has space", "to": "a-b"},
+                {"from": "a-b", "to": "///"},
+            ],
+        }
+        mermaid = spec.diagram_to_mermaid(raw, "TD")
+        self.assertIn('    n_1st["One"]', mermaid)
+        self.assertIn('    has_space["Two"]', mermaid)
+        self.assertIn('    a_b["Three"]', mermaid)
+        self.assertIn('    ___["Four"]', mermaid)
+        self.assertIn("    n_1st --> has_space", mermaid)
+        self.assertIn("    has_space --> a_b", mermaid)
+        self.assertIn("    a_b --> ___", mermaid)
+
+    def test_safe_ids_stay_unchanged(self):
+        raw = {
+            "title": "Safe",
+            "nodes": [
+                {"id": "start", "label": "Start", "kind": "start_end"},
+                {"id": "fetch", "label": "Fetch", "kind": "step"},
+                {"id": "n1", "label": "Numbered", "kind": "step"},
+                {"id": "done", "label": "Done", "kind": "start_end"},
+            ],
+            "edges": [
+                {"from": "start", "to": "fetch"},
+                {"from": "fetch", "to": "n1"},
+                {"from": "n1", "to": "done"},
+            ],
+        }
+        mermaid = spec.diagram_to_mermaid(raw, "TD")
+        for node_id in ("start", "fetch", "n1", "done"):
+            self.assertRegex(
+                mermaid, rf"(?m)^    {re.escape(node_id)}(?:\[|\()"
+            )
+            self.assertNotRegex(
+                mermaid, rf"(?m)^    n_{re.escape(node_id)}(?:\[|\()"
+            )
+        self.assertIn("    start --> fetch", mermaid)
+        self.assertIn("    n1 --> done", mermaid)
 
     def test_hybrid_markdown_has_preview_markers_and_collapsed_source(self):
         diagram = self._parsed()

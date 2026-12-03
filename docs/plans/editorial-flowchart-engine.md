@@ -41,7 +41,7 @@
   - `src/summarizer.py` (no sidecar writes), `src/pdf_exporter.py` (strip preview markers), `frontend/` (strip preview block, mock hybrid)
   - tests: compiler shapes/escaping/focal, all three payload formats, no auto SVGs, manual export, compact 4-stage LR
 
-Test totals: 179 after M1 → 198 after M2 → 215 after M3 → 221 after M3.5 → **226 after M3.6** (5 new M3.6 tests). No network calls in the suite.
+Test totals: 179 after M1 → 198 after M2 → 215 after M3 → 221 after M3.5 → **230 after M3.6** (9 new M3.6 tests, including reserved-ID hardening). No network calls in the suite.
 
 ## M1 API surface (do not re-read the full files)
 
@@ -254,7 +254,7 @@ Three new public methods, all returning the standard `{"ok": ..., "data": ...}` 
 - Labels: `"`/backtick → `'`, `#`/`<`/`>` removed, newlines collapsed; optional sublabel joins with `<br/>` inside the quoted label.
 - Edges: `solid` → `-->` / `-->|"LABEL"|`, `dashed` → `-.->` / `-.->|"LABEL"|`.
 - Focal nodes: `classDef focal fill:#bf4520,stroke:#bf4520,color:#ffffff;` + `class <ids> focal;` (high contrast in both themes).
-- IDs are sanitized to `[A-Za-z0-9_]`, prefixed when they start with a digit, and de-duplicated deterministically.
+- IDs are sanitized to `[A-Za-z0-9_]`, prefixed with `n_` when empty/digit-leading or when they match a Mermaid keyword (`end`, `subgraph`, `graph`, `flowchart`, `class`, `classdef`, `style`, `linkstyle`, `click`, `direction`, `call`, `href`, `default`, `interpolate`, `acctitle`, `accdescr`, case-insensitive), and de-duplicated deterministically with `_2`, `_3`... Already-safe ids keep their names (a two-pass mapping means `n_end` stays `n_end` and a reserved `end` becomes `n_end_2` when both exist). The JSON payload is never rewritten.
 - `flowchart_render.diagram_to_mermaid()` resolves the **effective** direction through `layout_diagram()` (so a wide `LR` ribbon compiles as `flowchart TD`), and `effective_directions()` returns the full list for the summary writer.
 
 ### Hybrid body (`flowchart_markdown`)
@@ -301,7 +301,7 @@ flowchart TD
 ### Verification (M3.6)
 
 - `py_compile`: OK
-- `unittest discover`: **226/226 PASS** (221 + 5 M3.6)
+- `unittest discover`: **230/230 PASS** (221 + 9 M3.6)
 - Compact `LR` PDF: **842 × 595 landscape**, 198,659 B; `TD`: **595 × 842 portrait**, 202,442 B; two-diagram hybrid PDF: **204,751 B**, pages `595×842` + `842×595`, 0 raster images.
 - Refreshed untracked fixture `Output/Smoke Test/Summary/`: single hybrid `.md` + 2-page PDF; the old `[Diagram 1/2].svg` sidecars were removed.
 - Frontend: `npm run typecheck` + `npm run build` PASS; dev mock shows one live card with the preview/details stripped.

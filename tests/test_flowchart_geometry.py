@@ -226,6 +226,21 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual((auto_compact.width, auto_compact.height),
                          (compact.width, compact.height))
 
+    def test_compact_four_stage_lr_row_stays_horizontal(self):
+        row = {
+            "title": "Four Stage Row",
+            "direction": "LR",
+            "nodes": [{"id": f"n{i}", "label": f"Step {i}"} for i in range(1, 5)],
+            "edges": [{"from": f"n{i}", "to": f"n{i + 1}"} for i in range(1, 4)],
+        }
+        parsed, _ = spec.parse_flowcharts(row)
+        explicit = render.layout_diagram(parsed[0], auto_orient=False)
+        auto = render.layout_diagram(parsed[0], auto_orient=True)
+        self.assertEqual(explicit.direction, "LR")
+        self.assertEqual(auto.direction, "LR")
+        self.assertLessEqual(auto.width, render.MAX_LR_SOFT_WIDTH)
+        self.assertGreater(auto.width / auto.height, 2.4)
+
     def test_nodes_paths_and_labels_stay_inside_the_canvas(self):
         for name, layout in _all_layouts():
             with self.subTest(fixture=name):

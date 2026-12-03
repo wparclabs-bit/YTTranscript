@@ -958,11 +958,16 @@ SUMMARY_HEADER_LINE_RE = re.compile(
     r"(?m)^(?:#\s+Summary:.*|- \*\*(?:Title|Channel|Date|Source URL|Preset):\*\*.*"
     r"|!\[.*?\]\(.*?\)|---|<details>.*|</details>.*|<summary>.*)\s*$"
 )
+FLOWCHART_PREVIEW_RE = re.compile(
+    r"<!--\s*yt-flowchart-preview:start\s*-->.*?<!--\s*yt-flowchart-preview:end\s*-->",
+    re.DOTALL | re.IGNORECASE,
+)
 
 
 def _flowchart_prose_text(text: str) -> str:
-    """Remove the standard summary header and every diagram fence."""
-    remainder = SUMMARY_HEADER_LINE_RE.sub("", "\n".join(_flowchart_prose_chunks(text)))
+    """Remove the summary header, the Mermaid preview and every diagram fence."""
+    cleaned = FLOWCHART_PREVIEW_RE.sub("", text)
+    remainder = SUMMARY_HEADER_LINE_RE.sub("", "\n".join(_flowchart_prose_chunks(cleaned)))
     return re.sub(r"\n{3,}", "\n\n", remainder).strip()
 
 

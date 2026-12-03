@@ -121,14 +121,11 @@ class FlowchartPdfTests(unittest.TestCase):
             self.assertIn("Compact Review Loop", text)
             self.assertIn("Editor approves?", text)
 
-    def test_hybrid_markdown_with_sidecars_exports_the_same_diagram(self):
+    def test_hybrid_mermaid_markdown_exports_direct_vector_svg(self):
         md_path = self.root / "hybrid.md"
         md_path.write_text(
             summary_header("Probe Video")
-            + spec.flowchart_markdown(
-                [ENGLISH_TD],
-                ["2026-12-04 - Probe Video [Diagram 1].svg"],
-            )
+            + spec.flowchart_markdown([ENGLISH_TD], ["TD"])
             + "\n",
             encoding="utf-8",
         )
@@ -137,12 +134,14 @@ class FlowchartPdfTests(unittest.TestCase):
         with pymupdf.open(result.pdf_path) as document:
             self.assertEqual(document.page_count, 1)
             page = document[0]
+            self.assertEqual(page.get_images(), [])
             text = page.get_text()
             self.assertIn("How a Transcript Becomes a Summary", text)
             self.assertIn("Paste a YouTube URL", text)
-            # Sidecar links and the <details> chrome never reach the PDF.
-            self.assertNotIn("Diagram 1].svg", text)
+            # The Mermaid preview, markers and <details> chrome never reach the PDF.
+            self.assertNotIn("flowchart TD", text)
             self.assertNotIn("Flowchart Source", text)
+            self.assertNotIn("yt-flowchart-preview", text)
 
     def test_two_diagrams_export_to_two_clean_pages(self):
         _markdown, pdf_path = self._export([ENGLISH_TD, BAHASA_LR], "two-diagrams")

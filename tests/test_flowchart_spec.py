@@ -238,5 +238,117 @@ class VisibleTextTests(unittest.TestCase):
         self.assertEqual(spec.extract_visible_text([]), "")
 
 
+class MermaidCompilerTests(unittest.TestCase):
+    def _parsed(self):
+        diagram = _diagram(
+            title="Alpha Flow",
+            subtitle="PHASE MAP",
+            note="Keep the loop visible.",
+            nodes=[
+                {"id": "a", "label": 'Start "now"', "sublabel": "PHASE 1",
+                 "kind": "start_end", "focal": True},
+                {"id": "b", "label": "Ready #1?", "kind": "decision"},
+                {"id": "c", "label": "Go <fast> `now`", "kind": "step"},
+                {"id": "d", "label": "Collect", "kind": "store"},
+                {"id": "e", "label": "Notify", "kind": "external"},
+            ],
+            edges=[
+                {"from": "a", "to": "b"},
+                {"from": "b", "to": "c", "label": "yes"},
+                {"from": "b", "to": "d", "label": "no", "style": "dashed"},
+                {"from": "c", "to": "e"},
+            ],
+        )
+        diagrams, _warnings = spec.parse_flowcharts(diagram)
+        return diagrams[0]
+
+    def test_shapes_directions_styles_and_focal_class(self):
+        diagram = self._parsed()
+        mermaid = spec.diagram_to_mermaid(diagram, "TD")
+        self.assertEqual(mermaid.splitlines()[0], "flowchart TD")
+        self.assertIn('    a(["Start \'now\'<br/>PHASE 1"])', mermaid)
+        self.assertIn('    b{"Ready 1?"}', mermaid)
+        self.assertIn("    c[\"Go fast 'now'\"]", mermaid)
+        self.assertIn('    d[("Collect")]', mermaid)
+        self.assertIn('    e[["Notify"]]', mermaid)
+        self.assertIn("    a --> b", mermaid)
+        self.assertIn('    b -->|"YES"| c', mermaid)
+        self.assertIn('    b -.->|"NO"| d', mermaid)
+        self.assertIn("    c --> e", mermaid)
+        self.assertIn(
+            "    classDef focal fill:#bf4520,stroke:#bf4520,color:#ffffff;", mermaid
+        )
+        self.assertIn("    class a focal;", mermaid)
+        self.assertNotIn("#", mermaid.split("classDef", 1)[0])
+        self.assertNotIn("<fast>", mermaid)
+
+        self.assertEqual(
+            spec.diagram_to_mermaid(diagram, "LR").splitlines()[0], "flowchart LR"
+        )
+        self.assertEqual(spec.diagram_to_mermaid(diagram, "sideways").splitlines()[0],
+                         "flowchart TD")
+
+    def test_labels_and_ids_are_deterministic_and_safe(self):
+        diagram = self._parsed()
+        first = spec.diagram_to_mermaid(diagram, "TD")
+        second = spec.diagram_to_mermaid(diagram, "TD")
+        self.assertEqual(first, second)
+
+        raw = {
+            "title": "IDs",
+            "nodes": [
+                {"id": "1-node", "label": "One", "kind": "step"},
+                {"id": "has space", "label": "Two", "kind": "step"},
+                {"id": "has space", "label": "Three", "kind": "step"},
+            ],
+            "edges": [
+                {"from": "1-node", "to": "has space"},
+                {"from": "has space", "to": "has space"},
+            ],
+        }
+        mermaid = spec.diagram_to_mermaid(raw)
+        self.assertIn('    n1_node["One"]', mermaid)
+        self.assertIn('    has_space["Two"]', mermaid)
+        self.assertIn('    has_space_2["Three"]', mermaid)
+        self.assertIn("    n1_node --> has_space", mermaid)
+
+    def test_hybrid_markdown_has_preview_markers_and_collapsed_source(self):
+        diagram = self._parsed()
+        hybrid = spec.flowchart_markdown([diagram], ["LR"])
+        self.assertTrue(hybrid.startswith("<!-- yt-flowchart-preview:start -->"))
+        self.assertIn("<!-- yt-flowchart-preview:end -->", hybrid)
+        self.assertIn("## Alpha Flow", hybrid)
+        self.assertIn("*PHASE MAP*", hybrid)
+        self.assertIn("```mermaid\nflowchart LR", hybrid)
+        self.assertIn("> Keep the loop visible.", hybrid)
+        self.assertIn("<details>", hybrid)
+        self.assertIn("<summary>Flowchart Source (YT-Transcript)</summary>", hybrid)
+        self.assertIn("```yt-flowchart-json", hybrid)
+        self.assertTrue(hybrid.endswith("</details>"))
+        self.assertLess(
+            hybrid.index("yt-flowchart-preview:start"), hybrid.index("<details>")
+        )
+
+    def test_legacy_image_hybrid_and_mermaid_hybrid_all_decode(self):
+        diagram = self._parsed()
+        validated = [diagram]
+        legacy = spec.encode_flowchart_payload(validated)
+        legacy_image = (
+            "![Alpha Flow](2024-01-02%20-%20Sample%20%5BDiagram%201%5D.svg)\n\n"
+            "<details>\n<summary>Flowchart Source (YT-Transcript)</summary>\n\n"
+            + legacy
+            + "\n\n</details>"
+        )
+        mermaid_hybrid = spec.flowchart_markdown(validated, ["TD"])
+        for text in (legacy, legacy_image, mermaid_hybrid):
+            with self.subTest(format=text[:24]):
+                self.assertTrue(spec.is_flowchart_payload(text))
+                decoded = spec.decode_flowchart_payload(text)
+                self.assertIsNotNone(decoded)
+                self.assertEqual(decoded, validated)
+
+
 if __name__ == "__main__":
     unittest.main()
+
+

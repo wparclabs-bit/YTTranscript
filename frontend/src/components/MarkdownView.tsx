@@ -9,19 +9,23 @@ import { MermaidDiagram } from "./MermaidDiagram";
 type Theme = "dark" | "light";
 const TIME_RE = /^\d{1,2}:\d{2}(?::\d{2})?$/;
 const FLOWCHART_LANG = `language-${FLOWCHART_FENCE_TAG}`;
+const FLOWCHART_PREVIEW_RE =
+  /<!--\s*yt-flowchart-preview:start\s*-->[\s\S]*?<!--\s*yt-flowchart-preview:end\s*-->/gi;
 const FLOWCHART_SIDECAR_IMG_RE =
   /^[ \t]*!\[[^\]]*\]\((?=[^)]*(?:%5BDiagram|\[Diagram))[^)]*\)[ \t]*$/gim;
 const FLOWCHART_DETAILS_RE =
   /<details>\s*<summary>Flowchart Source \(YT-Transcript\)<\/summary>|<\/details>/gi;
 
 /**
- * Hybrid `.md` files embed static SVG sidecars for Obsidian. Inside the Studio
- * the live, theme-aware diagram replaces them, so drop the image links and the
- * collapsed source wrapper while keeping the JSON fence for the viewer.
+ * Hybrid `.md` files carry a Mermaid preview for Obsidian plus a collapsed JSON
+ * source. Inside the Studio the live, theme-aware diagram replaces both, so drop
+ * the preview block, any legacy sidecar image links and the `<details>` wrapper
+ * while keeping the JSON fence for the viewer.
  */
 function stripFlowchartChrome(markdown: string): string {
   if (!markdown.includes(FLOWCHART_FENCE_TAG)) return markdown;
   return markdown
+    .replace(FLOWCHART_PREVIEW_RE, "")
     .replace(FLOWCHART_SIDECAR_IMG_RE, "")
     .replace(FLOWCHART_DETAILS_RE, "")
     .replace(/\n{3,}/g, "\n\n");

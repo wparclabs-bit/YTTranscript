@@ -2,7 +2,7 @@
 
 **Purpose:** let a fresh session resume this feature without re-reading the full implementation. This file is the working plan; `docs/PROGRESS.md` is the stage log and `docs/adr/0007-editorial-flowchart-engine.md` is the locked decision record.
 
-**Last updated:** 2026-12-04 — **M3.5 (LR readability + Obsidian sidecars) committed locally; awaiting review + manual WebView2 smoke test.** Not pushed, not merged, no tag, `1.2.1` untouched.
+**Last updated:** 2026-12-04 — **M3.6 (single-file Mermaid hybrid, no auto sidecars) committed locally; awaiting review + manual WebView2 smoke test.** Not pushed, not merged, no tag, `1.2.1` untouched.
 
 ## Branch and base
 
@@ -31,13 +31,17 @@
   - `frontend/` (`FlowchartDiagram.tsx`, `MarkdownView.tsx`, `DocumentStudio.tsx`, `mockBridge.ts`, `mockData.ts`, `types.ts`, `bridge.ts`, `index.css`)
   - `tests/test_flowchart_pdf.py`, `tests/test_flowchart_bridge_export.py`
   - this handoff + `docs/PROGRESS.md`
-- [x] **M3.5 — LR readability + Obsidian auto-embedded SVGs**
+- [x] **M3.5 - LR readability + Obsidian auto-embedded SVGs**
   - `src/flowchart_render.py` (`auto_orient`), `src/pdf_exporter.py` (A4 landscape), `src/prompt_manager.py` (TD-first guidance, prompt v6)
   - `src/flowchart_spec.py` (`flowchart_markdown`), `src/exporters.py` (`save_flowchart_svgs`), `src/summarizer.py` (auto-save + hybrid body), `src/ui_bridge.py` (shared helper)
   - `frontend/src/components/FlowchartDiagram.tsx` (Fit/100%), `MarkdownView.tsx` (suppress sidecar chrome), `index.css`
   - tests updated/added across geometry, PDF, bridge and summarizer suites
+- [x] **M3.6 - Single-file Mermaid + collapsed JSON hybrid (replaces auto sidecars)**
+  - `src/flowchart_spec.py` (`diagram_to_mermaid`, `flowchart_markdown`), `src/flowchart_render.py` (effective directions + tightened `auto_orient`)
+  - `src/summarizer.py` (no sidecar writes), `src/pdf_exporter.py` (strip preview markers), `frontend/` (strip preview block, mock hybrid)
+  - tests: compiler shapes/escaping/focal, all three payload formats, no auto SVGs, manual export, compact 4-stage LR
 
-Test totals: 179 after M1 → 198 after M2 → 215 after M3 → **221 after M3.5** (6 new M3.5 tests). No network calls in the suite.
+Test totals: 179 after M1 → 198 after M2 → 215 after M3 → 221 after M3.5 → **226 after M3.6** (5 new M3.6 tests). No network calls in the suite.
 
 ## M1 API surface (do not re-read the full files)
 
@@ -197,11 +201,13 @@ Three new public methods, all returning the standard `{"ok": ..., "data": ...}` 
 
 - **Auto-landscape PDF pages.** `pdf_exporter._append_diagram_page()` parses the rendered SVG root (`width/height`) and uses `842 × 595 pt` A4 landscape whenever `width / height > 1.35`; otherwise `595 × 842 pt` portrait. The same vector pipeline (`convert_to_pdf()` + `show_pdf_page(..., keep_proportion=True)`) and `deflate/deflate_images/deflate_fonts/garbage=4/clean` save are unchanged, so size stays ~200 KB.
 - **TD-first prompt guidance.** `prompt_manager` now says `"TD"` is the default and `"LR"` is only for a compact 3–5 stage horizontal sequence with no wide fan-out. `BUILTIN_PROMPTS_VERSION` 5 → **6**, so unmodified `data/prompts.json` presets refresh while customized/user presets survive.
-- **`auto_orient` safeguard.** `flowchart_render.layout_diagram(..., auto_orient=True)` probes an `LR` layout and re-lays it out as `TD` when any of these is true: more than **5 ranks**, width > **1250 px**, or aspect ratio > **2.4**. `render_svg`/`render_svgs`/`render_standalone_html` accept the same flag. `auto_orient=False` keeps the explicit M1 LR routing invariants testable (`tests/test_flowchart_geometry.py` `_layout()` now defaults to explicit orientation).
+- **`auto_orient` safeguard.** `flowchart_render.layout_diagram(..., auto_orient=True)` probes an `LR` layout and re-lays it out as `TD` when more than **5 ranks**, width > **1250 px**, or width > **1050 px** with aspect ratio > **2.4** (tightened in M3.6 so a compact 3–5 stage row stays horizontal). `render_svg`/`render_svgs`/`render_standalone_html` accept the same flag. `auto_orient=False` keeps the explicit M1 LR routing invariants testable (`tests/test_flowchart_geometry.py` `_layout()` now defaults to explicit orientation).
 - **Fit / 100% zoom.** Each diagram card has a compact toolbar. Wide diagrams (aspect > 1.35) default to **100%** intrinsic pixels inside a horizontally scrollable frame; tall `TD` diagrams default to **Fit** column width. The viewer no longer squeezes a 1600 px ribbon into a 900 px box.
 - Measured: compact `LR` fixture = **972 × 536 px** (aspect 1.81, 4 ranks) → **A4 landscape**; 9-node `TD` → **A4 portrait**; both one page, 0 images, ~205 KB for a two-diagram PDF.
 
 ### B. Obsidian auto-embedded SVGs (zero plugins)
+
+> **Superseded by M3.6.** The auto-saved sidecar strategy below was replaced by the single-file Mermaid + collapsed JSON hybrid; `save_flowchart_svgs()` now exists only for explicit **Export SVG** clicks. The paragraphs are kept as history.
 
 - `summary_metadata()` (M3) + `save_flowchart_svgs()` in `src/exporters.py` are the single writer for sidecar files. `summarize_file()` and `ui_bridge.export_flowchart_svg()` both call it, so filenames are always `<stem> [Diagram 1].svg`, `[Diagram 2].svg` via `_fitted_path(tag="Diagram N", extension=".svg")`, beside the `.md`, with output-root validation and `atomic_write_text`.
 - Auto-save uses the **light** editorial theme (`#f5f5f5` paper), which stays legible in both Light and Dark Obsidian themes.
@@ -237,6 +243,69 @@ Three new public methods, all returning the standard `{"ok": ..., "data": ...}` 
   - prompt: preset text includes the TD-first rule; `BUILTIN_PROMPTS_VERSION` refresh still preserves customized presets.
 - Manual dev check (Vite + MockBridge): hybrid markdown shows one card, no sidecar `<img>`/`<details>` text, Fit ↔ 100% toggles (`scrollWidth` 880 > viewport 674 at 100%).
 
+## M3.6 — Single-file Mermaid + collapsed JSON hybrid (implemented 2026-12-04)
+
+**Decision:** a flowchart summary is now **one `.md` file**. Obsidian renders a deterministic Mermaid preview without any plugin; YT-Transcript keeps the canonical `yt-flowchart-json` fence inside `<details>` as the only source of truth and renders the editorial vector SVG directly for the Studio, PDF, HTML and manual SVG export. No `.svg` sidecars are written during summarization.
+
+### Compiler (`src/flowchart_spec.py` + `src/flowchart_render.py`)
+
+- `flowchart_spec.diagram_to_mermaid(diagram, effective_direction="TD")` is pure/deterministic: `flowchart TD|LR`, one line per node/edge, stable order.
+- Shapes: `start_end` → `id(["..."])`, `decision` → `id{"..."}`, `store` → `id[("...")]`, `external` → `id[["..."]]`, `step` → `id["..."]`.
+- Labels: `"`/backtick → `'`, `#`/`<`/`>` removed, newlines collapsed; optional sublabel joins with `<br/>` inside the quoted label.
+- Edges: `solid` → `-->` / `-->|"LABEL"|`, `dashed` → `-.->` / `-.->|"LABEL"|`.
+- Focal nodes: `classDef focal fill:#bf4520,stroke:#bf4520,color:#ffffff;` + `class <ids> focal;` (high contrast in both themes).
+- IDs are sanitized to `[A-Za-z0-9_]`, prefixed when they start with a digit, and de-duplicated deterministically.
+- `flowchart_render.diagram_to_mermaid()` resolves the **effective** direction through `layout_diagram()` (so a wide `LR` ribbon compiles as `flowchart TD`), and `effective_directions()` returns the full list for the summary writer.
+
+### Hybrid body (`flowchart_markdown`)
+
+````markdown
+<!-- yt-flowchart-preview:start -->
+
+## <title>
+
+*<subtitle>*
+
+```mermaid
+flowchart TD
+    ...
+```
+
+> <note>
+
+<!-- yt-flowchart-preview:end -->
+
+<details>
+<summary>Flowchart Source (YT-Transcript)</summary>
+
+```yt-flowchart-json
+[ ... ]
+```
+
+</details>
+````
+
+`is_flowchart_payload()` / `decode_flowchart_payload()` support all three generations: legacy bare fence, M3.5 image-link hybrid (fence inside `<details>`), and the M3.6 Mermaid hybrid. Detection remains fence-based; the preview is presentation only.
+
+### No sidecars on summarize
+
+- `summarize_file()` calls `_flowchart_mermaid_body()` and writes the hybrid `.md` directly. No `[Diagram N].svg` is created automatically.
+- `exporters.save_flowchart_svgs()` + `ui_bridge.export_flowchart_svg()` remain for the explicit **Export SVG** button: same `_fitted_path(tag="Diagram N", extension=".svg")` name, beside the `.md`, `_ensure_within_root()` + atomic write, theme-aware for manual export.
+- `pdf_exporter` and `render_standalone_html()` read the JSON fence and render editorial vector SVGs with zero sidecar dependencies. PDF prose cleanup strips the preview marker block, Mermaid preview, `<details>` chrome and legacy image links.
+- Studio: `MarkdownView` removes the preview block, legacy sidecar `<img>` embeds and the `<details>` wrapper; only the live theme-synced `<FlowchartDiagram>` renders. Regular non-flowchart ` ```mermaid ` blocks are untouched because the cleanup only runs when the document contains `yt-flowchart-json`. **Copy JSON** still extracts the raw canonical JSON.
+
+### Tightened auto-orient
+
+`LR` flips to `TD` only when **ranks > 5**, **width > 1250 px**, or **width > 1050 px with aspect > 2.4**. A compact 4-node single-row flow (measured **944 × 240 px**, aspect 3.93) now stays `LR`; the long Bahasa ribbon (1696 px, 5 ranks) still flips.
+
+### Verification (M3.6)
+
+- `py_compile`: OK
+- `unittest discover`: **226/226 PASS** (221 + 5 M3.6)
+- Compact `LR` PDF: **842 × 595 landscape**, 198,659 B; `TD`: **595 × 842 portrait**, 202,442 B; two-diagram hybrid PDF: **204,751 B**, pages `595×842` + `842×595`, 0 raster images.
+- Refreshed untracked fixture `Output/Smoke Test/Summary/`: single hybrid `.md` + 2-page PDF; the old `[Diagram 1/2].svg` sidecars were removed.
+- Frontend: `npm run typecheck` + `npm run build` PASS; dev mock shows one live card with the preview/details stripped.
+
 ## Verification snapshot (M3)
 
 ```powershell
@@ -258,8 +327,8 @@ cd frontend; npm run typecheck; npm run build
 2. Toggle Light/Dark and confirm the diagram's paper/ink/accent swap immediately with no reload or flash; use **Fit / 100%** on a wide `LR` card and confirm the 100% view scrolls horizontally at readable size.
 3. Click **Export PDF**: open the PDF and confirm portrait A4 for `TD`, **landscape A4** for a compact `LR` diagram, one page per diagram, crisp/vector at high zoom, text selectable, well under 1 MB, and the header shows title/channel/date/preset.
 4. Click **Export SVG** and **Export HTML**: confirm both land in `Output/<Channel>/Summary/` as `<stem> [Diagram N].svg` / `<stem> [Diagram].html`, and that the HTML opens offline with no network requests.
-5. Open the saved `.md` in Obsidian (no plugins): confirm the relative `[Diagram N].svg` images render above a collapsed **Flowchart Source (YT-Transcript)** block; the light theme stays legible in Dark Obsidian.
-6. Load the same hybrid `.md` back in the Studio: confirm only the live theme-aware diagram appears (no duplicate static image, no `<details>` text) and **Copy JSON** copies only the canonical JSON.
+5. Open the saved `.md` in Obsidian (no plugins): confirm the Mermaid preview under each `## <title>` renders (with the accent focal styling), above a collapsed **Flowchart Source (YT-Transcript)** block. No `.svg` sidecar files should be created automatically.
+6. Load the same hybrid `.md` back in the Studio: confirm the Mermaid preview is hidden and only the live theme-aware vector diagram appears (no duplicate preview, no `<details>` text) and **Copy JSON** copies only the canonical JSON.
 7. Load an older Mermaid summary from the rail and confirm it still renders and exports exactly as before (no flowchart regressions); optionally force a malformed fence and confirm the muted fallback + raw payload.
 
 ## Guardrails

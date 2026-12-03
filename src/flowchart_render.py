@@ -23,7 +23,10 @@ from xml.sax.saxutils import escape
 
 import pymupdf
 
-from flowchart_spec import topological_order
+from flowchart_spec import (
+    diagram_to_mermaid as _diagram_to_mermaid_spec,
+    topological_order,
+)
 
 # ---------------------------------------------------------------------------
 # Design tokens
@@ -708,6 +711,7 @@ def _diagram_key(diagram: Mapping[str, Any], index: int) -> str:
 
 MAX_LR_RANKS = 5
 MAX_LR_WIDTH = 1250.0
+MAX_LR_SOFT_WIDTH = 1050.0
 MAX_LR_ASPECT = 2.4
 
 
@@ -754,10 +758,11 @@ def layout_diagram(
 ) -> DiagramLayout:
     """Compute deterministic layout metadata for one diagram.
 
-    ``LR`` diagrams are auto-oriented to ``TD`` when the horizontal layout would
-    become an unreadable wide ribbon (more than five ranks, wider than 1250 px,
-    or an aspect ratio above 2.4). Pass ``auto_orient=False`` in low-level tests
-    that assert the explicit left-to-right routing invariants.
+    ``LR`` diagrams are auto-oriented to ``TD`` when the horizontal layout is a
+    wide ribbon: more than five ranks, wider than 1250 px, or wider than 1050 px
+    with an aspect ratio above 2.4. A compact 3-5 stage single-row flow therefore
+    stays horizontal. Pass ``auto_orient=False`` in low-level tests that assert
+    the explicit left-to-right routing invariants.
     """
     measurer = measurer or default_measurer()
     diagram_key = _diagram_key(diagram, index)
@@ -767,13 +772,45 @@ def layout_diagram(
             direction = "TD"
         else:
             probe = _layout_diagram(diagram, theme, "LR", diagram_key, measurer)
-            if (
-                probe.width <= MAX_LR_WIDTH
-                and probe.width / max(probe.height, 1.0) <= MAX_LR_ASPECT
+            aspect = probe.width / max(probe.height, 1.0)
+            if not (
+                probe.width > MAX_LR_WIDTH
+                or (probe.width > MAX_LR_SOFT_WIDTH and aspect > MAX_LR_ASPECT)
             ):
                 return probe
             direction = "TD"
     return _layout_diagram(diagram, theme, direction, diagram_key, measurer)
+
+
+def effective_directions(
+    diagrams: Sequence[Mapping[str, Any]],
+    theme: str = "light",
+    *,
+    measurer: TextMeasurer | None = None,
+    auto_orient: bool = True,
+) -> list[str]:
+    """Resolve each diagram's post-``auto_orient`` direction (``TD``/``LR``)."""
+    measurer = measurer or default_measurer()
+    return [
+        layout_diagram(
+            diagram, theme, measurer=measurer, index=index, auto_orient=auto_orient
+        ).direction
+        for index, diagram in enumerate(diagrams)
+    ]
+
+
+def diagram_to_mermaid(
+    diagram: Mapping[str, Any],
+    theme: str = "light",
+    *,
+    measurer: TextMeasurer | None = None,
+    auto_orient: bool = True,
+) -> str:
+    """Compile a diagram to Mermaid using its effective (auto-oriented) direction."""
+    layout = layout_diagram(
+        diagram, theme, measurer=measurer, auto_orient=auto_orient
+    )
+    return _diagram_to_mermaid_spec(diagram, layout.direction)
 
 
 def _layout_diagram(

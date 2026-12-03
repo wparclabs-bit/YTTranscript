@@ -88,7 +88,7 @@ class FlowchartBridgeExportTests(unittest.TestCase):
         self.assertTrue(loaded["data"]["flowchart"])
         self.assertEqual(loaded["data"]["diagram_count"], 2)
 
-    def test_hybrid_markdown_is_detected_loaded_and_rendered(self):
+    def test_hybrid_mermaid_markdown_is_detected_loaded_and_rendered(self):
         hybrid = self.summary_dir / "2026-12-04 - Hybrid Flow [Flowchart].md"
         hybrid.write_text(
             "# Summary: Hybrid Flow\n\n"
@@ -97,12 +97,11 @@ class FlowchartBridgeExportTests(unittest.TestCase):
             "- **Date:** 2026-12-04\n"
             "- **Preset:** Editorial Flowchart [Flowchart]\n\n"
             "---\n\n"
-            + spec.flowchart_markdown(
-                [ENGLISH_TD], ["2026-12-04 - Hybrid Flow [Diagram 1].svg"]
-            )
+            + spec.flowchart_markdown([ENGLISH_TD], ["TD"])
             + "\n",
             encoding="utf-8",
         )
+        self.assertEqual(list(self.summary_dir.glob("*.svg")), [])
         loaded = self.bridge.read_library_document(str(hybrid))
         self.assertTrue(loaded["ok"], loaded)
         self.assertTrue(loaded["data"]["flowchart"])
@@ -120,6 +119,13 @@ class FlowchartBridgeExportTests(unittest.TestCase):
         self.assertEqual(path.name, "2026-12-04 - Hybrid Flow [Diagram 1].svg")
         self.assertEqual(path.parent, self.summary_dir)
         self.assertTrue(path.read_text(encoding="utf-8").startswith("<svg"))
+
+        html = self.bridge.export_flowchart_html(str(hybrid), "light")
+        self.assertTrue(html["ok"], html)
+        content = Path(html["data"]["path"]).read_text(encoding="utf-8")
+        self.assertIn("<svg", content)
+        self.assertNotIn("<script", content.lower())
+        self.assertNotIn("src=", content)
 
     # -- SVG export ----------------------------------------------------------
     def test_svg_export_writes_one_file_per_diagram(self):

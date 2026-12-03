@@ -18,8 +18,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from typing import Any, Iterable, Sequence
-from urllib.parse import quote
+from typing import Any, Iterable, Mapping, Sequence
 
 SCHEMA_VERSION = 1
 
@@ -541,28 +540,134 @@ def encode_flowchart_payload(diagrams: Sequence[dict]) -> str:
     return f"```{FLOWCHART_FENCE_TAG}\n{body}\n```"
 
 
-def _markdown_alt(value: Any) -> str:
-    text = " ".join(str(value or "").split())
-    return text.replace("[", "\\[").replace("]", "\\]")
+def _mermaid_text(value: Any) -> str:
+    """Escape one label for a quoted Mermaid node/edge string."""
+    text = " ".join(str(value or "").replace("\r", " ").replace("\n", " ").split())
+    for bad, replacement in (('"', "'"), ("`", "'"), ("#", ""), ("<", ""), (">", "")):
+        text = text.replace(bad, replacement)
+    return text
 
 
-def flowchart_markdown(diagrams: Sequence[dict], image_names: Sequence[str]) -> str:
-    """Hybrid Markdown body: relative SVG images above a collapsed JSON source.
+def _mermaid_id(raw: Any, used: set[str]) -> str:
+    """Stable, Mermaid-safe node id (letters/digits/underscore, never a digit)."""
+    base = re.sub(r"[^0-9A-Za-z_]", "_", str(raw or "node")) or "node"
+    if base[0].isdigit():
+        base = "n" + base
+    candidate = base
+    suffix = 2
+    while candidate in used:
+        candidate = f"{base}_{suffix}"
+        suffix += 1
+    used.add(candidate)
+    return candidate
 
-    Obsidian (and any Markdown viewer) shows the editorial SVG sidecars without a
-    plugin, while YT-Transcript still finds the canonical fence inside
-    ``<details>`` for re-rendering, copying and PDF export.
+
+_MERMAID_SHAPES = {
+    "start_end": ("([", "])"),
+    "decision": ("{", "}"),
+    "store": ("[(", ")]"),
+    "external": ("[[", "]]"),
+    "step": ("[", "]"),
+}
+
+
+def diagram_to_mermaid(
+    diagram: Mapping[str, Any], effective_direction: str = "TD"
+) -> str:
+    """Compile one validated diagram to deterministic Obsidian-friendly Mermaid.
+
+    ``effective_direction`` is the post-``auto_orient`` orientation, so a wide
+    ``LR`` ribbon compiles as ``flowchart TD`` and stays readable in Obsidian.
+    Shapes follow the editorial kinds; focal nodes get one high-contrast
+    ``classDef`` that works in both Light and Dark themes.
     """
-    images: list[str] = []
-    for index, diagram in enumerate(diagrams):
-        title = diagram.get("title") or f"Diagram {index + 1}"
-        name = image_names[index] if index < len(image_names) else ""
-        if not name:
+    direction = "LR" if str(effective_direction).strip().upper() == "LR" else "TD"
+    lines = [f"flowchart {direction}"]
+    used: set[str] = set()
+    id_map: dict[str, str] = {}
+
+    nodes = [
+        node
+        for node in (diagram.get("nodes") or [])
+        if isinstance(node, Mapping) and node.get("id")
+    ]
+    for node in nodes:
+        raw_id = str(node["id"])
+        mermaid_id = _mermaid_id(raw_id, used)
+        id_map[raw_id] = mermaid_id
+        label = _mermaid_text(node.get("label")) or raw_id
+        sublabel = _mermaid_text(node.get("sublabel"))
+        if sublabel:
+            label = f"{label}<br/>{sublabel}"
+        kind = str(node.get("kind") or "step").strip().lower()
+        left, right = _MERMAID_SHAPES.get(kind, _MERMAID_SHAPES["step"])
+        lines.append(f'    {mermaid_id}{left}"{label}"{right}')
+
+    for edge in diagram.get("edges") or []:
+        if not isinstance(edge, Mapping):
             continue
-        images.append(f"![{_markdown_alt(title)}]({quote(str(name))})")
+        source = id_map.get(str(edge.get("from")))
+        target = id_map.get(str(edge.get("to")))
+        if not source or not target or source == target:
+            continue
+        dashed = str(edge.get("style") or "").strip().lower() == "dashed"
+        arrow = "-.->" if dashed else "-->"
+        label = _mermaid_text(edge.get("label"))
+        if label:
+            lines.append(f'    {source} {arrow}|"{label}"| {target}')
+        else:
+            lines.append(f"    {source} {arrow} {target}")
+
+    focal = [
+        id_map[str(node["id"])]
+        for node in nodes
+        if node.get("focal") and str(node["id"]) in id_map
+    ]
+    if focal:
+        lines.append(
+            "    classDef focal fill:#bf4520,stroke:#bf4520,color:#ffffff;"
+        )
+        lines.append("    class " + ",".join(focal) + " focal;")
+    return "\n".join(lines)
+
+
+def flowchart_markdown(
+    diagrams: Sequence[dict], directions: Sequence[str] | None = None
+) -> str:
+    """Hybrid Markdown body: a Mermaid preview above a collapsed JSON source.
+
+    Obsidian renders the Mermaid preview without any plugin, while the canonical
+    ``yt-flowchart-json`` fence inside ``<details>`` remains the single source of
+    truth for YT-Transcript (Studio viewer, PDF, HTML and SVG export).
+    """
+    sections: list[str] = []
+    for index, diagram in enumerate(diagrams):
+        direction = (
+            directions[index]
+            if directions is not None and index < len(directions)
+            else str(diagram.get("direction") or "TD")
+        )
+        title = _mermaid_text(diagram.get("title")) or f"Diagram {index + 1}"
+        subtitle = _mermaid_text(diagram.get("subtitle"))
+        note = _mermaid_text(diagram.get("note"))
+        block = [f"## {title}"]
+        if subtitle:
+            block.extend(["", f"*{subtitle}*"])
+        block.extend(
+            ["", "```mermaid", diagram_to_mermaid(diagram, direction), "```"]
+        )
+        if note:
+            block.extend(["", f"> {note}"])
+        sections.append("\n".join(block))
+
+    preview = (
+        "<!-- yt-flowchart-preview:start -->\n\n"
+        + "\n\n".join(sections)
+        + "\n\n<!-- yt-flowchart-preview:end -->"
+    )
     body = encode_flowchart_payload(diagrams)
     return (
-        "\n\n".join(images)
+        preview
         + "\n\n<details>\n<summary>Flowchart Source (YT-Transcript)</summary>\n\n"
         + body
         + "\n\n</details>"

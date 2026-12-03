@@ -15,8 +15,9 @@ from typing import Any, Callable, Optional
 
 import requests
 
+import flowchart_render
 from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN, atomic_write_text, normalize_config, resolve_output_dir
-from exporters import build_summary_path, discover_transcripts, save_flowchart_svgs
+from exporters import build_summary_path, discover_transcripts
 from flowchart_spec import (
     FlowchartSpecError,
     decode_flowchart_payload,
@@ -799,36 +800,21 @@ def _summary_markdown(parsed: ParsedTranscript, preset: dict[str, str], body: st
     return "\n".join(header)
 
 
-def _flowchart_body_with_sidecars(
-    body: str,
-    root: Path,
-    parsed: ParsedTranscript,
-    target: Path,
-    log_cb: Callable[[str], None] | None,
-    api_key: Any,
-) -> str:
-    """Embed auto-saved SVG sidecars and keep the JSON source in ``<details>``.
+def _flowchart_mermaid_body(body: str) -> str:
+    """Replace the bare fence with the single-file Mermaid + collapsed JSON body.
 
-    A sidecar failure must never lose the summary: fall back to the legacy bare
-    fence so the Markdown still validates and exports.
+    No sidecar files are written: the Mermaid preview renders in Obsidian and the
+    ``yt-flowchart-json`` fence inside ``<details>`` stays the source of truth for
+    the Studio, PDF, HTML and SVG exports.
     """
     diagrams = decode_flowchart_payload(body)
     if not diagrams:
         return body
     try:
-        svg_paths = save_flowchart_svgs(
-            diagrams,
-            root,
-            parsed.channel,
-            parsed.date_str,
-            parsed.title,
-            theme="light",
-            directory=target.parent,
+        return flowchart_markdown(
+            diagrams, flowchart_render.effective_directions(diagrams)
         )
-        return flowchart_markdown(diagrams, [path.name for path in svg_paths])
-    except Exception as exc:
-        message = _sanitize_error(f"Diagram SVG sidecar skipped: {exc}", api_key)
-        _emit(log_cb, message, api_key)
+    except Exception:
         return body
 
 
@@ -1012,7 +998,7 @@ def summarize_file(
         return result("cancelled", None, chunks_used, "Cancelled before writing the summary.")
 
     if flowchart_mode:
-        body = _flowchart_body_with_sidecars(body, root, parsed, target, log_cb, api_key)
+        body = _flowchart_mermaid_body(body)
 
     markdown = _summary_markdown(parsed, preset, body)
     if not body.strip() or not markdown.strip():

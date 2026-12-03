@@ -11,7 +11,6 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from urllib.parse import quote
 
 SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
@@ -318,12 +317,15 @@ class FlowchartCodecTests(unittest.TestCase):
             validated,
         )
 
-        name = "2024-01-02 - Sample [Diagram 1].svg"
-        hybrid = flowchart_spec.flowchart_markdown(validated, [name])
+        hybrid = flowchart_spec.flowchart_markdown(validated, ["TD"])
         self.assertTrue(flowchart_spec.is_flowchart_payload(hybrid))
         self.assertEqual(flowchart_spec.decode_flowchart_payload(hybrid), validated)
-        self.assertIn(f"({quote(name)})", hybrid)
-        self.assertIn("%5BDiagram%201%5D.svg", hybrid)
+        self.assertIn("<!-- yt-flowchart-preview:start -->", hybrid)
+        self.assertIn("<!-- yt-flowchart-preview:end -->", hybrid)
+        self.assertIn("```mermaid", hybrid)
+        self.assertIn("flowchart TD", hybrid)
+        self.assertIn("## Summary Workflow", hybrid)
+        self.assertIn("*From transcript to archive*", hybrid)
         self.assertIn("<details>", hybrid)
         self.assertIn("<summary>Flowchart Source (YT-Transcript)</summary>", hybrid)
         self.assertIn(flowchart_spec.FLOWCHART_FENCE_TAG, hybrid)
@@ -400,7 +402,7 @@ class FlowchartHappyPathTests(FlowchartTestBase):
             self.assertNotIn("{", line)
             self.assertNotIn("```", line)
 
-    def test_summarize_file_auto_saves_svg_sidecar_and_hybrid_body(self):
+    def test_summarize_file_writes_single_file_mermaid_hybrid(self):
         root = self.tmp / "Output"
         source = write_transcript(
             root / "Chan" / "Transcript" / "2024-01-02 - Sample.md"
@@ -414,26 +416,27 @@ class FlowchartHappyPathTests(FlowchartTestBase):
         self.assertEqual(result.status, "success", result.message)
         markdown_path = result.summary_path
         text = markdown_path.read_text(encoding="utf-8")
-        sidecar = markdown_path.with_name(
-            "2024-01-02 - Sample Video [Diagram 1].svg"
-        )
-        self.assertTrue(sidecar.is_file())
-        self.assertEqual(sidecar.parent, markdown_path.parent)
 
-        # Obsidian-ready hybrid body: URL-encoded relative image + collapsed source.
-        self.assertIn(f"![Summary Workflow]({quote(sidecar.name)})", text)
-        self.assertIn("%5BDiagram%201%5D.svg", text)
+        # Single file: no auto-saved SVG sidecars.
+        self.assertEqual(list(markdown_path.parent.glob("*.svg")), [])
+
+        # Obsidian preview + collapsed JSON source.
+        self.assertIn("<!-- yt-flowchart-preview:start -->", text)
+        self.assertIn("<!-- yt-flowchart-preview:end -->", text)
+        self.assertIn("## Summary Workflow", text)
+        self.assertIn("```mermaid", text)
+        self.assertIn("flowchart TD", text)
+        self.assertNotIn("<br/>", text)  # no sublabel in this fixture
         self.assertIn("<details>", text)
         self.assertIn("<summary>Flowchart Source (YT-Transcript)</summary>", text)
         self.assertIn("</details>", text)
         self.assertEqual(text.count("```yt-flowchart-json"), 1)
         self.assertIsNotNone(flowchart_spec.decode_flowchart_payload(text))
-
-        # The sidecar is the opaque light print theme, legible in both themes.
-        svg = sidecar.read_text(encoding="utf-8")
-        self.assertTrue(svg.startswith("<svg"))
-        self.assertIn("#f5f5f5", svg)
-        self.assertIn("Summary Workflow", svg)
+        # The preview appears before the collapsed source.
+        self.assertLess(
+            text.index("yt-flowchart-preview:start"),
+            text.index("<details>"),
+        )
 
 
 # ---------------------------------------------------------------------------

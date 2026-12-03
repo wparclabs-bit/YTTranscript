@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import quote
 
 SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
@@ -218,6 +219,8 @@ class FlowchartPresetTests(FlowchartTestBase):
         self.assertIn("output language", lowered)
         self.assertIn("indonesian", lowered)
         self.assertIn("never mix languages", lowered)
+        self.assertIn("prefer \"td\"", lowered)
+        self.assertIn("compact 3-5 stage horizontal", lowered)
 
     def test_legacy_prompts_keep_custom_text_and_gain_flowchart(self):
         self.prompts_path.write_text(
@@ -306,6 +309,25 @@ class FlowchartCodecTests(unittest.TestCase):
         self.assertTrue(flowchart_spec.is_flowchart_payload(broken))
         self.assertIsNone(flowchart_spec.decode_flowchart_payload(broken))
 
+    def test_legacy_and_hybrid_markdown_both_round_trip(self):
+        validated, _warnings = flowchart_spec.parse_flowcharts([ENGLISH_DIAGRAM])
+        self.assertEqual(
+            flowchart_spec.decode_flowchart_payload(
+                flowchart_spec.encode_flowchart_payload(validated)
+            ),
+            validated,
+        )
+
+        name = "2024-01-02 - Sample [Diagram 1].svg"
+        hybrid = flowchart_spec.flowchart_markdown(validated, [name])
+        self.assertTrue(flowchart_spec.is_flowchart_payload(hybrid))
+        self.assertEqual(flowchart_spec.decode_flowchart_payload(hybrid), validated)
+        self.assertIn(f"({quote(name)})", hybrid)
+        self.assertIn("%5BDiagram%201%5D.svg", hybrid)
+        self.assertIn("<details>", hybrid)
+        self.assertIn("<summary>Flowchart Source (YT-Transcript)</summary>", hybrid)
+        self.assertIn(flowchart_spec.FLOWCHART_FENCE_TAG, hybrid)
+
 
 class FlowchartHappyPathTests(FlowchartTestBase):
     def _assert_success(self, encoded: str):
@@ -377,6 +399,41 @@ class FlowchartHappyPathTests(FlowchartTestBase):
         for line in progress:
             self.assertNotIn("{", line)
             self.assertNotIn("```", line)
+
+    def test_summarize_file_auto_saves_svg_sidecar_and_hybrid_body(self):
+        root = self.tmp / "Output"
+        source = write_transcript(
+            root / "Chan" / "Transcript" / "2024-01-02 - Sample.md"
+        )
+
+        with patch.object(summarizer, "_chat_completion", return_value=ENGLISH_JSON):
+            result = summarizer.summarize_file(
+                source, self.config(root), preset_key="flowchart"
+            )
+
+        self.assertEqual(result.status, "success", result.message)
+        markdown_path = result.summary_path
+        text = markdown_path.read_text(encoding="utf-8")
+        sidecar = markdown_path.with_name(
+            "2024-01-02 - Sample Video [Diagram 1].svg"
+        )
+        self.assertTrue(sidecar.is_file())
+        self.assertEqual(sidecar.parent, markdown_path.parent)
+
+        # Obsidian-ready hybrid body: URL-encoded relative image + collapsed source.
+        self.assertIn(f"![Summary Workflow]({quote(sidecar.name)})", text)
+        self.assertIn("%5BDiagram%201%5D.svg", text)
+        self.assertIn("<details>", text)
+        self.assertIn("<summary>Flowchart Source (YT-Transcript)</summary>", text)
+        self.assertIn("</details>", text)
+        self.assertEqual(text.count("```yt-flowchart-json"), 1)
+        self.assertIsNotNone(flowchart_spec.decode_flowchart_payload(text))
+
+        # The sidecar is the opaque light print theme, legible in both themes.
+        svg = sidecar.read_text(encoding="utf-8")
+        self.assertTrue(svg.startswith("<svg"))
+        self.assertIn("#f5f5f5", svg)
+        self.assertIn("Summary Workflow", svg)
 
 
 # ---------------------------------------------------------------------------
@@ -579,6 +636,7 @@ class NonFlowchartRegressionTests(FlowchartTestBase):
         self.assertIn("plain markdown output", text)
         self.assertFalse(flowchart_spec.is_flowchart_payload(text))
         self.assertIsNone(flowchart_spec.decode_flowchart_payload(text))
+        self.assertEqual(list(result.summary_path.parent.glob("*.svg")), [])
 
 
 if __name__ == "__main__":

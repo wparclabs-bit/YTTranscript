@@ -9,6 +9,23 @@ import { MermaidDiagram } from "./MermaidDiagram";
 type Theme = "dark" | "light";
 const TIME_RE = /^\d{1,2}:\d{2}(?::\d{2})?$/;
 const FLOWCHART_LANG = `language-${FLOWCHART_FENCE_TAG}`;
+const FLOWCHART_SIDECAR_IMG_RE =
+  /^[ \t]*!\[[^\]]*\]\((?=[^)]*(?:%5BDiagram|\[Diagram))[^)]*\)[ \t]*$/gim;
+const FLOWCHART_DETAILS_RE =
+  /<details>\s*<summary>Flowchart Source \(YT-Transcript\)<\/summary>|<\/details>/gi;
+
+/**
+ * Hybrid `.md` files embed static SVG sidecars for Obsidian. Inside the Studio
+ * the live, theme-aware diagram replaces them, so drop the image links and the
+ * collapsed source wrapper while keeping the JSON fence for the viewer.
+ */
+function stripFlowchartChrome(markdown: string): string {
+  if (!markdown.includes(FLOWCHART_FENCE_TAG)) return markdown;
+  return markdown
+    .replace(FLOWCHART_SIDECAR_IMG_RE, "")
+    .replace(FLOWCHART_DETAILS_RE, "")
+    .replace(/\n{3,}/g, "\n\n");
+}
 
 function openExternal(event: MouseEvent, href?: string) {
   if (!href || !/^https?:\/\//i.test(href)) return;
@@ -31,6 +48,10 @@ export function MarkdownView({ markdown, theme }: MarkdownProps) {
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
+          img({ src, alt }) {
+            if (src && /(?:%5BDiagram|\[Diagram)/i.test(src)) return null;
+            return <img src={src} alt={alt ?? ""} />;
+          },
           a({ href, children }) {
             const text = String(children);
             if (TIME_RE.test(text.trim())) {
@@ -87,7 +108,7 @@ export function MarkdownView({ markdown, theme }: MarkdownProps) {
           },
         }}
       >
-        {markdown}
+        {stripFlowchartChrome(markdown)}
       </ReactMarkdown>
     </div>
   );

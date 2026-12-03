@@ -43,6 +43,7 @@ from exporters import (
     SUMMARY_SUBDIR,
     _fitted_path,
     discover_transcripts,
+    save_flowchart_svgs,
     summary_metadata,
     write_all,
 )
@@ -693,15 +694,16 @@ class UiBridge:
         try:
             diagrams, meta, root = self._flowchart_export_context(md_path)
             theme_name = self._theme_name(theme)
-            paths: list[str] = []
-            for index, diagram in enumerate(diagrams, start=1):
-                svg = flowchart_render.render_svg(diagram, theme_name, index=index - 1)
-                target = _fitted_path(
-                    root, meta["channel"], SUMMARY_SUBDIR, meta["date"], meta["title"],
-                    tag=f"Diagram {index}", extension=".svg",
-                )
-                paths.append(str(self._write_export(target, svg, root)))
-            return self._ok({"paths": paths, "theme": theme_name})
+            paths = save_flowchart_svgs(
+                diagrams,
+                root,
+                meta["channel"],
+                meta["date"],
+                meta["title"],
+                theme=theme_name,
+                directory=Path(md_path).resolve().parent,
+            )
+            return self._ok({"paths": [str(path) for path in paths], "theme": theme_name})
         except Exception as exc:
             return self._err(exc)
 

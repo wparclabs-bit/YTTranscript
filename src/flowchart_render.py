@@ -706,18 +706,85 @@ def _diagram_key(diagram: Mapping[str, Any], index: int) -> str:
     return "fc-" + hashlib.sha1(payload.encode("utf-8")).hexdigest()[:8]
 
 
+MAX_LR_RANKS = 5
+MAX_LR_WIDTH = 1250.0
+MAX_LR_ASPECT = 2.4
+
+
+def _graph_for_orientation(diagram: Mapping[str, Any]) -> tuple[list[str], list[dict[str, Any]]]:
+    """Filtered node ids and edges, matching the layout pipeline exactly."""
+    node_ids = [
+        str(node["id"])
+        for node in (diagram.get("nodes") or [])
+        if isinstance(node, dict) and node.get("id")
+    ]
+    node_id_set = set(node_ids)
+    edges = [
+        edge
+        for edge in (diagram.get("edges") or [])
+        if isinstance(edge, dict)
+        and edge.get("from")
+        and edge.get("to")
+        and str(edge["from"]) in node_id_set
+        and str(edge["to"]) in node_id_set
+        and str(edge["from"]) != str(edge["to"])
+    ]
+    return node_ids, edges
+
+
+def _lr_rank_count(diagram: Mapping[str, Any]) -> int:
+    """Number of layers an ``LR`` layout would use (back-edges excluded)."""
+    node_ids, edges = _graph_for_orientation(diagram)
+    if not node_ids:
+        return 0
+    back_pairs = _find_back_edges(node_ids, edges)
+    forward_edges = [
+        edge for edge in edges if (str(edge["from"]), str(edge["to"])) not in back_pairs
+    ]
+    return max(_ranks(node_ids, forward_edges).values()) + 1
+
+
 def layout_diagram(
     diagram: Mapping[str, Any],
     theme: str = "light",
     *,
     measurer: TextMeasurer | None = None,
     index: int = 0,
+    auto_orient: bool = True,
 ) -> DiagramLayout:
-    """Compute deterministic layout metadata for one diagram."""
-    theme_obj = _theme(theme)
+    """Compute deterministic layout metadata for one diagram.
+
+    ``LR`` diagrams are auto-oriented to ``TD`` when the horizontal layout would
+    become an unreadable wide ribbon (more than five ranks, wider than 1250 px,
+    or an aspect ratio above 2.4). Pass ``auto_orient=False`` in low-level tests
+    that assert the explicit left-to-right routing invariants.
+    """
     measurer = measurer or default_measurer()
-    direction = "LR" if str(diagram.get("direction", "TD")).strip().upper() == "LR" else "TD"
     diagram_key = _diagram_key(diagram, index)
+    direction = "LR" if str(diagram.get("direction", "TD")).strip().upper() == "LR" else "TD"
+    if direction == "LR" and auto_orient:
+        if _lr_rank_count(diagram) > MAX_LR_RANKS:
+            direction = "TD"
+        else:
+            probe = _layout_diagram(diagram, theme, "LR", diagram_key, measurer)
+            if (
+                probe.width <= MAX_LR_WIDTH
+                and probe.width / max(probe.height, 1.0) <= MAX_LR_ASPECT
+            ):
+                return probe
+            direction = "TD"
+    return _layout_diagram(diagram, theme, direction, diagram_key, measurer)
+
+
+def _layout_diagram(
+    diagram: Mapping[str, Any],
+    theme: str,
+    direction: str,
+    diagram_key: str,
+    measurer: TextMeasurer,
+) -> DiagramLayout:
+    """Layout one diagram in the direction chosen by :func:`layout_diagram`."""
+    theme_obj = _theme(theme)
 
     node_specs = [
         node
@@ -1444,9 +1511,12 @@ def render_svg(
     *,
     measurer: TextMeasurer | None = None,
     index: int = 0,
+    auto_orient: bool = True,
 ) -> str:
     """Render one diagram to a standalone, MuPDF-safe SVG string."""
-    layout = layout_diagram(diagram, theme, measurer=measurer, index=index)
+    layout = layout_diagram(
+        diagram, theme, measurer=measurer, index=index, auto_orient=auto_orient
+    )
     return _svg_from_layout(layout, theme)
 
 
@@ -1455,10 +1525,13 @@ def render_svgs(
     theme: str = "light",
     *,
     measurer: TextMeasurer | None = None,
+    auto_orient: bool = True,
 ) -> list[str]:
     """Render a diagram list; ids are unique across the whole document."""
     return [
-        render_svg(diagram, theme, measurer=measurer, index=index)
+        render_svg(
+            diagram, theme, measurer=measurer, index=index, auto_orient=auto_orient
+        )
         for index, diagram in enumerate(diagrams)
     ]
 
@@ -1469,10 +1542,11 @@ def render_standalone_html(
     *,
     title: str | None = None,
     measurer: TextMeasurer | None = None,
+    auto_orient: bool = True,
 ) -> str:
     """Self-contained offline HTML wrapper (no scripts, no external URLs)."""
     theme_obj = _theme(theme)
-    svgs = render_svgs(diagrams, theme, measurer=measurer)
+    svgs = render_svgs(diagrams, theme, measurer=measurer, auto_orient=auto_orient)
     figures: list[str] = []
     for index, svg in enumerate(svgs):
         diagram = diagrams[index]

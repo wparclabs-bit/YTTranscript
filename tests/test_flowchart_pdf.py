@@ -17,7 +17,7 @@ import pymupdf  # noqa: E402
 
 import flowchart_spec as spec  # noqa: E402
 import pdf_exporter  # noqa: E402
-from test_flowchart_geometry import BAHASA_LR, ENGLISH_TD  # noqa: E402
+from test_flowchart_geometry import BAHASA_LR, COMPACT_LR, ENGLISH_TD  # noqa: E402
 
 A4 = pymupdf.paper_rect("a4")
 MARGIN_X = pdf_exporter.MARGIN_X
@@ -27,7 +27,7 @@ RAW_STORY_PROBE_BYTES = 4_200_000
 LEAN_PDF_LIMIT_BYTES = 500 * 1024
 
 
-def summary_markdown(diagrams, title: str = "Probe Video") -> str:
+def summary_header(title: str = "Probe Video") -> str:
     return (
         f"# Summary: {title}\n\n"
         f"- **Title:** {title}\n"
@@ -35,6 +35,12 @@ def summary_markdown(diagrams, title: str = "Probe Video") -> str:
         "- **Date:** 2026-12-04\n"
         "- **Preset:** Editorial Flowchart [Flowchart]\n\n"
         "---\n\n"
+    )
+
+
+def summary_markdown(diagrams, title: str = "Probe Video") -> str:
+    return (
+        summary_header(title)
         + spec.encode_flowchart_payload(diagrams)
         + "\n"
     )
@@ -82,11 +88,13 @@ class FlowchartPdfTests(unittest.TestCase):
             self.assertIn("How a Transcript Becomes a Summary", text)
             self.assertIn("Paste a YouTube URL", text)
 
-    def test_wide_bahasa_lr_diagram_fits_one_a4_page_inside_margins(self):
+    def test_wide_lr_ribbon_auto_orients_to_portrait_td(self):
         markdown, pdf_path = self._export([BAHASA_LR], "wide-lr")
         with pymupdf.open(pdf_path) as document:
             self.assertEqual(document.page_count, 1)
             page = document[0]
+            # The long LR ribbon is re-laid out as TD, so the page stays portrait.
+            self.assertLess(page.rect.width, page.rect.height)
             bbox = content_bbox(page)
             self.assertGreaterEqual(bbox.x0, MARGIN_X - 1)
             self.assertLessEqual(bbox.x1, A4.width - MARGIN_X + 1)
@@ -95,6 +103,46 @@ class FlowchartPdfTests(unittest.TestCase):
             text = page.get_text()
             self.assertIn("Alur Verifikasi Rekening Bank", text)
             self.assertIn("Nasabah mengunggah dokumen", text)
+
+    def test_compact_lr_diagram_uses_a4_landscape(self):
+        _markdown, pdf_path = self._export([COMPACT_LR], "compact-lr")
+        with pymupdf.open(pdf_path) as document:
+            self.assertEqual(document.page_count, 1)
+            page = document[0]
+            self.assertGreater(page.rect.width, page.rect.height)
+            self.assertAlmostEqual(page.rect.width, 842, places=1)
+            self.assertAlmostEqual(page.rect.height, 595, places=1)
+            bbox = content_bbox(page)
+            self.assertGreaterEqual(bbox.x0, MARGIN_X - 1)
+            self.assertLessEqual(bbox.x1, page.rect.width - MARGIN_X + 1)
+            self.assertGreaterEqual(bbox.y0, MARGIN_Y - 1)
+            self.assertLessEqual(bbox.y1, page.rect.height - MARGIN_Y + 1)
+            text = page.get_text()
+            self.assertIn("Compact Review Loop", text)
+            self.assertIn("Editor approves?", text)
+
+    def test_hybrid_markdown_with_sidecars_exports_the_same_diagram(self):
+        md_path = self.root / "hybrid.md"
+        md_path.write_text(
+            summary_header("Probe Video")
+            + spec.flowchart_markdown(
+                [ENGLISH_TD],
+                ["2026-12-04 - Probe Video [Diagram 1].svg"],
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        result = pdf_exporter.export_markdown_to_pdf(md_path)
+        self.assertTrue(result.ok, result.message)
+        with pymupdf.open(result.pdf_path) as document:
+            self.assertEqual(document.page_count, 1)
+            page = document[0]
+            text = page.get_text()
+            self.assertIn("How a Transcript Becomes a Summary", text)
+            self.assertIn("Paste a YouTube URL", text)
+            # Sidecar links and the <details> chrome never reach the PDF.
+            self.assertNotIn("Diagram 1].svg", text)
+            self.assertNotIn("Flowchart Source", text)
 
     def test_two_diagrams_export_to_two_clean_pages(self):
         _markdown, pdf_path = self._export([ENGLISH_TD, BAHASA_LR], "two-diagrams")

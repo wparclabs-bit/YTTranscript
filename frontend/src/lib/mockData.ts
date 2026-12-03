@@ -278,9 +278,16 @@ const PERMIT_FLOWCHART_SUMMARY = [
   "",
   "---",
   "",
+  "![Alur Verifikasi Izin Ekspor](2026-11-15%20-%20Cara%20Mengurus%20Izin%20Ekspor%20%5BDiagram%201%5D.svg)",
+  "",
+  "<details>",
+  "<summary>Flowchart Source (YT-Transcript)</summary>",
+  "",
   "```yt-flowchart-json",
   ...JSON.stringify([PERMIT_FLOWCHART_PAYLOAD], null, 2).split("\n"),
   "```",
+  "",
+  "</details>",
 ].join("\n");
 
 const PERMIT_TRANSCRIPT = [

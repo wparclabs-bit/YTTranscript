@@ -15,7 +15,7 @@ import re
 from datetime import date, datetime
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping, Sequence
 
 import requests
 from PIL import Image
@@ -214,6 +214,51 @@ def summary_metadata(text: Any, md_path: Path | str) -> dict[str, str]:
         "preset": fields.get("preset", ""),
         "url": fields.get("source url", ""),
     }
+
+
+def _ensure_within_root(path: Path | str, root: Path | str) -> Path:
+    """Resolve ``path`` and refuse anything outside ``root`` (traversal guard)."""
+    resolved = Path(path).resolve()
+    resolved_root = Path(root).resolve()
+    if resolved != resolved_root and resolved_root not in resolved.parents:
+        raise PermissionError(f"Refusing to write outside the output folder: {resolved}")
+    return resolved
+
+
+def save_flowchart_svgs(
+    diagrams: Sequence[Mapping[str, Any]],
+    root: Path | str,
+    channel: Any,
+    published: Any,
+    title: Any,
+    *,
+    theme: str = "light",
+    directory: Path | str | None = None,
+) -> list[Path]:
+    """Write ``<stem> [Diagram N].svg`` sidecars for validated diagrams.
+
+    Shared by the automatic summary writer and the manual bridge export, so both
+    produce byte-identical filenames from ``_fitted_path()``. ``directory`` lets
+    the caller keep the files beside the ``.md`` (defaults to the canonical
+    ``Output/<Channel>/Summary`` folder). Every target must resolve inside
+    ``root``; writes are atomic.
+    """
+    import flowchart_render
+
+    root_path = Path(root).resolve()
+    paths: list[Path] = []
+    for index, diagram in enumerate(diagrams, start=1):
+        svg = flowchart_render.render_svg(diagram, theme, index=index - 1)
+        target = _fitted_path(
+            root_path, channel, SUMMARY_SUBDIR, published, title,
+            tag=f"Diagram {index}", extension=".svg",
+        )
+        if directory is not None:
+            target = Path(directory) / target.name
+        safe = _ensure_within_root(target, root_path)
+        atomic_write_text(safe, svg)
+        paths.append(safe)
+    return paths
 
 
 def discover_transcripts(source: Any) -> list[Path]:

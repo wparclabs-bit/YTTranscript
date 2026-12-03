@@ -88,6 +88,39 @@ class FlowchartBridgeExportTests(unittest.TestCase):
         self.assertTrue(loaded["data"]["flowchart"])
         self.assertEqual(loaded["data"]["diagram_count"], 2)
 
+    def test_hybrid_markdown_is_detected_loaded_and_rendered(self):
+        hybrid = self.summary_dir / "2026-12-04 - Hybrid Flow [Flowchart].md"
+        hybrid.write_text(
+            "# Summary: Hybrid Flow\n\n"
+            "- **Title:** Hybrid Flow\n"
+            "- **Channel:** Probe Channel\n"
+            "- **Date:** 2026-12-04\n"
+            "- **Preset:** Editorial Flowchart [Flowchart]\n\n"
+            "---\n\n"
+            + spec.flowchart_markdown(
+                [ENGLISH_TD], ["2026-12-04 - Hybrid Flow [Diagram 1].svg"]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        loaded = self.bridge.read_library_document(str(hybrid))
+        self.assertTrue(loaded["ok"], loaded)
+        self.assertTrue(loaded["data"]["flowchart"])
+        self.assertEqual(loaded["data"]["diagram_count"], 1)
+
+        rendered = self.bridge.render_flowchart(loaded["data"]["text"], "light")
+        self.assertTrue(rendered["ok"], rendered)
+        self.assertEqual(len(rendered["data"]["diagrams"]), 1)
+        self.assertEqual(rendered["data"]["diagrams"][0]["title"],
+                         "How a Transcript Becomes a Summary")
+
+        exported = self.bridge.export_flowchart_svg(str(hybrid), "light")
+        self.assertTrue(exported["ok"], exported)
+        path = Path(exported["data"]["paths"][0])
+        self.assertEqual(path.name, "2026-12-04 - Hybrid Flow [Diagram 1].svg")
+        self.assertEqual(path.parent, self.summary_dir)
+        self.assertTrue(path.read_text(encoding="utf-8").startswith("<svg"))
+
     # -- SVG export ----------------------------------------------------------
     def test_svg_export_writes_one_file_per_diagram(self):
         result = self.bridge.export_flowchart_svg(str(self.md_path), "dark")

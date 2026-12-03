@@ -15,7 +15,7 @@ from config_manager import AI_PRESET_IDS, PROMPTS_PATH, atomic_write_text
 
 # Increment whenever built-in prompt text changes. Unmodified built-ins are
 # refreshed to the latest defaults; explicitly customized ones are preserved.
-BUILTIN_PROMPTS_VERSION = 5
+BUILTIN_PROMPTS_VERSION = 6
 
 # The flowchart preset is the only preset whose model output is structured
 # Flowchart JSON v1 instead of Markdown prose.
@@ -136,12 +136,13 @@ Each diagram object uses exactly these keys:
 - "schema": 1
 - "title": short diagram title
 - "subtitle": optional one-line context
-- "direction": "TD" for hierarchy or decisions, "LR" for a sequence or timeline
+- "direction": "TD" for hierarchy, decisions or multi-branch flows (default), "LR" only for a compact 3-5 stage horizontal sequence
 - "note": optional one-sentence editorial takeaway
 - "nodes": 4-9 objects with "id" (n1, n2, ...), "label" (2-6 words), optional "sublabel" (max 10 words), "kind" (start_end, step, decision, store, or external) and optional "focal": true
 - "edges": objects with "from", "to", optional "label" in ALL CAPS (max 14 characters), and optional "style" (solid or dashed)
 
 Editorial rules:
+- Prefer "TD" (top-down): it reads well in print and on narrow screens. Use "LR" only when the flow is a genuinely compact 3-5 stage horizontal sequence with no wide fan-out; never use LR for long chains, hierarchies or multi-branch trees.
 - At most 2 diagrams, at most 9 nodes each, and at most 2 "focal": true nodes per diagram. Mark only the pivotal idea as focal.
 - Capture the real decisions, branches, and loops in the video. Do not flatten everything into one linear chain. Use decision nodes with labelled YES/NO branches (or the transcript's own branch labels) when a choice is presented.
 - Every visible string (title, subtitle, note, node label, sublabel, and edge label) must be written in the output language defined above. Never mix languages.

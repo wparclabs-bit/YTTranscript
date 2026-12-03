@@ -16,11 +16,13 @@ from typing import Any, Callable, Optional
 import requests
 
 from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN, atomic_write_text, normalize_config, resolve_output_dir
-from exporters import build_summary_path, discover_transcripts
+from exporters import build_summary_path, discover_transcripts, save_flowchart_svgs
 from flowchart_spec import (
     FlowchartSpecError,
+    decode_flowchart_payload,
     encode_flowchart_payload,
     extract_visible_text,
+    flowchart_markdown,
     parse_flowcharts,
 )
 from prompt_manager import OUTPUT_LANGUAGE_RULE, is_flowchart_preset, load_presets
@@ -797,6 +799,39 @@ def _summary_markdown(parsed: ParsedTranscript, preset: dict[str, str], body: st
     return "\n".join(header)
 
 
+def _flowchart_body_with_sidecars(
+    body: str,
+    root: Path,
+    parsed: ParsedTranscript,
+    target: Path,
+    log_cb: Callable[[str], None] | None,
+    api_key: Any,
+) -> str:
+    """Embed auto-saved SVG sidecars and keep the JSON source in ``<details>``.
+
+    A sidecar failure must never lose the summary: fall back to the legacy bare
+    fence so the Markdown still validates and exports.
+    """
+    diagrams = decode_flowchart_payload(body)
+    if not diagrams:
+        return body
+    try:
+        svg_paths = save_flowchart_svgs(
+            diagrams,
+            root,
+            parsed.channel,
+            parsed.date_str,
+            parsed.title,
+            theme="light",
+            directory=target.parent,
+        )
+        return flowchart_markdown(diagrams, [path.name for path in svg_paths])
+    except Exception as exc:
+        message = _sanitize_error(f"Diagram SVG sidecar skipped: {exc}", api_key)
+        _emit(log_cb, message, api_key)
+        return body
+
+
 def summarize_file(
     transcript_path: Path | str,
     config: dict[str, Any],
@@ -975,6 +1010,9 @@ def summarize_file(
 
     if _is_cancelled(cancel_event):
         return result("cancelled", None, chunks_used, "Cancelled before writing the summary.")
+
+    if flowchart_mode:
+        body = _flowchart_body_with_sidecars(body, root, parsed, target, log_cb, api_key)
 
     markdown = _summary_markdown(parsed, preset, body)
     if not body.strip() or not markdown.strip():

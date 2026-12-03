@@ -19,6 +19,7 @@ import json
 import re
 import unicodedata
 from typing import Any, Iterable, Sequence
+from urllib.parse import quote
 
 SCHEMA_VERSION = 1
 
@@ -43,12 +44,16 @@ EDGE_STYLES = ("solid", "dashed")
 FLOWCHART_FENCE_TAG = "yt-flowchart-json"
 
 _FENCE_RE = re.compile(r"```(?:json|JSON)?\s*(.*?)```", re.DOTALL)
+# The fence may sit at column 0 (legacy) or be indented inside a hybrid
+# ``<details>`` block, so allow leading whitespace and a closing fence line.
 _FLOWCHART_FENCE_RE = re.compile(
-    r"```[ \t]*" + re.escape(FLOWCHART_FENCE_TAG) + r"[ \t]*\r?\n?(.*?)```",
-    re.DOTALL | re.IGNORECASE,
+    r"^[ \t]*```[ \t]*" + re.escape(FLOWCHART_FENCE_TAG)
+    + r"[ \t]*\r?\n?(.*?)^[ \t]*```",
+    re.DOTALL | re.IGNORECASE | re.MULTILINE,
 )
 _FLOWCHART_OPEN_RE = re.compile(
-    r"```[ \t]*" + re.escape(FLOWCHART_FENCE_TAG) + r"\b", re.IGNORECASE
+    r"^[ \t]*```[ \t]*" + re.escape(FLOWCHART_FENCE_TAG) + r"\b",
+    re.IGNORECASE | re.MULTILINE,
 )
 _WS_RE = re.compile(r"\s+")
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -534,6 +539,34 @@ def encode_flowchart_payload(diagrams: Sequence[dict]) -> str:
     """
     body = canonical_json(diagrams)
     return f"```{FLOWCHART_FENCE_TAG}\n{body}\n```"
+
+
+def _markdown_alt(value: Any) -> str:
+    text = " ".join(str(value or "").split())
+    return text.replace("[", "\\[").replace("]", "\\]")
+
+
+def flowchart_markdown(diagrams: Sequence[dict], image_names: Sequence[str]) -> str:
+    """Hybrid Markdown body: relative SVG images above a collapsed JSON source.
+
+    Obsidian (and any Markdown viewer) shows the editorial SVG sidecars without a
+    plugin, while YT-Transcript still finds the canonical fence inside
+    ``<details>`` for re-rendering, copying and PDF export.
+    """
+    images: list[str] = []
+    for index, diagram in enumerate(diagrams):
+        title = diagram.get("title") or f"Diagram {index + 1}"
+        name = image_names[index] if index < len(image_names) else ""
+        if not name:
+            continue
+        images.append(f"![{_markdown_alt(title)}]({quote(str(name))})")
+    body = encode_flowchart_payload(diagrams)
+    return (
+        "\n\n".join(images)
+        + "\n\n<details>\n<summary>Flowchart Source (YT-Transcript)</summary>\n\n"
+        + body
+        + "\n\n</details>"
+    )
 
 
 def is_flowchart_payload(text: Any) -> bool:

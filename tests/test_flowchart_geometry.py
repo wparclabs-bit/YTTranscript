@@ -87,12 +87,45 @@ BAHASA_LR = {
     ],
 }
 
+# Compact 3-stage horizontal flow (4 ranks, 972 x 536 px, aspect 1.81): it must
+# survive auto-orientation and become an A4 landscape page in the PDF.
+COMPACT_LR = {
+    "schema": 1,
+    "title": "Compact Review Loop",
+    "subtitle": "THREE STAGE HORIZONTAL FLOW",
+    "direction": "LR",
+    "note": "A compact horizontal review keeps every stage visible at a glance.",
+    "nodes": [
+        {"id": "n1", "label": "Draft arrives", "kind": "start_end", "focal": True},
+        {"id": "n2", "label": "Check facts", "kind": "step"},
+        {"id": "n3", "label": "Check tone", "kind": "step"},
+        {"id": "n4", "label": "Check sources", "kind": "step"},
+        {"id": "n5", "label": "Editor approves?", "kind": "decision"},
+        {"id": "n6", "label": "Polish copy", "kind": "step"},
+        {"id": "n7", "label": "Publish", "kind": "start_end"},
+    ],
+    "edges": [
+        {"from": "n1", "to": "n2"},
+        {"from": "n1", "to": "n3"},
+        {"from": "n1", "to": "n4"},
+        {"from": "n2", "to": "n5"},
+        {"from": "n3", "to": "n6"},
+        {"from": "n4", "to": "n7"},
+        {"from": "n5", "to": "n6", "label": "yes"},
+        {"from": "n5", "to": "n7", "label": "no", "style": "dashed"},
+    ],
+}
+
 FIXTURES = {"english_td": ENGLISH_TD, "bahasa_lr": BAHASA_LR}
 
 
-def _layout(payload, theme="light"):
+def _layout(payload, theme="light", *, auto_orient=False):
+    """Explicit layout for M1 invariants; auto-orientation has its own test."""
     diagrams, warnings = spec.parse_flowcharts(payload)
-    return render.layout_diagram(diagrams[0], theme), warnings
+    return (
+        render.layout_diagram(diagrams[0], theme, auto_orient=auto_orient),
+        warnings,
+    )
 
 
 def _all_layouts():
@@ -158,6 +191,40 @@ class LayoutTests(unittest.TestCase):
         self.assertGreaterEqual(len(decision.label_lines), 2)
         self.assertLessEqual(len(decision.label_lines), render.MAX_LABEL_LINES)
         self.assertIn("Apakah", decision.label_lines[0])
+
+    def test_lr_auto_orientation_flips_wide_ribbons_and_keeps_compact_flows(self):
+        # >1250 px (and a wide aspect) flips a long horizontal ribbon to TD.
+        explicit = _layout(BAHASA_LR, auto_orient=False)[0]
+        self.assertEqual(explicit.direction, "LR")
+        self.assertGreater(explicit.width, render.MAX_LR_WIDTH)
+        flipped = _layout(BAHASA_LR, auto_orient=True)[0]
+        self.assertEqual(flipped.direction, "TD")
+        self.assertGreater(flipped.height, flipped.width)
+
+        # More than five ranks also flips, even for a narrow chain.
+        chain = {
+            "title": "Six Stage Chain",
+            "direction": "LR",
+            "nodes": [{"id": f"n{i}", "label": f"Step {i}"} for i in range(1, 7)],
+            "edges": [{"from": f"n{i}", "to": f"n{i + 1}"} for i in range(1, 6)],
+        }
+        parsed, _ = spec.parse_flowcharts(chain)
+        self.assertGreater(render._lr_rank_count(parsed[0]), render.MAX_LR_RANKS)
+        self.assertEqual(
+            render.layout_diagram(parsed[0], auto_orient=False).direction, "LR"
+        )
+        self.assertEqual(
+            render.layout_diagram(parsed[0], auto_orient=True).direction, "TD"
+        )
+
+        # A compact 3-5 stage flow stays horizontal in both modes.
+        compact = _layout(COMPACT_LR, auto_orient=False)[0]
+        self.assertEqual(compact.direction, "LR")
+        self.assertGreater(compact.width / compact.height, 1.35)
+        auto_compact = _layout(COMPACT_LR, auto_orient=True)[0]
+        self.assertEqual(auto_compact.direction, "LR")
+        self.assertEqual((auto_compact.width, auto_compact.height),
+                         (compact.width, compact.height))
 
     def test_nodes_paths_and_labels_stay_inside_the_canvas(self):
         for name, layout in _all_layouts():

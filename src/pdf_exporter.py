@@ -56,6 +56,9 @@ BOLD_TITLE_RE = re.compile(r"^(?:\*\*(.+?)\*\*|__(.+?)__)$")
 PLAIN_DIAGRAM_TITLE_RE = re.compile(r"^(?:diagram|alur)\b", re.IGNORECASE)
 MERMAID_TITLE_RE = re.compile(r"(?m)^\s*%%\s*title:\s*(.+?)\s*$")
 MEDIABOX = pymupdf.paper_rect("a4")  # 595 x 842 pt
+LANDSCAPE_MEDIABOX = pymupdf.Rect(0, 0, 842, 595)  # A4 landscape
+LANDSCAPE_ASPECT = 1.35
+SVG_ROOT_SIZE_RE = re.compile(r'<svg\b[^>]*\bwidth="([0-9.]+)"[^>]*\bheight="([0-9.]+)"')
 MARGIN_X = 54  # ~19 mm left/right
 MARGIN_Y = 52  # ~18.3 mm top/bottom
 WHERE = pymupdf.Rect(
@@ -852,19 +855,40 @@ def _diagram_pdf(svg: str) -> pymupdf.Document:
         source.close()
 
 
-def _draw_summary_header(page: pymupdf.Page, meta: dict[str, str]) -> float:
+def _printable_rect(page_rect: pymupdf.Rect) -> pymupdf.Rect:
+    """A4 printable box with the same 54/52 pt margins on portrait or landscape."""
+    return pymupdf.Rect(
+        MARGIN_X,
+        MARGIN_Y,
+        page_rect.width - MARGIN_X,
+        page_rect.height - MARGIN_Y,
+    )
+
+
+def _svg_aspect(svg: str) -> float:
+    """Width / height from the SVG root; 0 when the header is unparseable."""
+    match = SVG_ROOT_SIZE_RE.search(svg)
+    if not match:
+        return 0.0
+    width, height = float(match.group(1)), float(match.group(2))
+    return width / height if height > 0 else 0.0
+
+
+def _draw_summary_header(
+    page: pymupdf.Page, meta: dict[str, str], area: pymupdf.Rect
+) -> float:
     """Draw a compact editorial title block; returns the diagram top edge."""
     accent = (0.749, 0.271, 0.125)
     ink = (0.176, 0.192, 0.259)
     muted = (0.357, 0.376, 0.439)
 
-    top = WHERE.y0
-    page.draw_line((WHERE.x0, top), (WHERE.x0 + 44, top), color=accent, width=2.4)
+    top = area.y0
+    page.draw_line((area.x0, top), (area.x0 + 44, top), color=accent, width=2.4)
 
     title = str(meta.get("title") or "Editorial Flowchart")
     if len(title) > 140:
         title = title[:137].rstrip(". ") + "..."
-    title_rect = pymupdf.Rect(WHERE.x0, top + 10, WHERE.x1, top + 48)
+    title_rect = pymupdf.Rect(area.x0, top + 10, area.x1, top + 48)
     # ``insert_textbox`` returns the unused height; the negative case means the
     # title overflowed two lines, in which case the box still shows the first.
     remaining = page.insert_textbox(
@@ -879,11 +903,11 @@ def _draw_summary_header(page: pymupdf.Page, meta: dict[str, str]) -> float:
     meta_line = "  ·  ".join(bit for bit in meta_bits if bit)
     meta_y = title_rect.y0 + used + 4
     if meta_line:
-        page.insert_text((WHERE.x0, meta_y), meta_line, fontname="helv",
+        page.insert_text((area.x0, meta_y), meta_line, fontname="helv",
                          fontsize=8.5, color=muted)
 
     rule_y = meta_y + 12
-    page.draw_line((WHERE.x0, rule_y), (WHERE.x1, rule_y), color=(0.886, 0.910, 0.941), width=0.7)
+    page.draw_line((area.x0, rule_y), (area.x1, rule_y), color=(0.886, 0.910, 0.941), width=0.7)
     return rule_y + 16
 
 
@@ -894,16 +918,21 @@ def _append_diagram_page(
 ) -> None:
     """Place one diagram on its own A4 page, fitted proportionally inside margins.
 
-    ``show_pdf_page(..., keep_proportion=True)`` scales the diagram's full
-    ``viewBox`` into the printable box, so a tall ``TD`` diagram can never spill
-    onto a second page and a wide ``LR`` diagram can never clip horizontally.
-    The SVG stays vector: text is selectable and crisp at any zoom level.
+    Compact horizontal layouts get an A4 **landscape** page so their labels stay
+    readable; everything else stays portrait. ``show_pdf_page(...,
+    keep_proportion=True)`` scales the full ``viewBox`` into both the width and
+    height of the printable box, so a tall ``TD`` diagram can never spill onto a
+    second page and a wide diagram can never clip horizontally. The SVG stays
+    vector: text is selectable and crisp at any zoom level.
     """
     diagram_pdf = _diagram_pdf(svg)
     try:
-        page = document.new_page(width=MEDIABOX.width, height=MEDIABOX.height)
-        top = _draw_summary_header(page, header) if header else WHERE.y0
-        target = pymupdf.Rect(WHERE.x0, top, WHERE.x1, WHERE.y1)
+        landscape = _svg_aspect(svg) > LANDSCAPE_ASPECT
+        page_rect = LANDSCAPE_MEDIABOX if landscape else MEDIABOX
+        area = _printable_rect(page_rect)
+        page = document.new_page(width=page_rect.width, height=page_rect.height)
+        top = _draw_summary_header(page, header, area) if header else area.y0
+        target = pymupdf.Rect(area.x0, top, area.x1, area.y1)
         page.show_pdf_page(target, diagram_pdf, 0, keep_proportion=True)
     finally:
         diagram_pdf.close()
@@ -927,7 +956,7 @@ def _flowchart_prose_chunks(text: str) -> list[str]:
 
 SUMMARY_HEADER_LINE_RE = re.compile(
     r"(?m)^(?:#\s+Summary:.*|- \*\*(?:Title|Channel|Date|Source URL|Preset):\*\*.*"
-    r"|!\[.*?\]\(.*?\)|---)\s*$"
+    r"|!\[.*?\]\(.*?\)|---|<details>.*|</details>.*|<summary>.*)\s*$"
 )
 
 

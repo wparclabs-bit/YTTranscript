@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import subprocess
 import threading
 import time
@@ -19,6 +20,8 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+import flowchart_render
+import flowchart_spec
 import library_index
 import pdf_exporter
 import prompt_manager
@@ -28,6 +31,7 @@ import ytdlp_engine as engine
 from caption_parser import build_paragraphs, parse_caption_file
 from config_manager import (
     ARCHIVE_PATH,
+    atomic_write_text,
     ensure_layout,
     load_config,
     read_archive,
@@ -35,7 +39,13 @@ from config_manager import (
     save_config,
 )
 from error_log import record_error
-from exporters import discover_transcripts, write_all
+from exporters import (
+    SUMMARY_SUBDIR,
+    _fitted_path,
+    discover_transcripts,
+    summary_metadata,
+    write_all,
+)
 from orchestration import (
     JobController,
     effective_custom_prompt,
@@ -56,6 +66,8 @@ STAGE_LABELS = {
     "cancelled": "Cancelled",
     "error": "Error",
 }
+
+SVG_ROOT_SIZE_RE = re.compile(r'<svg\b[^>]*\bwidth="([0-9.]+)"[^>]*\bheight="([0-9.]+)"')
 
 
 class UiBridge:
@@ -612,6 +624,104 @@ class UiBridge:
         finally:
             self.job_controller.release("summary")
 
+    # -- editorial flowcharts -------------------------------------------------
+    @staticmethod
+    def _theme_name(theme: Any) -> str:
+        return "dark" if str(theme or "").strip().lower() == "dark" else "light"
+
+    @staticmethod
+    def _svg_size(svg: str) -> tuple[float, float]:
+        match = SVG_ROOT_SIZE_RE.search(svg)
+        if not match:
+            return 0.0, 0.0
+        return float(match.group(1)), float(match.group(2))
+
+    def render_flowchart(self, text: str, theme: str = "light") -> dict[str, Any]:
+        """Render a ``yt-flowchart-json`` payload to theme-specific SVG strings."""
+        try:
+            theme_name = self._theme_name(theme)
+            diagrams = flowchart_spec.decode_flowchart_payload(text)
+            if not diagrams:
+                return self._ok({
+                    "theme": theme_name,
+                    "diagrams": [],
+                    "malformed": flowchart_spec.is_flowchart_payload(text),
+                })
+            rendered: list[dict[str, Any]] = []
+            for index, diagram in enumerate(diagrams):
+                svg = flowchart_render.render_svg(diagram, theme_name, index=index)
+                width, height = self._svg_size(svg)
+                rendered.append({
+                    "title": str(diagram.get("title") or f"Diagram {index + 1}"),
+                    "direction": str(diagram.get("direction") or "TD"),
+                    "svg": svg,
+                    "width": width,
+                    "height": height,
+                })
+            return self._ok({"theme": theme_name, "diagrams": rendered, "malformed": False})
+        except Exception as exc:
+            return self._err(exc)
+
+    def _flowchart_export_context(
+        self, md_path: str
+    ) -> tuple[list[dict], dict[str, str], Path]:
+        """Validate the summary path and decode its diagrams before any write."""
+        text = library_index.read_document(
+            md_path, config=self.config, allowed_roots=self._allowed_read_roots
+        )
+        diagrams = flowchart_spec.decode_flowchart_payload(text)
+        if not diagrams:
+            raise ValueError("This document has no valid editorial flowchart payload")
+        root = resolve_output_dir(self.config).resolve()
+        return diagrams, summary_metadata(text, md_path), root
+
+    @staticmethod
+    def _ensure_within(path: Path, root: Path) -> Path:
+        resolved = path.resolve()
+        if resolved != root and root not in resolved.parents:
+            raise PermissionError(f"Refusing to write outside the output folder: {resolved}")
+        return resolved
+
+    def _write_export(self, target: Path, content: str, root: Path) -> Path:
+        safe = self._ensure_within(target, root)
+        safe.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(safe, content)
+        return safe
+
+    def export_flowchart_svg(self, md_path: str, theme: str = "light") -> dict[str, Any]:
+        """Write ``<stem> [Diagram N].svg`` beside the summary, one per diagram."""
+        try:
+            diagrams, meta, root = self._flowchart_export_context(md_path)
+            theme_name = self._theme_name(theme)
+            paths: list[str] = []
+            for index, diagram in enumerate(diagrams, start=1):
+                svg = flowchart_render.render_svg(diagram, theme_name, index=index - 1)
+                target = _fitted_path(
+                    root, meta["channel"], SUMMARY_SUBDIR, meta["date"], meta["title"],
+                    tag=f"Diagram {index}", extension=".svg",
+                )
+                paths.append(str(self._write_export(target, svg, root)))
+            return self._ok({"paths": paths, "theme": theme_name})
+        except Exception as exc:
+            return self._err(exc)
+
+    def export_flowchart_html(self, md_path: str, theme: str = "light") -> dict[str, Any]:
+        """Write one self-contained offline ``<stem> [Diagram].html`` wrapper."""
+        try:
+            diagrams, meta, root = self._flowchart_export_context(md_path)
+            theme_name = self._theme_name(theme)
+            html = flowchart_render.render_standalone_html(
+                diagrams, theme_name, title=meta["title"] or None
+            )
+            target = _fitted_path(
+                root, meta["channel"], SUMMARY_SUBDIR, meta["date"], meta["title"],
+                tag="Diagram", extension=".html",
+            )
+            path = self._write_export(target, html, root)
+            return self._ok({"path": str(path), "theme": theme_name})
+        except Exception as exc:
+            return self._err(exc)
+
     # -- presets -------------------------------------------------------------
     def list_presets(self) -> dict[str, Any]:
         try:
@@ -676,7 +786,17 @@ class UiBridge:
                 }
             except Exception:
                 pass
-            return self._ok({"path": str(Path(path).resolve()), "text": text, "metadata": metadata})
+            flowchart_payload = flowchart_spec.is_flowchart_payload(text)
+            diagram_count = (
+                len(flowchart_spec.decode_flowchart_payload(text) or []) if flowchart_payload else 0
+            )
+            return self._ok({
+                "path": str(Path(path).resolve()),
+                "text": text,
+                "metadata": metadata,
+                "flowchart": flowchart_payload,
+                "diagram_count": diagram_count,
+            })
         except Exception as exc:
             return self._err(exc)
 

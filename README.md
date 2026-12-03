@@ -70,7 +70,7 @@ Each transcript is a clean `.md` with frontmatter, chapter headings, clickable `
 
 ## 4. Manual Summarize & Document Studio
 
-Use **Manual Summarize** for transcript **File(s)** or a **Folder** (including legacy v1.0 layouts); the Studio shows the discovered count. Choose a preset, optionally edit its system prompt, then click **Generate Summary**. **Document Studio** shows the selected item's Summary/Transcript tabs, preset switching, **Re-summarize**, **Export/Open/Re-export PDF**, **Copy Markdown**, and **Show in Folder**.
+Use **Manual Summarize** for transcript **File(s)** or a **Folder** (including legacy v1.0 layouts); the Studio shows the discovered count. Choose a preset, optionally edit its system prompt, then click **Generate Summary**. **Document Studio** shows the selected item's Summary/Transcript tabs, preset switching, **Re-summarize**, **Export/Open/Re-export PDF**, **Copy Markdown**, and **Show in Folder**; editorial-flowchart summaries additionally show the inline diagram viewer plus **Export SVG**, **Export HTML** and **Copy JSON**.
 
 | Preset | File tag | Purpose |
 |---|---|---|
@@ -78,11 +78,12 @@ Use **Manual Summarize** for transcript **File(s)** or a **Folder** (including l
 | Executive Brief | `[Brief]` | Core thesis, 3–5 key pillars, strategic implications, top 3 actions. |
 | Deep Study Notes | `[Study Notes]` | Concepts, mental models, examples, glossary, optional concept map. |
 | Actionable SOP / Playbook | `[SOP]` | Prerequisites, exact tools/commands, timestamped steps, verification checklist. |
+| Editorial Flowchart | `[Flowchart]` | 1–2 validated Flowchart JSON diagrams (4–9 nodes, real decisions/branches) rendered as deterministic vector SVGs in the Studio and PDF. |
 | Custom Prompt | `[Custom]` | Editable starter template. |
 
 - **Save Prompt** writes your edit to `data/prompts.json`; **Reset Default** restores the built-in text. Unsaved edits are still used when you click Generate.
 - **Map-Reduce** summarization kicks in automatically above the configurable character limit (default `30,000`, clamped to `8,000–120,000`), preserving `[MM:SS]` timestamps and exact figures.
-- Output strictly matches the **transcript's language** — never translated.
+- Output language follows the two-rule policy: Indonesian transcripts summarise in Bahasa Indonesia, every other language in English — never translated.
 - `[ ] Overwrite existing` is unchecked by default: an existing summary with the same tag is skipped with zero API calls; a different tag creates a new file.
 - Progress, per-file results, `[WARN]` fallbacks, and a `Succeeded / Skipped / Failed / Cancelled` summary appear in the AI activity log. **Stop** cancels between chunks.
 
@@ -94,7 +95,7 @@ The Settings modal groups four sections: **AI Provider**, **Transcription & Arch
 
 - **AI Provider** — API base URL, masked key with Show/Hide, editable model + **Fetch Models**, chunk limit, **Test Connection**, and **Also export PDF**.
 - **Transcription & Archive** — cooldown range, archive skip + **Open archive.txt** / clear (2-step), non-speech stripping, paragraph pause, cookies path, output folder.
-- **Prompt Presets** — master-detail editor for all five presets with `Customized` badges, Save/Reset Default/Reset All.
+- **Prompt Presets** - master-detail editor for all six presets with `Customized` badges, Save/Reset Default/Reset All.
 - **Engine & Appearance** — `yt-dlp` version + SHA-256-verified update, Dark/Light theme, and the portable-storage note.
 
 - **API Base URL** — point at any OpenAI-compatible endpoint, e.g.:

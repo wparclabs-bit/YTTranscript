@@ -3,10 +3,12 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Clock } from "lucide-react";
 import { getBridge } from "../lib/bridge";
+import { FLOWCHART_FENCE_TAG, FlowchartDiagram } from "./FlowchartDiagram";
 import { MermaidDiagram } from "./MermaidDiagram";
 
 type Theme = "dark" | "light";
 const TIME_RE = /^\d{1,2}:\d{2}(?::\d{2})?$/;
+const FLOWCHART_LANG = `language-${FLOWCHART_FENCE_TAG}`;
 
 function openExternal(event: MouseEvent, href?: string) {
   if (!href || !/^https?:\/\//i.test(href)) return;
@@ -55,12 +57,24 @@ export function MarkdownView({ markdown, theme }: MarkdownProps) {
           pre({ children }) {
             const first = Array.isArray(children) ? children[0] : children;
             const childProps = (first as { props?: { className?: string } } | undefined)?.props;
-            if (childProps?.className?.includes("language-mermaid")) {
+            const language = childProps?.className ?? "";
+            if (
+              language.includes("language-mermaid") ||
+              language.includes(FLOWCHART_LANG)
+            ) {
               return <>{children}</>;
             }
             return <pre>{children}</pre>;
           },
           code({ className, children }) {
+            if (className?.includes(FLOWCHART_LANG)) {
+              return (
+                <FlowchartDiagram
+                  payload={String(children).replace(/\n$/, "")}
+                  theme={theme}
+                />
+              );
+            }
             if (className?.includes("language-mermaid")) {
               return (
                 <MermaidDiagram

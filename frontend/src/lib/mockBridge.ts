@@ -12,6 +12,7 @@ import type {
   Config,
   DocumentResponse,
   Envelope,
+  FlowchartRender,
   JobCounts,
   JobState,
   LibraryItem,
@@ -32,6 +33,73 @@ function ok<T>(data: T): Envelope<T> {
 
 function err<T = never>(message: string): Envelope<T> {
   return { ok: false, error: message };
+}
+
+const MOCK_FLOWCHART_THEME = {
+  light: { paper: "#f5f5f5", surface: "#ffffff", ink: "#2d3142", muted: "#5b6070", accent: "#bf4520" },
+  dark: { paper: "#1b1917", surface: "#22201e", ink: "#f3efea", muted: "#aba398", accent: "#d97757" },
+};
+
+function escapeXml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+/** A tiny deterministic stand-in for the Python renderer, used only in mock mode. */
+function mockFlowchartSvg(
+  diagram: Record<string, unknown>,
+  theme: "light" | "dark",
+  index: number,
+): { svg: string; width: number; height: number } {
+  const tokens = MOCK_FLOWCHART_THEME[theme];
+  const rawNodes = Array.isArray(diagram.nodes) ? (diagram.nodes as Record<string, unknown>[]) : [];
+  const nodes = rawNodes.slice(0, 9);
+  const rows = Math.max(nodes.length, 2);
+  const width = 880;
+  const rowHeight = 76;
+  const header = 132;
+  const height = header + rows * rowHeight + 32;
+  const nodeWidth = 460;
+  const nodeX = (width - nodeWidth) / 2;
+  const title = String(diagram.title || `Diagram ${index + 1}`);
+
+  const parts = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img">`,
+    `<rect x="0" y="0" width="${width}" height="${height}" fill="${tokens.paper}"/>`,
+    `<rect x="32" y="40" width="44" height="3" fill="${tokens.accent}"/>`,
+    `<text x="32" y="${86}" font-family="Georgia, serif" font-size="24" fill="${tokens.ink}">${escapeXml(title)}</text>`,
+  ];
+  nodes.forEach((node, row) => {
+    const y = header / 2 + 40 + row * rowHeight;
+    const label = escapeXml(node.label || node.id || `Step ${row + 1}`);
+    parts.push(
+      `<rect x="${nodeX}" y="${y}" width="${nodeWidth}" height="48" rx="8" fill="${tokens.surface}" stroke="${tokens.accent}" stroke-width="1.25"/>`,
+      `<text x="${width / 2}" y="${y + 30}" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="15" fill="${tokens.ink}">${label}</text>`,
+    );
+    if (row < nodes.length - 1) {
+      parts.push(
+        `<path d="M ${width / 2} ${y + 48} L ${width / 2} ${y + rowHeight}" stroke="${tokens.muted}" stroke-width="1.5" fill="none"/>`,
+      );
+    }
+  });
+  parts.push("</svg>");
+  return { svg: parts.join(""), width, height };
+}
+
+function decodeMockPayload(text: string): Record<string, unknown>[] | null {
+  const match = text.match(/```yt-flowchart-json[ \t]*\r?\n([\s\S]*?)```/);
+  if (!match) return null;
+  try {
+    const parsed = JSON.parse(match[1]);
+    const list = Array.isArray(parsed) ? parsed : parsed?.diagrams ?? [parsed];
+    return list.filter((item: unknown) => Boolean(item) && typeof item === "object");
+  } catch {
+    return null;
+  }
 }
 
 export class MockBridge implements Bridge {
@@ -328,6 +396,59 @@ export class MockBridge implements Bridge {
     this.log("AI", "pdf", "Re-exported PDF from the Document Studio.");
     this.emit("library_updated", { reason: "pdf" });
     return ok({ pdf_path: pdfPath });
+  }
+
+  async render_flowchart(
+    text: string,
+    theme: "light" | "dark" = "light",
+  ): Promise<Envelope<FlowchartRender>> {
+    await delay(40);
+    const tagged = /```yt-flowchart-json[ \t]*\r?\n/.test(text);
+    const diagrams = decodeMockPayload(text);
+    if (!diagrams) {
+      return ok({ theme, diagrams: [], malformed: tagged });
+    }
+    return ok({
+      theme,
+      malformed: false,
+      diagrams: diagrams.map((diagram, index) => {
+        const { svg, width, height } = mockFlowchartSvg(diagram, theme, index);
+        return {
+          title: String(diagram.title || `Diagram ${index + 1}`),
+          direction: String(diagram.direction || "TD"),
+          svg,
+          width,
+          height,
+        };
+      }),
+    });
+  }
+
+  async export_flowchart_svg(
+    mdPath: string,
+    theme: "light" | "dark" = "light",
+  ): Promise<Envelope<{ paths: string[]; theme: "light" | "dark" }>> {
+    await delay(120);
+    const text = this.documents[mdPath];
+    if (!text) return err(`Document not found: ${mdPath}`);
+    const diagrams = decodeMockPayload(text) ?? [];
+    const base = mdPath.replace(/\.md$/i, "");
+    const paths = diagrams.map((_diagram, index) => `${base} [Diagram ${index + 1}].svg`);
+    this.log("OK", "flowchart", `Exported ${paths.length} editorial SVG diagram(s).`);
+    return ok({ paths, theme });
+  }
+
+  async export_flowchart_html(
+    mdPath: string,
+    theme: "light" | "dark" = "light",
+  ): Promise<Envelope<{ path: string; theme: "light" | "dark" }>> {
+    await delay(120);
+    const text = this.documents[mdPath];
+    if (!text) return err(`Document not found: ${mdPath}`);
+    if (!decodeMockPayload(text)) return err("This document has no valid editorial flowchart payload");
+    const path = `${mdPath.replace(/\.md$/i, "")} [Diagram].html`;
+    this.log("OK", "flowchart", "Exported the self-contained offline HTML diagram.");
+    return ok({ path, theme });
   }
 
   async list_presets(): Promise<Envelope<{ presets: Preset[] }>> {

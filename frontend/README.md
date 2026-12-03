@@ -25,7 +25,7 @@ All fonts are copied from the repo's `assets/fonts/` into `src/assets/fonts/` an
   py -3.12 src/web_app.py
   ```
   `web_app.py` serves `frontend/dist` from a loopback HTTP server (correct MIME types for ES modules, fonts and Mermaid lazy imports), pins storage to `data/webview`, and opens the native 1280×820 window.
-- **Browser/dev:** when PyWebView is absent, `src/lib/mockBridge.ts` provides 4 seeded library items (including an Indonesian export guide with Mermaid/tables/timestamps and a legacy v1.0 item), all 5 presets, all 16 config keys, and simulated download/summary/update/AI jobs.
+- **Browser/dev:** when PyWebView is absent, `src/lib/mockBridge.ts` provides 4 seeded library items (including an Indonesian export guide with Mermaid/tables/timestamps, an editorial-flowchart summary, and a legacy v1.0 item), all 6 presets, all 16 config keys, and simulated download/summary/update/AI jobs.
 - **Dev URL:** `py -3.12 src/web_app.py --dev-url http://localhost:5173` (run `npm run dev` first).
 - **Roundtrip smoke:** `py -3.12 src/web_app.py --smoke 3.5` loads the real `dist`, waits for the real bridge, and prints `SMOKE_PROBE:{...}` (mode/ready/version/presets/library/configKeys/errors).
 

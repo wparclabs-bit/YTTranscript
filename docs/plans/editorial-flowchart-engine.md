@@ -2,7 +2,7 @@
 
 **Purpose:** let a fresh session resume this feature without re-reading the full implementation. This file is the working plan; `docs/PROGRESS.md` is the stage log and `docs/adr/0007-editorial-flowchart-engine.md` is the locked decision record.
 
-**Last updated:** 2026-12-04 — M2 committed locally, awaiting review. Not pushed, not merged, no tag, `1.2.1` untouched.
+**Last updated:** 2026-12-04 — **M3 committed locally, awaiting review + manual WebView2 smoke test.** Not pushed, not merged, no tag, `1.2.1` untouched.
 
 ## Branch and base
 
@@ -11,7 +11,8 @@
 | Branch | `feat/editorial-flowchart-engine` |
 | Branched from | `main` @ `5378669` (tag `v1.2.1`) |
 | M1 commit | `7c98bcc` — schema/layout engine + ADR 0007 |
-| M2 commit | latest local `HEAD` — run `git log -1 --oneline` |
+| M2 commit | `a9baf73` — preset, prompt, codec, validation/retry |
+| M3 commit | latest local `HEAD` — run `git log -1 --oneline` |
 | Release state | `v1.2.1` released; `v1.2`/`v1.1` tags immutable |
 | Push policy | local only until the user approves |
 
@@ -25,9 +26,13 @@
   - `src/flowchart_spec.py` (codec only), `src/prompt_manager.py`, `src/summarizer.py`, `src/config_manager.py` (`AI_PRESET_IDS`)
   - `tests/test_flowchart_summarizer.py`
   - this handoff + `docs/PROGRESS.md` + ADR contract note
-- [ ] **M3 — Studio/UI + PDF + export wiring** (next; see scope below)
+- [x] **M3 — Studio/UI + vector PDF + SVG/HTML export**
+  - `src/pdf_exporter.py`, `src/ui_bridge.py`, `src/exporters.py`
+  - `frontend/` (`FlowchartDiagram.tsx`, `MarkdownView.tsx`, `DocumentStudio.tsx`, `mockBridge.ts`, `mockData.ts`, `types.ts`, `bridge.ts`, `index.css`)
+  - `tests/test_flowchart_pdf.py`, `tests/test_flowchart_bridge_export.py`
+  - this handoff + `docs/PROGRESS.md`
 
-Test totals: 179 after M1 → **198 after M2** (19 new M2 tests). No network calls in the suite.
+Test totals: 179 after M1 → 198 after M2 → **215 after M3** (17 new M3 tests). No network calls in the suite.
 
 ## M1 API surface (do not re-read the full files)
 
@@ -129,39 +134,84 @@ def _chat_flowchart_with_retry(endpoint, api_key, model, system_prompt, user_tex
 - **Progress/streaming:** `summarizer.py` does not stream model tokens. `progress_cb` emits only status strings (`Generating editorial flowchart...`, `Synthesizing final flowchart...`); no partial JSON is ever surfaced. The encoded payload appears only in the completed body.
 - **Language policy:** unchanged two-rule policy (`Indonesian` → Bahasa Indonesia, everything else → English).
 
-## M3 scope (next session)
+## M3 — implemented (local commit, awaiting manual smoke test)
 
-Wire the M2 payload into the Studio/PDF/export path without disturbing the legacy Mermaid flow:
+Wire the M2 payload into the Studio/PDF/export path without disturbing the legacy Mermaid flow.
 
-1. Detect `is_flowchart_payload(...)` in summary content and render via `flowchart_render` instead of Mermaid.
-2. Surface diagrams in the Studio preview and exports (SVG/HTML), keeping the offline frontend invariant.
-3. Keep Mermaid rendering for historical summaries that predate the flowchart preset.
+### PDF (`src/pdf_exporter.py`)
 
-### M1 probe carry-overs that must be resolved in M3
+`export_markdown_to_pdf()` first checks `is_flowchart_payload(text)`. A tagged document that also decodes (`decode_flowchart_payload`) takes the dedicated flowchart path; everything else — including a tagged-but-malformed body — keeps the original Story/Mermaid path 100% unchanged.
 
-1. **Single A4 page fit.** Scale each diagram proportionally from its SVG `viewBox` to fit inside one printable A4 content box, constraining **both** width and height. The bare M1 `fitz.Story` probe spanned **4 pages** on a tall `TD` diagram; page count must be 1 per diagram.
-2. **PDF size budget.** Profile and keep exported PDF size lean when embedding SVGs in `src/pdf_exporter.py`. The bare M1 probe produced **~4.2–4.4 MB** PDFs from a **9 KB** SVG; investigate image/text duplication or repeated font embedding before shipping.
-3. **Export path convention.** Write diagram files through `exporters._fitted_path()` with `tag="Diagram 1"` / `"Diagram"` and `extension=".svg"` / `".html"`, producing:
-   - `<stem> [Diagram 1].svg` for multi-diagram SVG output
-   - `<stem> [Diagram].html` for the standalone offline wrapper
+The flowchart path is deliberately not Story-based:
 
-   Validate every resolved path stays inside the summary output directory before writing; nothing may be written outside the portable root.
+1. `src/exporters.summary_metadata(text, md_path)` reads the standard header (`# Summary:`, `- **Title:**`, `- **Channel:**`, `- **Date:**`, `- **Preset:**`) with a file-name fallback, so exports rebuild the same stem as `build_summary_path`.
+2. A native, font-free title block (`hebo`/`helv` base-14) is drawn at the top of the first page: accent rule, wrapped title, `Channel · Date · Preset`, hairline. No bundled font is embedded for the header.
+3. Each diagram is rendered with `flowchart_render.render_svg(diagram, "light", index=...)`, converted vector-to-vector with `pymupdf.open("svg", svg_bytes).convert_to_pdf()`, and placed with `page.show_pdf_page(target_rect, svg_pdf, 0, keep_proportion=True)`.
+4. `keep_proportion=True` fits the entire `viewBox` inside **both** the width and height of the printable A4 box (`54 / 52 pt` margins), so tall `TD` diagrams never split and wide `LR` diagrams never clip.
+5. One diagram = one page. For two-diagram payloads the second diagram starts on a fresh page (no crushing to fit both).
+6. Any non-header prose around the fence is rendered before the diagrams through Story with `fetcher=lambda _src: None`, so a flowchart export can never make a network call.
+7. Save uses `deflate=True, deflate_images=True, deflate_fonts=True, garbage=4, clean=True`.
 
-## Verification snapshot (M2)
+**Root cause with the ~4.2–4.4 MB M1 probe:** `pymupdf.Story` rasterizes an inline `<svg>` into one bitmap. For the 9.1 KB `TD` SVG the probe embedded an **816 × 1781 px** image; MuPDF stored its samples uncompressed (816 × 1781 × 3 ≈ **4.36 MB** of raw RGB), which is the bulk of the 4.4 MB file, and the tall replaced element flowed across **4–8 pages**. Fonts were not the culprit (the probe embedded only Nimbus Mono). Replacing the raster with the vector path removes both problems: 0 images per page, text selectable, crisp at any zoom.
+
+**Measured output (A4, light print theme):**
+
+| Case | Pages | PDF bytes | KB | Notes |
+|---|---|---|---|---|
+| English `TD`, 9 nodes | 1 | 202,438 | 197.7 | 0 raster images, 31+ vector paths |
+| Bahasa Indonesia `LR` | 1 | 201,995 | 197.3 | fits within 54/52 pt margins |
+| Two diagrams (`TD` + `LR`) | 2 | 208,089 | 203.2 | one diagram per page |
+| Raw M1 `Story` probe | 4–8 | ~4,419,774 | ~4,316 | rasterized 816×1781 image |
+
+PDF size regression guard: `< 500 KB`, asserted in `tests/test_flowchart_pdf.py`.
+
+### Bridge (`src/ui_bridge.py`)
+
+Three new public methods, all returning the standard `{"ok": ..., "data": ...}` envelope:
+
+| Method | Result |
+|---|---|
+| `render_flowchart(text, theme="light")` | `{theme, malformed, diagrams: [{title, direction, svg, width, height}]}`; malformed tagged text returns `diagrams: []` + `malformed: true` (never raises). `theme` is `"light"` or `"dark"` only. |
+| `export_flowchart_svg(md_path, theme="light")` | `{paths, theme}` — writes `<stem> [Diagram 1].svg`, `<stem> [Diagram 2].svg` via `exporters._fitted_path(tag="Diagram N", extension=".svg")`. |
+| `export_flowchart_html(md_path, theme="light")` | `{path, theme}` — writes one self-contained `<stem> [Diagram].html` via `render_standalone_html()` and `_fitted_path(tag="Diagram", extension=".html")`. |
+
+`read_library_document()` now also returns `flowchart: bool` and `diagram_count: int`, so history loading recognises payloads explicitly. Every export validates the source Markdown through `library_index.read_document()` (configured `Output/` root, never outside) and re-checks the resolved destination against that root before writing with `atomic_write_text`; metadata titles are sanitized by `_fitted_path`, so `..\..\evil` cannot escape the `Summary/` folder. No job lock is taken: these are local, millisecond file writes and do not touch network/subprocess work.
+
+### Frontend (`frontend/`)
+
+- `FlowchartDiagram.tsx`: calls `bridge.render_flowchart()` with the reconstructed fence, renders the returned SVGs inline. Re-runs whenever `markdown` or `theme` changes, so Light/Dark swaps the baked tokens (`#f5f5f5`↔`#1b1917`, `#bf4520`↔`#d97757`) live.
+- `MarkdownView.tsx`: a `language-yt-flowchart-json` code block is replaced by `FlowchartDiagram`; Mermaid and plain code blocks are untouched. No raw HTML from the model is ever injected — only `render_svg()` output that starts with `<svg` and contains no `<script>`/`<foreignObject>`.
+- Graceful fallback: an unavailable/failed render shows a muted notice plus the raw JSON payload in a scrollable `<pre>` — the viewer never crashes.
+- Viewer layout: tall diagrams scale to the column width; wide `LR` diagrams keep a 900 px minimum width inside a horizontally scrollable figure.
+- Document Studio: when the loaded summary is a flowchart, **Export SVG** and **Export HTML** join the existing **Export PDF**, and **Copy Markdown** becomes **Copy JSON** (copies the clean canonical JSON, toast says so). Toast copy matches existing patterns.
+- `flowchart` ("Editorial Flowchart", tag `Flowchart`) is present in the preset selector/manager in order after `SOP`, before `Custom`; the mock bridge/data mirrors it and ships a Bahasa `LR` example so `npm run dev` can exercise the viewer offline.
+
+## Verification snapshot (M3)
 
 ```powershell
 py -3.12 -c "import glob, py_compile; [py_compile.compile(f, doraise=True) for f in glob.glob('src/*.py')]"
 py -3.12 -m unittest discover -s tests -p "test*.py"
+cd frontend; npm run typecheck; npm run build
 ```
 
 - `py_compile`: OK
-- `unittest`: **198/198 PASS** (179 baseline + 19 M2)
-- New tests: `tests/test_flowchart_summarizer.py` (preset/back-compat, codec round-trip, all input shapes, CJK dilution, malformed retry, double failure, map/reduce, non-flowchart regression)
+- `unittest`: **215/215 PASS** (198 + 17 M3)
+- `npm run typecheck`: PASS; `npm run build`: PASS (offline bundle, no new packages)
+- New tests:
+  - `tests/test_flowchart_pdf.py` (7): tall TD one page + margins, wide LR one page + margins, two diagrams → two pages, vector + `< 500 KB` size guard, light print theme, non-flowchart regression, malformed-fence fallback.
+  - `tests/test_flowchart_bridge_export.py` (10): light/dark SVG tokens, malformed/plain payloads, history flags, SVG naming + explicit/default theme, long-title path budget, metadata traversal neutralised, outside-output rejection, missing payload rejection, self-contained offline HTML.
 
-## Guardrails for the next session
+## Manual WebView2 smoke-test checklist (before merge/release)
 
-- Do not modify `src/flowchart_render.py`, `src/pdf_exporter.py`, `src/api.py` / `src/main.py`, `frontend/`, or `.github/workflows/release.yml` until M3 starts.
+1. `py -3.12 src/main.py`; generate a summary with **Editorial Flowchart** from a transcript (English and/or Indonesian) and confirm the inline diagram renders with the app theme.
+2. Toggle Light/Dark and confirm the diagram's paper/ink/accent swap immediately with no reload or flash.
+3. Click **Export PDF**: open the PDF and confirm the diagram is on **one A4 page**, crisp/vector at high zoom, text selectable, file well under 1 MB, and the header shows title/channel/date/preset.
+4. Click **Export SVG** and **Export HTML**: confirm both land in `Output/<Channel>/Summary/` as `<stem> [Diagram N].svg` / `<stem> [Diagram].html`, and that the HTML opens offline with no network requests.
+5. Load an older Mermaid summary from the rail and confirm it still renders and exports exactly as before (no flowchart regressions); optionally force a malformed fence and confirm the muted fallback + raw payload.
+
+## Guardrails
+
 - Never recreate a Tkinter/CustomTkinter UI.
 - No new packages; no network in tests; no secrets in fixtures/logs.
-- Do not push, merge, tag, or bump `1.2.1`.
+- Do not push, merge, tag, or bump `1.2.1` without explicit approval.
 - Update this file, `docs/PROGRESS.md`, and ADR 0007 at each milestone.

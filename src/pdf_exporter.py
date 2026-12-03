@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import html as html_lib
+import io
 import os
 import re
 import sys
@@ -23,8 +24,11 @@ import markdown
 import pymupdf
 import requests
 
+import flowchart_render
 from config_manager import app_root
 from error_log import record_warn
+from exporters import summary_metadata
+from flowchart_spec import FLOWCHART_FENCE_TAG, decode_flowchart_payload, is_flowchart_payload
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 MERMAID_INK = "https://mermaid.ink/img/"
@@ -41,6 +45,9 @@ FONT_FILES = (
     "JetBrainsMono-Variable.ttf",
 )
 MERMAID_RE = re.compile(r"```mermaid[ \t]*\r?\n(.*?)```", re.DOTALL)
+FLOWCHART_FENCE_RE = re.compile(
+    r"```" + re.escape(FLOWCHART_FENCE_TAG) + r"[ \t]*\r?\n(.*?)```", re.DOTALL
+)
 IMAGE_SRC_RE = re.compile(r'(<img\b[^>]*\bsrc=")([^"]+)(")', re.IGNORECASE)
 LIST_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)")
 FRONTMATTER_TITLE_RE = re.compile(r"(?ms)^---\s*\n\s*title:\s*(.+?)\s*\n---\s*$")
@@ -811,6 +818,186 @@ def build_html(
     )
 
 
+def _font_archive() -> pymupdf.Archive:
+    """Bundle the offline fonts used by both the prose and diagram paths."""
+    archive = pymupdf.Archive()
+    for filename in FONT_FILES:
+        font_path = _asset_path("fonts/" + filename)
+        if font_path.is_file():
+            archive.add(font_path.read_bytes(), filename)
+    return archive
+
+
+def _story_pdf_bytes(html: str, archive: pymupdf.Archive) -> bytes:
+    """Render one Story document to PDF bytes (used for prose around diagrams)."""
+    story = pymupdf.Story(html=html, user_css=CSS, archive=archive, em=11)
+    buffer = io.BytesIO()
+    writer = pymupdf.DocumentWriter(buffer)
+    more = True
+    while more:
+        device = writer.begin_page(MEDIABOX)
+        more, _filled = story.place(WHERE)
+        story.draw(device)
+        writer.end_page()
+    writer.close()
+    return buffer.getvalue()
+
+
+def _diagram_pdf(svg: str) -> pymupdf.Document:
+    """Convert a MuPDF-safe SVG to a vector PDF in memory (never rasterized)."""
+    source = pymupdf.open("svg", svg.encode("utf-8"))
+    try:
+        return pymupdf.open("pdf", source.convert_to_pdf())
+    finally:
+        source.close()
+
+
+def _draw_summary_header(page: pymupdf.Page, meta: dict[str, str]) -> float:
+    """Draw a compact editorial title block; returns the diagram top edge."""
+    accent = (0.749, 0.271, 0.125)
+    ink = (0.176, 0.192, 0.259)
+    muted = (0.357, 0.376, 0.439)
+
+    top = WHERE.y0
+    page.draw_line((WHERE.x0, top), (WHERE.x0 + 44, top), color=accent, width=2.4)
+
+    title = str(meta.get("title") or "Editorial Flowchart")
+    if len(title) > 140:
+        title = title[:137].rstrip(". ") + "..."
+    title_rect = pymupdf.Rect(WHERE.x0, top + 10, WHERE.x1, top + 48)
+    # ``insert_textbox`` returns the unused height; the negative case means the
+    # title overflowed two lines, in which case the box still shows the first.
+    remaining = page.insert_textbox(
+        title_rect, title, fontname="hebo", fontsize=16, color=ink,
+        lineheight=1.2, align=pymupdf.TEXT_ALIGN_LEFT,
+    )
+    used = title_rect.height - max(remaining, 0.0)
+
+    meta_bits = [str(meta.get("channel") or "").strip(),
+                 str(meta.get("date") or "").strip(),
+                 str(meta.get("preset") or "").strip()]
+    meta_line = "  ·  ".join(bit for bit in meta_bits if bit)
+    meta_y = title_rect.y0 + used + 4
+    if meta_line:
+        page.insert_text((WHERE.x0, meta_y), meta_line, fontname="helv",
+                         fontsize=8.5, color=muted)
+
+    rule_y = meta_y + 12
+    page.draw_line((WHERE.x0, rule_y), (WHERE.x1, rule_y), color=(0.886, 0.910, 0.941), width=0.7)
+    return rule_y + 16
+
+
+def _append_diagram_page(
+    document: pymupdf.Document,
+    svg: str,
+    header: dict[str, str] | None = None,
+) -> None:
+    """Place one diagram on its own A4 page, fitted proportionally inside margins.
+
+    ``show_pdf_page(..., keep_proportion=True)`` scales the diagram's full
+    ``viewBox`` into the printable box, so a tall ``TD`` diagram can never spill
+    onto a second page and a wide ``LR`` diagram can never clip horizontally.
+    The SVG stays vector: text is selectable and crisp at any zoom level.
+    """
+    diagram_pdf = _diagram_pdf(svg)
+    try:
+        page = document.new_page(width=MEDIABOX.width, height=MEDIABOX.height)
+        top = _draw_summary_header(page, header) if header else WHERE.y0
+        target = pymupdf.Rect(WHERE.x0, top, WHERE.x1, WHERE.y1)
+        page.show_pdf_page(target, diagram_pdf, 0, keep_proportion=True)
+    finally:
+        diagram_pdf.close()
+
+
+def _flowchart_prose_chunks(text: str) -> list[str]:
+    """Split a summary body into the prose that surrounds each diagram fence."""
+    matches = list(FLOWCHART_FENCE_RE.finditer(text))
+    if not matches:
+        # A tagged but unclosed fence: keep the leading prose and drop the body.
+        marker = text.find("```" + FLOWCHART_FENCE_TAG)
+        return [text[:marker] if marker >= 0 else text]
+    chunks: list[str] = []
+    cursor = 0
+    for match in matches:
+        chunks.append(text[cursor:match.start()])
+        cursor = match.end()
+    chunks.append(text[cursor:])
+    return chunks
+
+
+SUMMARY_HEADER_LINE_RE = re.compile(
+    r"(?m)^(?:#\s+Summary:.*|- \*\*(?:Title|Channel|Date|Source URL|Preset):\*\*.*"
+    r"|!\[.*?\]\(.*?\)|---)\s*$"
+)
+
+
+def _flowchart_prose_text(text: str) -> str:
+    """Remove the standard summary header and every diagram fence."""
+    remainder = SUMMARY_HEADER_LINE_RE.sub("", "\n".join(_flowchart_prose_chunks(text)))
+    return re.sub(r"\n{3,}", "\n\n", remainder).strip()
+
+
+def _export_flowchart_pdf(
+    source: Path,
+    destination: Path,
+    text: str,
+    diagrams: list[dict],
+    log_cb: Callable[[str], None] | None = None,
+) -> PdfExportResult:
+    """Render a flowchart summary: native header + one vector page per diagram."""
+    meta = summary_metadata(text, source)
+    prose = _flowchart_prose_text(text)
+    archive = _font_archive()
+    document = pymupdf.open()
+    temporary_target: Path | None = None
+    try:
+        if prose:
+            html = build_html(prose, source, archive, fetcher=lambda _source: None)
+            prose_document = pymupdf.open("pdf", _story_pdf_bytes(html, archive))
+            try:
+                document.insert_pdf(prose_document)
+            finally:
+                prose_document.close()
+
+        for index, diagram in enumerate(diagrams):
+            svg = flowchart_render.render_svg(diagram, "light", index=index)
+            _append_diagram_page(document, svg, header=meta if index == 0 else None)
+
+        metadata = dict(document.metadata or {})
+        metadata.update({
+            "title": str(diagrams[0].get("title") or meta.get("title") or "Editorial Flowchart"),
+            "author": str(meta.get("channel") or ""),
+            "creator": "YTTranscript",
+            "producer": "YTTranscript",
+        })
+        document.set_metadata(metadata)
+
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        handle, temp_name = tempfile.mkstemp(
+            dir=destination.parent, prefix=".yt-pdf-", suffix=".pdf"
+        )
+        os.close(handle)
+        temporary_target = Path(temp_name)
+        document.save(
+            str(temporary_target), deflate=True, deflate_images=True,
+            deflate_fonts=True, garbage=4, clean=True,
+        )
+        if temporary_target.stat().st_size == 0 or not temporary_target.read_bytes().startswith(b"%PDF-"):
+            return _warn("PDF render produced an empty or invalid file; kept the Markdown.", log_cb)
+        os.replace(temporary_target, destination)
+        temporary_target = None
+        return PdfExportResult(True, destination, "PDF exported successfully.")
+    except Exception as exc:
+        return _warn(f"PDF export failed: {exc}; kept the Markdown summary.", log_cb)
+    finally:
+        document.close()
+        if temporary_target is not None:
+            try:
+                temporary_target.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def export_markdown_to_pdf(
     md_path: Path,
     pdf_path: Optional[Path] = None,
@@ -826,11 +1013,12 @@ def export_markdown_to_pdf(
     except (OSError, UnicodeError) as exc:
         return _warn(f"PDF export skipped, summary Markdown is intact: {exc}", log_cb)
 
-    archive = pymupdf.Archive()
-    for filename in FONT_FILES:
-        font_path = _asset_path("fonts/" + filename)
-        if font_path.is_file():
-            archive.add(font_path.read_bytes(), filename)
+    if is_flowchart_payload(text):
+        diagrams = decode_flowchart_payload(text)
+        if diagrams:
+            return _export_flowchart_pdf(source, destination, text, diagrams, log_cb)
+
+    archive = _font_archive()
 
     temporary_target: Path | None = None
     try:

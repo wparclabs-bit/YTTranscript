@@ -173,6 +173,49 @@ def build_summary_path(
     )
 
 
+SUMMARY_FIELD_RE = re.compile(r"(?m)^- \*\*(Title|Channel|Date|Source URL|Preset):\*\*\s*(.*?)\s*$")
+SUMMARY_TITLE_RE = re.compile(r"(?m)^#\s+Summary:\s*(.+?)\s*$")
+STEM_DATE_TITLE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\s+-\s+(.+)$")
+SUMMARY_TAG_SUFFIX_RE = re.compile(r"\s+\[[^\[\]]+\]$")
+
+
+def summary_metadata(text: Any, md_path: Path | str) -> dict[str, str]:
+    """Read the standard summary header so exports can rebuild the same stem.
+
+    Falls back to the file name (``<YYYY-MM-DD> - <Title> [Tag].md``), then to the
+    containing ``Summary`` folder, so legacy or hand-edited files still export.
+    """
+    source = Path(md_path)
+    body = str(text or "")
+    fields = {
+        match.group(1).strip().lower(): match.group(2).strip()
+        for match in SUMMARY_FIELD_RE.finditer(body)
+    }
+    title_heading = SUMMARY_TITLE_RE.search(body)
+
+    stem = source.stem
+    stem_date = ""
+    stem_title = ""
+    stem_match = STEM_DATE_TITLE_RE.match(stem)
+    if stem_match:
+        stem_date = stem_match.group(1)
+        stem_title = SUMMARY_TAG_SUFFIX_RE.sub("", stem_match.group(2)).strip()
+
+    title = fields.get("title") or (title_heading.group(1).strip() if title_heading else "") or stem_title or stem
+    published = fields.get("date") or stem_date
+    channel = fields.get("channel") or ""
+    if not channel:
+        parent = source.parent
+        channel = (parent.parent if parent.name.lower() == SUMMARY_SUBDIR.lower() else parent).name
+    return {
+        "title": title,
+        "channel": channel,
+        "date": published,
+        "preset": fields.get("preset", ""),
+        "url": fields.get("source url", ""),
+    }
+
+
 def discover_transcripts(source: Any) -> list[Path]:
     """Find transcript ``.md`` files from a file, a list of files, or a folder.
 

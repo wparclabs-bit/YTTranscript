@@ -18,7 +18,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Sequence
 
 import markdown
 import pymupdf
@@ -140,6 +140,16 @@ img.hero { max-height: 65mm; object-fit: contain; }
    so "5. Diagram" never strands at the bottom above its first diagram. */
 h2.diagram-section-heading { page-break-before: always; break-before: page; }
 .mermaid-figure pre { font-size: 8.5pt; line-height: 1.3; padding: 8pt; margin: 0; }
+/* Inline editorial vector diagram: Story reserves the height inside a
+   single-cell table (an unsplittable block, so it never clips the prose that
+   follows), then a PyMuPDF post-pass redacts the anchor and overlays the real
+   vector SVG. */
+table.editorial-diagram-slot {
+  border: none; border-collapse: collapse; width: 100%; margin: 10pt 0 12pt 0;
+  break-inside: avoid; page-break-inside: avoid;
+}
+td.editorial-diagram-slot { border: none; padding: 0; vertical-align: top; }
+.editorial-anchor { font-size: 6pt; line-height: 1; color: #ffffff; }
 hr { border: 0; border-top: 1px solid #d9cfc0; margin: 1.4em 0; }
 """
 
@@ -714,24 +724,104 @@ def _normalize_html_prose(html: str) -> str:
     return "".join(result)
 
 
-def build_html(
+@dataclass(frozen=True)
+class EditorialSlot:
+    """A reserved inline block that a PyMuPDF post-pass fills with vector SVG."""
+
+    anchor: str
+    height: float
+    svg: str
+
+
+#: Tallest fraction of the printable height an inline diagram may reserve.
+MAX_EDITORIAL_SLOT_FRACTION = 0.55
+MIN_EDITORIAL_SLOT_HEIGHT = 120.0
+
+
+def _editorial_slot_height(width: Any, height: Any) -> float:
+    """Reserved print height that keeps a diagram's aspect inside the margins."""
+    try:
+        width_value = float(width)
+        height_value = float(height)
+    except (TypeError, ValueError):
+        return 0.0
+    if width_value <= 0 or height_value <= 0:
+        return 0.0
+    target = WHERE.width * height_value / width_value
+    ceiling = WHERE.height * MAX_EDITORIAL_SLOT_FRACTION
+    return float(min(max(target, MIN_EDITORIAL_SLOT_HEIGHT), ceiling))
+
+
+SECTION_HEADING_RE = re.compile(r"(?m)^#{2,4}\s+(.+?)\s*$")
+ORDINAL_PREFIX_RE = re.compile(r"^\d+(?:\.\d+)*[.)]?\s*")
+
+
+def _section_title_before(prefix: str) -> str:
+    """Nearest ``##``/``###`` heading above a fence (the diagram's section)."""
+    match = None
+    for match in SECTION_HEADING_RE.finditer(prefix):
+        pass
+    if match is None:
+        return ""
+    title = ORDINAL_PREFIX_RE.sub("", match.group(1)).strip()
+    return title[:80]
+
+
+def _is_editorial_fence(source: str, *, infer: bool = True) -> bool:
+    """True only when a *currently implemented* skill would draw this fence."""
+    try:
+        import diagram_dispatcher
+
+        return diagram_dispatcher.can_render_editorial(source, infer=infer)
+    except Exception:
+        return False
+
+
+def _render_editorial_diagram(
+    source: str, title: str, *, infer: bool = True
+) -> dict[str, Any] | None:
+    """Render a fence that opts in explicitly or (export parity) by its header.
+
+    ``build_html()`` keeps ``editorial_mermaid=False`` so the legacy entry point
+    never converts; PDF export passes ``infer=True`` so older saved ``.md`` files
+    upgrade to vector diagrams exactly like the Document Studio.
+    """
+    try:
+        import diagram_dispatcher
+
+        if not diagram_dispatcher.can_render_editorial(source, infer=infer):
+            return None
+        return diagram_dispatcher.render_mermaid_editorial_svg(
+            source, "light", title or None
+        )
+    except Exception:
+        return None
+
+
+def build_html_document(
     md_text: str,
     md_path: Path,
     archive: pymupdf.Archive,
     fetcher: Callable[[str], Optional[bytes]] | None = None,
-) -> str:
-    """Convert Markdown to HTML with each Mermaid block in a titled figure."""
+    *,
+    editorial_mermaid: bool = False,
+) -> tuple[str, list[EditorialSlot]]:
+    """Convert Markdown to HTML plus the editorial slots reserved inside it."""
     fetch = fetcher or fetch_mermaid_png
     text = _normalize_lists(md_text)
     matches = list(MERMAID_RE.finditer(text))
     total = len(matches)
     chunks: list[str] = []
+    slots: list[EditorialSlot] = []
+    slot_index = 0
     cursor = 0
 
     for index, match in enumerate(matches, start=1):
         prefix = text[:match.start()]
         stripped = prefix.rstrip()
-        source = sanitize_mermaid_source(match.group(1).strip())
+        raw_source = match.group(1).strip()
+        editorial_candidate = editorial_mermaid and _is_editorial_fence(raw_source)
+        source = sanitize_mermaid_source(raw_source)
         title = ""
         consumed = False
 
@@ -750,12 +840,20 @@ def build_html(
             found = _diagram_title_before(prefix)
             if found:
                 title, title_start = found
-                prefix_chunk = _markdown(text[cursor:title_start])
-                if _immediately_precedes_diagram_heading(text[cursor:title_start]):
-                    prefix_chunk = _mark_diagram_section_heading(prefix_chunk)
-                chunks.append(prefix_chunk)
-                cursor = match.end()
-                consumed = True
+                if editorial_candidate:
+                    # Editorial cards keep the section heading in the prose so
+                    # the document keeps its numbering; the card repeats it.
+                    if not consumed:
+                        chunks.append(_markdown(text[cursor:match.start()]))
+                        cursor = match.end()
+                        consumed = True
+                else:
+                    prefix_chunk = _markdown(text[cursor:title_start])
+                    if _immediately_precedes_diagram_heading(text[cursor:title_start]):
+                        prefix_chunk = _mark_diagram_section_heading(prefix_chunk)
+                    chunks.append(prefix_chunk)
+                    cursor = match.end()
+                    consumed = True
         if not title:
             frontmatter = FRONTMATTER_TITLE_RE.search(stripped)
             if frontmatter and frontmatter.end() == len(stripped):
@@ -772,6 +870,44 @@ def build_html(
             cursor = match.end()
         if not title:
             title = "Diagram Alur" if total == 1 else f"Diagram {index}"
+
+        if editorial_candidate:
+            # The card title is the heading without its ordinal; fall back to
+            # the nearest section heading when the fence had no title.
+            editorial_title = ORDINAL_PREFIX_RE.sub("", title).strip() or title
+            if editorial_title.startswith("Diagram "):
+                editorial_title = _section_title_before(prefix) or editorial_title
+            editorial = _render_editorial_diagram(raw_source, editorial_title)
+            slot_height = (
+                _editorial_slot_height(editorial["width"], editorial["height"])
+                if editorial
+                else 0.0
+            )
+            if editorial and slot_height:
+                slot_index += 1
+                anchor = f"FCANCHOR{slot_index:04d}"
+                slots.append(
+                    EditorialSlot(anchor=anchor, height=slot_height, svg=editorial["svg"])
+                )
+                # Move the section heading inside the same atomic table row so it
+                # can never be stranded at the bottom of a page above a diagram
+                # that moved to the next one.
+                heading_html = ""
+                if chunks:
+                    last = chunks[-1]
+                    if last.rstrip().endswith("</h2>"):
+                        heading_start = last.rfind("<h2")
+                        if heading_start >= 0:
+                            heading_html = last[heading_start:]
+                            chunks[-1] = last[:heading_start]
+                reserve = slot_height + (30.0 if heading_html else 0.0)
+                chunks.append(
+                    f'<table class="editorial-diagram-slot"><tr>'
+                    f'<td class="editorial-diagram-slot" style="height:{reserve:.1f}pt">'
+                    f'{heading_html}<span class="editorial-anchor">{anchor}</span>'
+                    f"</td></tr></table>"
+                )
+                continue
 
         png = fetch(source)
         if png:
@@ -815,10 +951,26 @@ def build_html(
     body = _resolve_images("".join(chunks), md_path, archive)
     body = _wrap_metadata(body)
     body = body.replace('<img alt="Thumbnail" src=', '<img class="hero" alt="Thumbnail" src=')
-    return _normalize_html_prose(
+    html = _normalize_html_prose(
         "<!DOCTYPE html><html><head><meta charset='utf-8'><style>"
         + CSS + "</style></head><body>" + body + "</body></html>"
     )
+    return html, slots
+
+
+def build_html(
+    md_text: str,
+    md_path: Path,
+    archive: pymupdf.Archive,
+    fetcher: Callable[[str], Optional[bytes]] | None = None,
+) -> str:
+    """Convert Markdown to HTML with each Mermaid block in a titled figure.
+
+    Kept as the legacy entry point: it never converts to editorial SVG, so
+    existing callers and tests keep the exact Mermaid-PNG behaviour.
+    """
+    html, _slots = build_html_document(md_text, md_path, archive, fetcher)
+    return html
 
 
 def _font_archive() -> pymupdf.Archive:
@@ -938,6 +1090,79 @@ def _append_diagram_page(
         diagram_pdf.close()
 
 
+def _place_editorial_slots(
+    document: pymupdf.Document, slots: Sequence[EditorialSlot]
+) -> int:
+    """Fill reserved inline slots with vector SVG (0 raster images).
+
+    Story rasterizes an inline ``<svg>``/``<img>``, so the prose pass only
+    reserves a measured block. This pass finds each block's anchor, removes the
+    invisible marker text, and overlays the SVG-derived PDF with
+    ``show_pdf_page(..., keep_proportion=True)`` so the diagram stays exactly
+    where its section is, as selectable vector art.
+    """
+    pending = list(slots)
+    placed = 0
+    for page in document:
+        if not pending:
+            break
+        for slot in list(pending):
+            hits = page.search_for(slot.anchor)
+            if not hits:
+                continue
+            anchor = hits[0]
+            rect = pymupdf.Rect(WHERE.x0, anchor.y0, WHERE.x1, anchor.y0 + slot.height)
+            rect = rect & WHERE
+            if rect.height < MIN_EDITORIAL_SLOT_HEIGHT / 2:
+                continue
+            try:
+                page.add_redact_annot(anchor)
+                page.apply_redactions(
+                    images=pymupdf.PDF_REDACT_IMAGE_NONE,
+                    graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
+                    text=pymupdf.PDF_REDACT_TEXT_REMOVE,
+                )
+            except Exception:  # pragma: no cover - defensive for older builds
+                pass
+            diagram_pdf = _diagram_pdf(slot.svg)
+            try:
+                page.show_pdf_page(rect, diagram_pdf, 0, keep_proportion=True)
+            finally:
+                diagram_pdf.close()
+            pending.remove(slot)
+            placed += 1
+    for slot in pending:
+        # Anchor lost (unusual pagination): never drop a diagram silently.
+        _append_diagram_page(document, slot.svg)
+        placed += 1
+    return placed
+
+
+def _finalise_slots(pdf_path: Path, slots: Sequence[EditorialSlot]) -> None:
+    """Overlay editorial slots and rewrite the PDF compactly, in place."""
+    document = pymupdf.open(str(pdf_path))
+    replacement = pdf_path.with_name(pdf_path.name + ".slots")
+    try:
+        _place_editorial_slots(document, slots)
+        try:
+            # Vector diagram pages embed a font subset each; this keeps a
+            # multi-diagram summary lean (~30 KB per diagram instead of ~120 KB).
+            document.subset_fonts()
+        except Exception:  # pragma: no cover - defensive
+            pass
+        document.save(
+            str(replacement),
+            deflate=True,
+            deflate_images=True,
+            deflate_fonts=True,
+            garbage=4,
+            clean=True,
+        )
+    finally:
+        document.close()
+    os.replace(replacement, pdf_path)
+
+
 def _flowchart_prose_chunks(text: str) -> list[str]:
     """Split a summary body into the prose that surrounds each diagram fence."""
     matches = list(FLOWCHART_FENCE_RE.finditer(text))
@@ -1038,8 +1263,15 @@ def export_markdown_to_pdf(
     timeout: int = 60,
     log_cb: Optional[Callable[[str], None]] = None,
     repair_fn: Optional[Callable[[str, str], Optional[str]]] = None,
+    editorial_mermaid: bool = True,
 ) -> PdfExportResult:
-    """Render a summary ``.md`` to PDF in-process; never harm the ``.md``."""
+    """Render a summary ``.md`` to PDF in-process; never harm the ``.md``.
+
+    ``editorial_mermaid=True`` (default) matches the Document Studio: any
+    implemented editorial diagram, including a plain legacy ```` ```mermaid ````
+    flowchart, is drawn as an offline vector SVG. Pass ``False`` to pin the
+    legacy Mermaid-PNG pipeline.
+    """
     source = Path(md_path)
     destination = Path(pdf_path) if pdf_path is not None else source.with_suffix(".pdf")
     try:
@@ -1059,7 +1291,13 @@ def export_markdown_to_pdf(
         fetcher = None
         if repair_fn is not None:
             fetcher = lambda src: fetch_mermaid_png(src, repair_fn=repair_fn)
-        html = build_html(text, source, archive, fetcher=fetcher)
+        html, slots = build_html_document(
+            text,
+            source,
+            archive,
+            fetcher=fetcher,
+            editorial_mermaid=editorial_mermaid,
+        )
         destination.parent.mkdir(parents=True, exist_ok=True)
         handle, temp_name = tempfile.mkstemp(
             dir=destination.parent, prefix=".yt-pdf-", suffix=".tmp"
@@ -1077,6 +1315,9 @@ def export_markdown_to_pdf(
             writer.end_page()
         writer.close()
         del writer  # release the Windows file handle before replace/unlink
+
+        if slots:
+            _finalise_slots(temporary_target, slots)
 
         if temporary_target.stat().st_size == 0 or not temporary_target.read_bytes().startswith(b"%PDF-"):
             return _warn("PDF render produced an empty or invalid file; kept the Markdown.", log_cb)

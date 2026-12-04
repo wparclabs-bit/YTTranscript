@@ -181,7 +181,7 @@ class PurePdfTests(unittest.TestCase):
 
     def test_bracketed_filename_unicode_table_timestamp_and_png_images(self):
         with patch.object(pdf_exporter, "fetch_mermaid_png", return_value=PNG_BYTES):
-            result = pdf_exporter.export_markdown_to_pdf(self.md_path)
+            result = pdf_exporter.export_markdown_to_pdf(self.md_path, editorial_mermaid=False)
         self.assertTrue(result.ok, result.message)
         pdf_path = self.md_path.with_suffix(".pdf")
         self.assertTrue(pdf_path.is_file())
@@ -200,7 +200,7 @@ class PurePdfTests(unittest.TestCase):
         logs: list[str] = []
         with patch.object(pdf_exporter, "fetch_mermaid_png", return_value=None), \
              patch.object(pdf_exporter, "record_warn") as warn:
-            result = pdf_exporter.export_markdown_to_pdf(self.md_path, log_cb=logs.append)
+            result = pdf_exporter.export_markdown_to_pdf(self.md_path, log_cb=logs.append, editorial_mermaid=False)
         self.assertTrue(result.ok, result.message)
         text, _fonts, _images = pdf_facts(self.md_path.with_suffix(".pdf"))
         self.assertIn("flowchart LR", text)
@@ -360,7 +360,7 @@ class Stage7DiagramPolishTests(unittest.TestCase):
         pngs = iter([compact, compact, tall])
         pdf = self.root / "summary.pdf"
         with patch.object(pdf_exporter, "fetch_mermaid_png", side_effect=lambda source: next(pngs)):
-            result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf)
+            result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf, editorial_mermaid=False)
         self.assertTrue(result.ok, result.message)
 
         document = pymupdf.open(str(pdf))
@@ -395,7 +395,7 @@ class Stage7DiagramPolishTests(unittest.TestCase):
 
         self.md_path.write_text(md, encoding="utf-8")
         pdf = self.root / "summary.pdf"
-        result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf)
+        result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf, editorial_mermaid=False)
         self.assertTrue(result.ok, result.message)
         text, _fonts, _images = pdf_facts(pdf)
         self.assertIn("!=", text)
@@ -441,7 +441,7 @@ class PageLayoutTests(unittest.TestCase):
         )
         self.md_path.write_text("# Ringkasan\n\n" + paragraphs, encoding="utf-8")
         pdf = self.root / "summary.pdf"
-        result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf)
+        result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf, editorial_mermaid=False)
         self.assertTrue(result.ok, result.message)
         document = pymupdf.open(str(pdf))
         try:
@@ -500,7 +500,7 @@ class PageLayoutTests(unittest.TestCase):
         ).tobytes("png")
         pdf = self.root / "summary.pdf"
         with patch.object(pdf_exporter, "fetch_mermaid_png", return_value=big_png):
-            result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf)
+            result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf, editorial_mermaid=False)
         self.assertTrue(result.ok, result.message)
         document = pymupdf.open(str(pdf))
         try:
@@ -535,7 +535,7 @@ class Stage8CardTests(unittest.TestCase):
         self.md_path.write_text(md_text, encoding="utf-8")
         pdf = self.root / "summary.pdf"
         with patch.object(pdf_exporter, "fetch_mermaid_png", return_value=self.RAW):
-            result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf)
+            result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf, editorial_mermaid=False)
         self.assertTrue(result.ok, result.message)
         return pymupdf.open(str(pdf))
 
@@ -653,7 +653,7 @@ class HotfixCardScalingTests(unittest.TestCase):
         self.md_path.write_text(md_text, encoding="utf-8")
         pdf = self.root / "summary.pdf"
         with patch.object(pdf_exporter, "fetch_mermaid_png", return_value=png):
-            result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf)
+            result = pdf_exporter.export_markdown_to_pdf(self.md_path, pdf, editorial_mermaid=False)
         self.assertTrue(result.ok, result.message)
         return pymupdf.open(str(pdf))
 

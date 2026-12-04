@@ -29,11 +29,44 @@ from flowchart_spec import (
 )
 
 # ---------------------------------------------------------------------------
-# Design tokens
+# Shared editorial primitives (single source of truth: editorial_svg.py)
 # ---------------------------------------------------------------------------
 
-GRID = 4
-MARGIN = 32
+from editorial_svg import (  # noqa: E402  (re-exported for existing callers)
+    ARROW_HALF_WIDTH,
+    ARROW_LENGTH,
+    BASELINE_RATIO,
+    CORNER_RADIUS,
+    DARK,
+    GRID,
+    LIGHT,
+    MARGIN,
+    MIN_CORNER_RADIUS,
+    MONO_STACK,
+    Point,
+    Rect,
+    SANS_STACK,
+    SERIF_STACK,
+    TEXT_SAFETY,
+    TextMeasurer,
+    THEMES,
+    ThemeTokens,
+    default_measurer,
+    ellipsize_width,
+    fmt,
+    hard_break,
+    segment_hits_rect,
+    snap,
+    snap_up,
+    svg_escape,
+    theme_tokens,
+    wrap_text,
+)
+
+#: Backwards-compatible alias (the tokens live in :mod:`editorial_svg`).
+Theme = ThemeTokens
+
+# Flowchart-specific design tokens.
 MIN_CANVAS_WIDTH = 520
 MIN_CANVAS_HEIGHT = 240
 
@@ -41,15 +74,38 @@ RANK_GAP = 112
 CROSS_GAP = 40
 HEADER_GAP = 40
 
-CORNER_RADIUS = 8.0
-MIN_CORNER_RADIUS = 6.0
-
-ARROW_LENGTH = 9.0
-ARROW_HALF_WIDTH = 4.5
-
 MIN_ATTACH_GAP = 12.0
 PARALLEL_OFFSET = 16.0
 CHANNEL_OFFSET = 24.0
+
+GROUP_PADDING = 14.0
+GROUP_HEADER = 20.0
+MAX_GROUP_TITLE_CHARS = 34
+
+#: Left-hand actor column of a swimlane diagram.
+LANE_HEADER = 132.0
+
+#: Tighter rank spacing for wide editorial strips (keeps inline print readable).
+RANK_GAPS = {
+    "process": 56.0,
+    "dp_integration": 72.0,
+    "swimlane": 88.0,
+}
+
+#: Style variants served by the Phase-1 editorial dispatcher.
+RENDER_STYLES = (
+    "flowchart",
+    "architecture",
+    "swimlane",
+    "dp_integration",
+    "process",
+    "procedure_chart",
+)
+
+#: Widest natural width an editorial diagram should reach before wrapping.
+MAX_EDITORIAL_WIDTH = 780.0
+#: Minimum gutter between packed group containers.
+GROUP_GUTTER = 24.0
 
 LABEL_SIZE = 13.0
 LABEL_LINE_HEIGHT = 17.0
@@ -77,274 +133,37 @@ NOTE_LINE_HEIGHT = 16.0
 NOTE_MAX_WIDTH = 560.0
 NOTE_PADDING = 14.0
 
-SERIF_STACK = "'Georgia', 'Times New Roman', serif"
-SANS_STACK = "'Host Grotesk', 'Carlito', 'Segoe UI', sans-serif"
-MONO_STACK = "'Cascadia Mono', 'Consolas', 'Courier New', monospace"
 
-TEXT_SAFETY = 1.08
-
-
-@dataclass(frozen=True)
-class Theme:
-    name: str
-    paper: str
-    surface: str
-    ink: str
-    muted: str
-    accent: str
-    focal_fill: str
-    hairline: str
-    focal_stroke: str
-
-
-LIGHT = Theme(
-    name="light",
-    paper="#f5f5f5",
-    surface="#ffffff",
-    ink="#2d3142",
-    muted="#5b6070",
-    accent="#bf4520",
-    focal_fill="#fbf3f0",
-    hairline="#2d3142",
-    focal_stroke="#bf4520",
-)
-
-DARK = Theme(
-    name="dark",
-    paper="#1b1917",
-    surface="#22201e",
-    ink="#f3efea",
-    muted="#aba398",
-    accent="#d97757",
-    focal_fill="#2f2420",
-    hairline="#f3efea",
-    focal_stroke="#d97757",
-)
-
-THEMES = {"light": LIGHT, "dark": DARK}
-
-
-def _theme(name: str) -> Theme:
-    return THEMES.get(str(name).lower(), LIGHT)
-
-
-# ---------------------------------------------------------------------------
-# Geometry primitives
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Point:
-    x: float
-    y: float
-
-
-@dataclass(frozen=True)
-class Rect:
-    x: float
-    y: float
-    w: float
-    h: float
-
-    @property
-    def right(self) -> float:
-        return self.x + self.w
-
-    @property
-    def bottom(self) -> float:
-        return self.y + self.h
-
-    @property
-    def cx(self) -> float:
-        return self.x + self.w / 2.0
-
-    @property
-    def cy(self) -> float:
-        return self.y + self.h / 2.0
-
-    def shrink(self, pad: float) -> "Rect":
-        return Rect(self.x + pad, self.y + pad, self.w - 2 * pad, self.h - 2 * pad)
-
-    def contains_point(self, x: float, y: float, pad: float = 0.0) -> bool:
-        return (
-            self.x + pad <= x <= self.right - pad
-            and self.y + pad <= y <= self.bottom - pad
-        )
-
-
-def segment_hits_rect(a: Point, b: Point, rect: Rect, pad: float = 0.0) -> bool:
-    """True when an axis-aligned segment crosses the *interior* of ``rect``."""
-    left, right = rect.x + pad, rect.right - pad
-    top, bottom = rect.y + pad, rect.bottom - pad
-    if left >= right or top >= bottom:
-        return False
-    if abs(a.y - b.y) < 1e-9:
-        if not (top < a.y < bottom):
-            return False
-        low, high = sorted((a.x, b.x))
-        return max(low, left) < min(high, right)
-    if abs(a.x - b.x) < 1e-9:
-        if not (left < a.x < right):
-            return False
-        low, high = sorted((a.y, b.y))
-        return max(low, top) < min(high, bottom)
-    return False
+def _theme(name: str) -> ThemeTokens:
+    return theme_tokens(name)
 
 
 def _snap(value: float, grid: int = GRID) -> float:
-    return float(round(value / grid) * grid)
+    return snap(value, grid)
 
 
 def _snap_up(value: float, grid: int = GRID) -> float:
-    return float(math.ceil(value / grid) * grid)
+    return snap_up(value, grid)
 
 
 def _fmt(value: float) -> str:
-    text = f"{value:.2f}".rstrip("0").rstrip(".")
-    return text if text not in {"", "-0"} else "0"
+    return fmt(value)
 
 
-def _esc(value: Any) -> str:
-    return escape(str(value), {'"': "&quot;", "'": "&apos;"})
+def _esc(value) -> str:  # noqa: ANN001 - re-export alias
+    return svg_escape(value)
 
 
-# ---------------------------------------------------------------------------
-# Text measurement (bundled Carlito, built-in fallback)
-# ---------------------------------------------------------------------------
+def _hard_break(word, max_width, measurer, size, family) -> list[str]:  # noqa: ANN001
+    return hard_break(word, max_width, measurer, size, family)
 
 
-def _carlito_path() -> Path | None:
-    """Resolve Carlito exactly like :mod:`pdf_exporter` does for PDF export."""
-    try:
-        from pdf_exporter import _asset_path  # shared bundled-asset resolution
-
-        candidate = _asset_path("fonts/Carlito-Regular.ttf")
-    except Exception:  # pragma: no cover - defensive for partial environments
-        candidate = None
-    if candidate is not None and Path(candidate).is_file():
-        return Path(candidate)
-    return None
+def _ellipsize_width(text, max_width, measurer, size, family) -> str:  # noqa: ANN001
+    return ellipsize_width(text, max_width, measurer, size, family)
 
 
-class TextMeasurer:
-    """Width measurement with a safety factor for WebView2/PDF font drift."""
-
-    def __init__(self, safety: float = TEXT_SAFETY) -> None:
-        self.safety = safety
-        self._fonts: dict[str, Any] = {}
-        self._cache: dict[tuple[str, float, str], float] = {}
-        carlito = _carlito_path()
-        self._fonts["sans"] = self._load(carlito, "helv")
-        self._fonts["serif"] = self._load(None, "tiro")
-        self._fonts["mono"] = self._load(None, "cour")
-
-    @staticmethod
-    def _load(path: Path | None, builtin: str) -> Any:
-        if path is not None:
-            try:
-                return pymupdf.Font(fontfile=str(path))
-            except Exception:  # pragma: no cover - defensive
-                pass
-        try:
-            return pymupdf.Font(builtin)
-        except Exception:  # pragma: no cover - defensive
-            return None
-
-    def width(self, text: str, size: float, family: str = "sans") -> float:
-        if not text:
-            return 0.0
-        key = (family, round(size, 2), text)
-        cached = self._cache.get(key)
-        if cached is not None:
-            return cached
-        font = self._fonts.get(family) or self._fonts.get("sans")
-        if font is None:  # pragma: no cover - defensive
-            value = len(text) * size * 0.58 * self.safety
-        else:
-            value = float(font.text_length(text, fontsize=size)) * self.safety
-        self._cache[key] = value
-        return value
-
-    def line_height(self, size: float) -> float:
-        return size * 1.3
-
-
-@lru_cache(maxsize=1)
-def default_measurer() -> TextMeasurer:
-    return TextMeasurer()
-
-
-def _hard_break(word: str, max_width: float, measurer: TextMeasurer, size: float, family: str) -> list[str]:
-    """Split an unbreakable token into the largest fitting prefixes."""
-    chunks: list[str] = []
-    rest = word
-    while rest and measurer.width(rest, size, family) > max_width:
-        low, high = 1, len(rest)
-        while low < high:
-            mid = (low + high + 1) // 2
-            if measurer.width(rest[:mid], size, family) <= max_width:
-                low = mid
-            else:
-                high = mid - 1
-        chunks.append(rest[:low])
-        rest = rest[low:]
-    if rest:
-        chunks.append(rest)
-    return chunks
-
-
-def _ellipsize_width(
-    text: str, max_width: float, measurer: TextMeasurer, size: float, family: str
-) -> str:
-    if measurer.width(text, size, family) <= max_width:
-        return text
-    ellipsis = "\u2026"
-    low, high = 0, len(text)
-    while low < high:
-        mid = (low + high + 1) // 2
-        candidate = text[:mid].rstrip() + ellipsis
-        if measurer.width(candidate, size, family) <= max_width:
-            low = mid
-        else:
-            high = mid - 1
-    return text[:low].rstrip() + ellipsis
-
-
-def _wrap_text(
-    text: str,
-    max_width: float,
-    measurer: TextMeasurer,
-    size: float,
-    family: str,
-    max_lines: int,
-) -> tuple[list[str], bool]:
-    """Greedy word wrap; returns ``(lines, truncated)``."""
-    if not text or max_width <= 0:
-        return [], bool(text)
-    tokens: list[str] = []
-    for word in text.split(" "):
-        if not word:
-            continue
-        if measurer.width(word, size, family) > max_width:
-            tokens.extend(_hard_break(word, max_width, measurer, size, family))
-        else:
-            tokens.append(word)
-    lines: list[str] = []
-    current = ""
-    for token in tokens:
-        candidate = token if not current else f"{current} {token}"
-        if not current or measurer.width(candidate, size, family) <= max_width:
-            current = candidate
-        else:
-            lines.append(current)
-            current = token
-    if current:
-        lines.append(current)
-    truncated = len(lines) > max_lines
-    if truncated:
-        lines = lines[:max_lines]
-        lines[-1] = _ellipsize_width(lines[-1], max_width, measurer, size, family)
-    return lines, truncated
+def _wrap_text(text, max_width, measurer, size, family, max_lines):  # noqa: ANN001
+    return wrap_text(text, max_width, measurer, size, family, max_lines)
 
 
 # ---------------------------------------------------------------------------
@@ -453,6 +272,7 @@ class NodeLayout:
     label_lines: tuple[str, ...]
     sublabel_lines: tuple[str, ...]
     attachments: Mapping[str, tuple[Point, ...]] = field(default_factory=dict)
+    ordinal: int = 0
 
     @property
     def text_height(self) -> float:
@@ -472,10 +292,20 @@ class EdgeLayout:
     points: tuple[Point, ...]
     segments: tuple[tuple[Point, Point], ...]
     label_rect: Rect | None = None
+    emphasis: bool = False
 
     @property
     def dashed(self) -> bool:
         return self.style == "dashed"
+
+
+@dataclass(frozen=True)
+class GroupLayout:
+    """An architectural zone or swimlane band drawn behind its member nodes."""
+
+    id: str
+    title: str
+    rect: Rect
 
 
 @dataclass(frozen=True)
@@ -495,6 +325,8 @@ class DiagramLayout:
     nodes: tuple[NodeLayout, ...]
     edges: tuple[EdgeLayout, ...]
     header_bottom: float
+    style: str = "flowchart"
+    groups: tuple[GroupLayout, ...] = ()
 
 
 # ---------------------------------------------------------------------------
@@ -748,6 +580,11 @@ def _lr_rank_count(diagram: Mapping[str, Any]) -> int:
     return max(_ranks(node_ids, forward_edges).values()) + 1
 
 
+def _normalise_render_style(style: Any) -> str:
+    text = str(style or "").strip().lower().replace("-", "_")
+    return text if text in RENDER_STYLES else "flowchart"
+
+
 def layout_diagram(
     diagram: Mapping[str, Any],
     theme: str = "light",
@@ -755,6 +592,7 @@ def layout_diagram(
     measurer: TextMeasurer | None = None,
     index: int = 0,
     auto_orient: bool = True,
+    style: str = "flowchart",
 ) -> DiagramLayout:
     """Compute deterministic layout metadata for one diagram.
 
@@ -763,15 +601,27 @@ def layout_diagram(
     with an aspect ratio above 2.4. A compact 3-5 stage single-row flow therefore
     stays horizontal. Pass ``auto_orient=False`` in low-level tests that assert
     the explicit left-to-right routing invariants.
+
+    ``style`` selects a Phase-1 editorial variant: ``architecture`` and
+    ``swimlane`` draw parsed ``subgraph`` groups as zones/bands,
+    ``dp_integration`` and ``process`` force a left-to-right strip, and
+    ``procedure_chart`` forces a numbered top-down procedure.
     """
     measurer = measurer or default_measurer()
+    style_name = _normalise_render_style(style)
     diagram_key = _diagram_key(diagram, index)
     direction = "LR" if str(diagram.get("direction", "TD")).strip().upper() == "LR" else "TD"
+    if style_name in ("dp_integration", "process"):
+        direction = "LR"
+        auto_orient = False
+    elif style_name == "procedure_chart":
+        direction = "TD"
+        auto_orient = False
     if direction == "LR" and auto_orient:
         if _lr_rank_count(diagram) > MAX_LR_RANKS:
             direction = "TD"
         else:
-            probe = _layout_diagram(diagram, theme, "LR", diagram_key, measurer)
+            probe = _layout_diagram(diagram, theme, "LR", diagram_key, measurer, style_name)
             aspect = probe.width / max(probe.height, 1.0)
             if not (
                 probe.width > MAX_LR_WIDTH
@@ -779,7 +629,7 @@ def layout_diagram(
             ):
                 return probe
             direction = "TD"
-    return _layout_diagram(diagram, theme, direction, diagram_key, measurer)
+    return _layout_diagram(diagram, theme, direction, diagram_key, measurer, style_name)
 
 
 def effective_directions(
@@ -819,9 +669,47 @@ def _layout_diagram(
     direction: str,
     diagram_key: str,
     measurer: TextMeasurer,
+    style: str = "flowchart",
+) -> DiagramLayout:
+    """Dispatch to the layout mode that fits ``style`` (see Phase-2 polish)."""
+    style_name = _normalise_render_style(style)
+    raw_groups = [
+        group
+        for group in (diagram.get("groups") or [])
+        if isinstance(group, Mapping) and (group.get("nodes") or [])
+    ]
+    if raw_groups and style_name == "swimlane":
+        import diagram_family_flow
+
+        return diagram_family_flow.layout_swimlane(
+            diagram, theme, direction, diagram_key, measurer, style_name, raw_groups
+        )
+    if raw_groups and style_name in ("architecture", "dp_integration"):
+        import diagram_family_flow
+
+        return diagram_family_flow.layout_grouped(
+            diagram, theme, direction, diagram_key, measurer, style_name, raw_groups
+        )
+    if style_name in ("process", "dp_integration"):
+        import diagram_family_flow
+
+        return diagram_family_flow.layout_strip(
+            diagram, theme, direction, diagram_key, measurer, style_name
+        )
+    return _layout_default(diagram, theme, direction, diagram_key, measurer, style_name)
+
+
+def _layout_default(
+    diagram: Mapping[str, Any],
+    theme: str,
+    direction: str,
+    diagram_key: str,
+    measurer: TextMeasurer,
+    style: str = "flowchart",
 ) -> DiagramLayout:
     """Layout one diagram in the direction chosen by :func:`layout_diagram`."""
     theme_obj = _theme(theme)
+    style_name = _normalise_render_style(style)
 
     node_specs = [
         node
@@ -901,6 +789,7 @@ def _layout_diagram(
             nodes=(),
             edges=(),
             header_bottom=MARGIN + header_h,
+            style=style_name,
         )
 
     sizes = {str(node["id"]): _size_node(node, measurer) for node in node_specs}
@@ -917,6 +806,11 @@ def _layout_diagram(
     for node_id in node_ids:
         layers[rank[node_id]].append(node_id)
     layers = _order_layers(node_ids, layers, edge_specs)
+
+    ordinal_of: dict[str, int] = {}
+    for layer in layers:
+        for node_id in layer:
+            ordinal_of[node_id] = len(ordinal_of) + 1
 
     # --- geometry in layout space: u = main axis, v = cross axis -------------
     def main_extent(node_id: str) -> float:
@@ -935,9 +829,10 @@ def _layout_diagram(
 
     main_start: list[float] = []
     cursor = 0.0
+    rank_gap = RANK_GAPS.get(style_name, RANK_GAP)
     for extent in layer_main:
         main_start.append(cursor)
-        cursor += extent + RANK_GAP
+        cursor += extent + rank_gap
 
     uv: dict[str, tuple[float, float, float, float]] = {}
     for rank_index, layer in enumerate(layers):
@@ -1227,8 +1122,48 @@ def _layout_diagram(
                 points=points,
                 segments=segments,
                 label_rect=label_rect,
+                emphasis=bool(edge.get("emphasis")),
             )
         )
+
+    # --- architectural zones / swimlane bands -------------------------------
+    raw_groups = diagram.get("groups") or []
+    group_rects: list[GroupLayout] = []
+    if raw_groups and style_name in ("architecture", "swimlane", "dp_integration"):
+        node_min_x = min(rect.x for rect in node_rects.values())
+        node_max_x = max(rect.right for rect in node_rects.values())
+        node_min_y = min(rect.y for rect in node_rects.values())
+        node_max_y = max(rect.bottom for rect in node_rects.values())
+        for raw_group in raw_groups:
+            if not isinstance(raw_group, Mapping):
+                continue
+            members = [
+                node_rects[str(node_id)]
+                for node_id in (raw_group.get("nodes") or [])
+                if str(node_id) in node_rects
+            ]
+            if not members:
+                continue
+            gx0 = min(rect.x for rect in members)
+            gx1 = max(rect.right for rect in members)
+            gy0 = min(rect.y for rect in members)
+            gy1 = max(rect.bottom for rect in members)
+            if style_name == "swimlane":
+                if direction == "TD":
+                    gx0, gx1 = node_min_x, node_max_x
+                else:
+                    gy0, gy1 = node_min_y, node_max_y
+            gx0 -= GROUP_PADDING + (GROUP_HEADER if style_name == "swimlane" else 0.0)
+            gx1 += GROUP_PADDING
+            gy0 -= GROUP_PADDING + GROUP_HEADER
+            gy1 += GROUP_PADDING
+            group_rects.append(
+                GroupLayout(
+                    id=str(raw_group.get("id") or ""),
+                    title=str(raw_group.get("title") or raw_group.get("id") or ""),
+                    rect=Rect(gx0, gy0, gx1 - gx0, gy1 - gy0),
+                )
+            )
 
     # --- content bounds -----------------------------------------------------
     xs: list[float] = []
@@ -1236,6 +1171,9 @@ def _layout_diagram(
     for rect in node_rects.values():
         xs.extend((rect.x, rect.right))
         ys.extend((rect.y, rect.bottom))
+    for group in group_rects:
+        xs.extend((group.rect.x, group.rect.right))
+        ys.extend((group.rect.y, group.rect.bottom))
     for edge in edge_layouts:
         for point in edge.points:
             xs.extend((point.x - ARROW_LENGTH - 2, point.x + ARROW_LENGTH + 2))
@@ -1292,8 +1230,18 @@ def _layout_diagram(
                 label_lines=size.lines,
                 sublabel_lines=size.sublines,
                 attachments=shifted_attachments,
+                ordinal=ordinal_of.get(node_id, 0),
             )
         )
+
+    shifted_groups = tuple(
+        GroupLayout(
+            id=group.id,
+            title=group.title,
+            rect=shift_rect(group.rect),
+        )
+        for group in group_rects
+    )
 
     shifted_edges: list[EdgeLayout] = []
     for edge in edge_layouts:
@@ -1309,6 +1257,7 @@ def _layout_diagram(
                     (shift_point(start), shift_point(end)) for start, end in edge.segments
                 ),
                 label_rect=shift_rect(edge.label_rect) if edge.label_rect else None,
+                emphasis=edge.emphasis,
             )
         )
 
@@ -1337,6 +1286,8 @@ def _layout_diagram(
         nodes=tuple(shifted_nodes),
         edges=tuple(shifted_edges),
         header_bottom=MARGIN + header_h,
+        style=style_name,
+        groups=shifted_groups,
     )
 
 
@@ -1403,8 +1354,15 @@ def _node_shape(node: NodeLayout, theme: Theme) -> str:
     )
 
 
-def _node_text(node: NodeLayout, theme: Theme) -> str:
+def _node_text(node: NodeLayout, theme: Theme, show_ordinal: bool = False) -> str:
     parts: list[str] = []
+    if show_ordinal and node.ordinal:
+        parts.append(
+            f'<text x="{_fmt(node.inner.x)}" y="{_fmt(node.rect.y + 13)}" '
+            f'font-family="{MONO_STACK}" font-size="8" letter-spacing="0.6" '
+            f'fill="{theme.accent if node.focal else theme.muted}">'
+            f"{node.ordinal:02d}</text>"
+        )
     block = node.text_height
     top = node.inner.y + (node.inner.h - block) / 2.0
     label_color = theme.ink
@@ -1465,6 +1423,51 @@ def _header_svg(layout: DiagramLayout, theme: Theme) -> str:
     return "".join(parts)
 
 
+def _groups_svg(layout: DiagramLayout, theme: Theme) -> str:
+    """Draw architectural zones / swimlane bands behind nodes and edges."""
+    if not layout.groups:
+        return ""
+    parts = [f'<g id="{layout.key}-groups">']
+    for group in layout.groups:
+        rect = group.rect
+        title = " ".join(str(group.title or "").split())
+        if layout.style == "swimlane":
+            parts.append(
+                f'<rect x="{_fmt(rect.x)}" y="{_fmt(rect.y)}" '
+                f'width="{_fmt(rect.w)}" height="{_fmt(rect.h)}" rx="6" '
+                f'fill="{theme.surface}" stroke="{theme.hairline}" stroke-width="1"/>'
+            )
+            parts.append(
+                f'<line x1="{_fmt(rect.x + LANE_HEADER)}" y1="{_fmt(rect.y + 6)}" '
+                f'x2="{_fmt(rect.x + LANE_HEADER)}" y2="{_fmt(rect.bottom - 6)}" '
+                f'stroke="{theme.hairline}" stroke-width="0.75"/>'
+            )
+            if title:
+                label = title if len(title) <= 18 else title[:17].rstrip() + "\u2026"
+                parts.append(
+                    f'<text x="{_fmt(rect.x + 16)}" y="{_fmt(rect.cy + 3.5)}" '
+                    f'font-family="{MONO_STACK}" font-size="9" letter-spacing="0.9" '
+                    f'fill="{theme.muted}">{_esc(label.upper())}</text>'
+                )
+            continue
+        parts.append(
+            f'<rect x="{_fmt(rect.x)}" y="{_fmt(rect.y)}" '
+            f'width="{_fmt(rect.w)}" height="{_fmt(rect.h)}" rx="10" '
+            f'fill="none" stroke="{theme.hairline}" stroke-width="1" '
+            f'stroke-dasharray="4 4"/>'
+        )
+        if len(title) > MAX_GROUP_TITLE_CHARS:
+            title = title[: MAX_GROUP_TITLE_CHARS - 1].rstrip() + "\u2026"
+        if title:
+            parts.append(
+                f'<text x="{_fmt(rect.x + 12)}" y="{_fmt(rect.y + 14)}" '
+                f'font-family="{MONO_STACK}" font-size="8.5" letter-spacing="0.9" '
+                f'fill="{theme.muted}">{_esc(title.upper())}</text>'
+            )
+    parts.append("</g>")
+    return "".join(parts)
+
+
 def _svg_from_layout(layout: DiagramLayout, theme_name: str = "light") -> str:
     theme = _theme(theme_name)
     parts: list[str] = [
@@ -1476,16 +1479,23 @@ def _svg_from_layout(layout: DiagramLayout, theme_name: str = "light") -> str:
         f'<desc id="{layout.key}-desc">{_esc(_describe(layout))}</desc>',
         f'<rect x="0" y="0" width="{_fmt(layout.width)}" height="{_fmt(layout.height)}" '
         f'fill="{theme.paper}"/>',
+        _groups_svg(layout, theme),
         _header_svg(layout, theme),
     ]
 
     parts.append(f'<g id="{layout.key}-edges" fill="none">')
     for edge in layout.edges:
-        stroke = theme.muted if edge.dashed else theme.ink
+        if edge.emphasis:
+            stroke = theme.accent
+        elif edge.dashed:
+            stroke = theme.muted
+        else:
+            stroke = theme.ink
+        width = "1.6" if edge.emphasis else "1.25"
         dash = ' stroke-dasharray="6 5"' if edge.dashed else ""
         parts.append(
             f'<path d="{_rounded_path(edge.points)}" fill="none" stroke="{stroke}" '
-            f'stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"{dash}/>'
+            f'stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round"{dash}/>'
         )
         parts.append(
             f'<polygon points="{_arrow_points(edge.points)}" fill="{stroke}" stroke="none"/>'
@@ -1515,8 +1525,9 @@ def _svg_from_layout(layout: DiagramLayout, theme_name: str = "light") -> str:
     parts.append("</g>")
 
     parts.append(f'<g id="{layout.key}-text">')
+    show_ordinal = layout.style in ("process", "procedure_chart")
     for node in layout.nodes:
-        parts.append(_node_text(node, theme))
+        parts.append(_node_text(node, theme, show_ordinal))
     parts.append("</g>")
 
     parts.append("</svg>")
@@ -1549,11 +1560,22 @@ def render_svg(
     measurer: TextMeasurer | None = None,
     index: int = 0,
     auto_orient: bool = True,
+    style: str = "flowchart",
 ) -> str:
     """Render one diagram to a standalone, MuPDF-safe SVG string."""
     layout = layout_diagram(
-        diagram, theme, measurer=measurer, index=index, auto_orient=auto_orient
+        diagram,
+        theme,
+        measurer=measurer,
+        index=index,
+        auto_orient=auto_orient,
+        style=style,
     )
+    return _svg_from_layout(layout, theme)
+
+
+def render_layout_svg(layout: DiagramLayout, theme: str = "light") -> str:
+    """Render an already computed layout (avoids laying out twice)."""
     return _svg_from_layout(layout, theme)
 
 
@@ -1563,11 +1585,17 @@ def render_svgs(
     *,
     measurer: TextMeasurer | None = None,
     auto_orient: bool = True,
+    style: str = "flowchart",
 ) -> list[str]:
     """Render a diagram list; ids are unique across the whole document."""
     return [
         render_svg(
-            diagram, theme, measurer=measurer, index=index, auto_orient=auto_orient
+            diagram,
+            theme,
+            measurer=measurer,
+            index=index,
+            auto_orient=auto_orient,
+            style=style,
         )
         for index, diagram in enumerate(diagrams)
     ]

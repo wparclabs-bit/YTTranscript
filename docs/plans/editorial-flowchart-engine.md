@@ -2,7 +2,7 @@
 
 **Purpose:** let a fresh session resume this feature without re-reading the full implementation. This file is the working plan; `docs/PROGRESS.md` is the stage log and `docs/adr/0007-editorial-flowchart-engine.md` is the locked decision record.
 
-**Last updated:** 2026-12-04 — **M1–M3.6 complete, reserved-ID hardening included, v1.3.0 released (merge `3876f91`, annotated tag `v1.3.0`).** The `v1.3.1` patch adds the animated working orbit ring on active Live Pipeline steps.
+**Last updated:** 2026-12-05 — **Editorial Diagram Suite Phase 3 complete: 18/18 skills implemented** on local branch `feat/editorial-diagram-suite-p3` (Families 4–6 added, registry complete, xychart inference). Earlier: Phase 2 (Families 2–3, Family-1 polish, PDF `infer=True` parity) and Phase 1 (registry, planner, dispatcher, inline vector PDF). Before that: **M1–M3.6 complete, reserved-ID hardening included, v1.3.0 released (merge `3876f91`, annotated tag `v1.3.0`).** The `v1.3.1` patch adds the animated working orbit ring on active Live Pipeline steps.
 
 ## Branch and base
 
@@ -348,6 +348,200 @@ cd frontend; npm run typecheck; npm run build
 5. Open the saved `.md` in Obsidian (no plugins): confirm the Mermaid preview under each `## <title>` renders (with the accent focal styling), above a collapsed **Flowchart Source (YT-Transcript)** block. No `.svg` sidecar files should be created automatically.
 6. Load the same hybrid `.md` back in the Studio: confirm the Mermaid preview is hidden and only the live theme-aware vector diagram appears (no duplicate preview, no `<details>` text) and **Copy JSON** copies only the canonical JSON.
 7. Load an older Mermaid summary from the rail and confirm it still renders and exports exactly as before (no flowchart regressions); optionally force a malformed fence and confirm the muted fallback + raw payload.
+
+## Phase 1 — Editorial Diagram Suite (implemented 2026-12-05, branch `feat/editorial-diagram-suite-p1`)
+
+**Goal:** keep `.md` files 100% portable standard Mermaid, while Document Studio and the
+PDF render matching diagrams as offline editorial vector SVG.
+
+### Modules
+
+| File | Responsibility |
+|---|---|
+| `src/diagram_skills.py` | 18-skill registry (`id`, `name`, `family`, `implemented`, `triggers`, `mermaid_kind`, `prompt_rules`), `planner_trigger_table()`, `prompt_rules_for()` (selective injection), `normalise_skill_id()` (aliases), `render_style_for()` |
+| `src/mermaid_to_flowchart.py` | Dependency-free Mermaid flowchart parser → Flowchart-Spec dict; `strip_mermaid_decorations()`; up to 12 nodes per fence (never splits); `None` on unsupported types |
+| `src/diagram_dispatcher.py` | `detect_editorial_skill(source, infer=…)`, `parse_mermaid_for_skill()`, `render_mermaid_editorial_svg()` — the single seam used by both the bridge and the PDF |
+| `src/summarizer.py` | Stage-1 visual planner (`plan_diagrams`, `_planner_budget`) + Stage-2 selective injection (`_diagram_plan_block`, `_system_prompt(..., diagram_plan=…)`) |
+| `src/flowchart_render.py` | Style variants (`architecture`, `swimlane`, `dp_integration`, `process`, `procedure_chart`), `GroupLayout` zones/bands, ordinals, `EdgeLayout.emphasis`, `render_layout_svg()` |
+| `src/pdf_exporter.py` | `build_html_document()` + `EditorialSlot`, `_place_editorial_slots()` (redact anchor → `show_pdf_page`), `_finalise_slots()` (`subset_fonts`) |
+| `src/ui_bridge.py` | `render_mermaid_editorial(source, theme, title)` → `{supported, skill, title, direction, svg, width, height}` |
+| `frontend/src/components/FlowchartCard.tsx` | Shared editorial card (`isSafeSvg`, Fit/100%) used by both viewers |
+| `frontend/src/components/MermaidDiagram.tsx` | Tries `render_mermaid_editorial` first; `supported:false` → bundled Mermaid (unchanged markup) |
+
+### Decisions locked in Phase 1
+
+1. **PDF conversion is opt-in per fence.** Only a fence carrying `%% editorial: <skill_id>`
+   is converted; historical Mermaid documents keep the exact PNG path. `build_html()` remains
+   the legacy entry point (`editorial_mermaid=False`) so `test_stage_c` is untouched.
+   The Studio is more permissive (`detect_editorial_skill(..., infer=True)`) so old flowchart
+   summaries upgrade to editorial rendering automatically, with a seamless Mermaid fallback.
+2. **The planner is opt-in at the API level.** `summarize_file(..., visual_planner=None)`
+   defaults to the legacy single-call pattern; `UiBridge._run_summary` and
+   `orchestration.run_post_download_ai` pass `visual_planner=True`. This preserves all 230
+   pre-existing tests (several assert exact LLM call counts) without weakening the feature.
+3. **Story cannot embed vector SVG.** `pymupdf.Story` rasterizes inline `<svg>` and
+   `<img src="*.svg">` (`page.get_images() == 1`). Phase 1 therefore reserves the block in the
+   prose flow and overlays real vector: a **single-cell `<table>`** slot (a fixed-height
+   `<div>` made Story silently drop the prose that followed it) + `search_for(anchor)` →
+   `add_redact_annot` → `apply_redactions(images=NONE, graphics=NONE, text=REMOVE)` →
+   `show_pdf_page(rect, diagram_pdf, 0, keep_proportion=True)`.
+4. **PDF size.** Each vector diagram embeds a font subset; `Document.subset_fonts()` before the
+   final save cuts a 3-diagram document from ~784 KB to ~89 KB.
+5. **Slot height** = `min(max(WHERE.width × h/w, 120), 0.55 × WHERE.height)` so tall TD
+   diagrams still share a page with prose; wide strips stay compact via style-specific
+   `RANK_GAPS` (process 56, dp_integration 72, swimlane 88).
+6. **Titles.** Editorial cards never consume the section heading (so document numbering
+   survives); the card title is the heading without its ordinal, falling back to the nearest
+   `##`/`###` heading when the fence has no title of its own.
+
+### Verification
+
+- `py_compile`: OK · `unittest discover`: **276/276** (230 existing + 46 new in
+  `tests/test_diagram_suite_p1.py`) · `npm run typecheck` + `npm run build`: PASS
+- Real WebView2 smoke: `mode:"real", ready:true, version:"1.3.2", presets:6, errors:[]`
+- Exhaustive-style fixture (3 directive fences): **2 pages, ~89 KB, 0 raster images,
+  0 `fetch_mermaid_png` calls**, every prose paragraph preserved
+- MuPDF vector probe: SVG → `convert_to_pdf` → `get_images() == 0`, text selectable
+
+### Known gaps for Phase 2
+
+- True swimlane routing (steps crossing lanes left→right per actor) — Phase 1 draws labelled
+  bands, not cross-lane BFS routing.
+- Overlapping `subgraph` zones (two containers can intersect when their members straddle the
+  centre column); needs zone packing or merged containers.
+- Stale MuPDF artifact: an almost-white `#faf7f2` fill can appear behind the first heading
+  after a page break (present in story-only output, i.e. pre-existing, not slot-related).
+- MuPDF maps Carlito/HostGrotesk `tf`/`ti`/`fi` ligatures to non-obvious code points in
+  `get_text()` (cosmetic extraction quirk; tests use ligature-safe phrases).
+- Families 2–6 still fall back to Mermaid for PDF and Studio.
+- Very wide LR strips (≥1100 px) scale to ~0.45 in print; a future pass could wrap long strips
+  into two rows instead of shrinking.
+
+## Phase 2 — Families 2 & 3, shared primitives, Family 1 polish (implemented 2026-12-05)
+
+**12 of 18 skills are live.** Families 1–3 render offline vector SVG; Families 4–6
+(`sequence`, `state_machine`, `er_schema`, `xy_chart`, `line_chart`, `quadrant`)
+still fall back to Mermaid and are Phase 3.
+
+### Modules
+
+| File | Responsibility |
+|---|---|
+| `src/editorial_svg.py` | Single visual system: `ThemeTokens` (`LIGHT`/`DARK`, + `tint`/`band`), `TextMeasurer`, `svg_escape`, `svg_open`, `svg_header` (eyebrow + title), `draw_arrowhead`, `draw_rounded_ortho_path`, `draw_label_pill`, `draw_text_lines`, `polyline_midpoint`, `snap`/`snap_up`/`fmt`. `flowchart_render` re-exports every name it used to define, so all existing imports/tests are unchanged. |
+| `src/diagram_family_flow.py` | `layout_grouped` (zone packing), `layout_swimlane` (lane bands), `layout_strip` (numbered/wrapped strip) |
+| `src/diagram_family_hierarchy.py` | `tree`, `concept_map` (mindmap or flowchart), `fishbone` (subgraph or `ishikawa`), `treemap` (squarified) |
+| `src/diagram_family_structural.py` | `layer_stack` (grouped tiers or linear), `flywheel` (elliptical cycle) |
+
+### Family 1 decisions
+
+1. **Zone packing.** Nodes are partitioned by `subgraph` first, each zone laid out
+   internally (column for `LR` packing, row for `TB`), then containers are packed
+   with a 24px gutter. Cross-zone edges route through the gutter between
+   containers, so containers can never overlap (`Rect.overlaps` is asserted in
+   `tests/test_diagram_suite_p2.py`). `dp_integration` always packs left-to-right;
+   `architecture` packs LR unless the header says `TD` (then rows).
+2. **Swimlanes.** One band per actor with a 132px left header column and a
+   divider. Node X is the global topological rank; Y is locked inside the band
+   (stacking within a lane when two nodes share a rank). Bands adapt: if the
+   natural width exceeds 780px, node cards are re-measured down to a compact
+   width (>=96px) and the column gap tightens to 28px.
+3. **Serpentine strip.** A single-row `process`/linear `dp_integration` strip that
+   would exceed 780px with >=5 nodes wraps into two balanced rows with a return
+   bus through the inter-row gutter. A 7-stage strip renders 756x296.
+4. **No stranded headings.** The section heading is moved *inside* the same
+   single-row table cell as the diagram slot (cell height = slot + 30pt when a
+   heading is present). A two-row table split across pages in testing; one atomic
+   row never does.
+
+### Studio/PDF parity
+
+`export_markdown_to_pdf(..., editorial_mermaid=True)` (the default) now uses
+`detect_editorial_skill(..., infer=True)`, matching the Studio: an unlabeled
+```` ```mermaid flowchart TD ```` saved months ago renders as an editorial vector
+SVG. `build_html()` remains the legacy entry point (`editorial_mermaid=False`) and
+`can_render_editorial()` gates on *implemented* skills only, so `sequence`/`gantt`
+keep the PNG path. `tests/test_stage_c.py` pins `editorial_mermaid=False` where it
+asserts the legacy pipeline; `test_diagram_suite_p1` now proves the unsupported
+fallback with a `sequenceDiagram` fixture.
+
+### Verification
+
+- `py_compile`: OK · `unittest discover`: **309/309** (276 + 33 new)
+- `npm run typecheck` + `npm run build`: PASS · WebView2 smoke: `mode:"real", ready:true, errors:[]`
+- 7-skill Exhaustive fixture: **5 pages, 107,666 B, 0 raster images, 0
+  `fetch_mermaid_png` calls**, every prose paragraph preserved, headings never
+  stranded
+- Every Family 2/3 render (light + dark): valid XML, no `<script>`/`<foreignObject>`/
+  `<marker>`/`dominant-baseline`, width <= 840, MuPDF `get_images() == 0`,
+  `get_drawings() > 0`, selectable text
+
+### Notes for Phase 3
+
+- `concept_map` uses a fixed 800px two-wing canvas; very wide leaf labels are
+  truncated rather than wrapped a second time.
+- Treemap percentages use the document total (not the group total) by design;
+  tiny slivers go to a one-line legend instead of shrinking text below 8.5px.
+- `fishbone` supports up to 8 categories and 3 visible causes per rib; extra
+  causes are dropped (the prompt rules ask for 1–3).
+- `flywheel` requires a real cycle; a linear chain returns `None` so the caller
+  falls back (a `state_machine`-style chain is Phase 3 work).
+- Family 4–6 need new parsers: `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`,
+  `xychart-beta` (line/scatter) and `quadrantChart` are not covered by
+  `mermaid_to_flowchart`.
+
+## Phase 3 — Families 4–6, 18/18 live (implemented 2026-12-05)
+
+**All 18 skills now have an offline editorial renderer.** The `.md` still carries
+portable Mermaid; `diagram_dispatcher` routes by family, so Studio and PDF stay in
+lockstep and the Phase-1/2 slot mechanics in `pdf_exporter.py` are untouched.
+
+### Modules
+
+| File | Skills | Notes |
+|---|---|---|
+| `src/diagram_family_interaction.py` | `sequence`, `state_machine` | Participants/actors, solid + dashed messages, self messages, notes, `loop`/`alt`/`else` frames, `autonumber`; lifecycle states with `[*]` dot / bullseye, aliases, descriptions, self-loops and offset bidirectional connectors |
+| `src/diagram_family_schema.py` | `er_schema` | Entity cards with PK/FK/UK tags, `+N more` cap, deterministic grid with a 64px gutter, explicit crow's-foot glyphs from `<line>`/`<circle>` |
+| `src/diagram_family_quant.py` | `xy_chart`, `line_chart`, `quadrant` | Shared `xychart-beta` parser, 1-2-5 nice ticks, peak-accented bars, 1-4 trend series with endpoint labels, quadrant matrix with 2D label nudging |
+
+### Decisions
+
+1. **State machines auto-wrap.** A long left-to-right lifecycle is auto-switched to
+   top-to-bottom when the LR width would exceed 820px (the same "wrap cleanly"
+   guarantee as the process strip). A short 3-state `direction LR` fixture stays LR.
+2. **Bidirectional edges are 32px apart.** Parallel connectors are offset along the
+   perpendicular axis by ±16px, which also separates the trigger pills (asserted
+   >= 12px in tests).
+3. **Quadrant shades Q1 only**, with a pre-blended flat hex (no alpha, which MuPDF
+   handles inconsistently), and one accent: the `:::focal` point, else the top-right
+   leader.
+4. **Real chart grammar.** `xychart-beta` gets hairline gridlines, monospace ticks, a
+   horizontal axis title above the plot (no clipping), wrapped category labels, and
+   `line`-only blocks infer `line_chart` while anything with `bar` stays `xy_chart`.
+5. **ER crow's feet are vectors.** `||` bar, `o` paper-filled circle, `}|` three-prong
+   fan — all `<line>`/`<circle>`, never `<marker>`.
+
+### Verification
+
+- `py_compile`: OK · `unittest discover`: **348/348** (309 + 39 new)
+- `npm run typecheck` + `npm run build`: PASS · WebView2 smoke: `mode:"real", ready:true, errors:[]`
+- 6-skill Exhaustive fixture (sequence, state, ER, bar, line, quadrant):
+  **5 pages, 112,512 B, 0 raster images, 0 `fetch_mermaid_png` calls**
+- 18-skill gallery × Light/Dark: valid XML, no `<script>`/`<foreignObject>`/`<marker>`/
+  `dominant-baseline`, width <= 840, MuPDF `get_images() == 0`, `get_drawings() > 0`,
+  selectable text; `UiBridge.render_mermaid_editorial` reports `supported: true` for
+  all 18 and `false` for `gantt`
+
+### Remaining polish to watch on a real video
+
+- `sequence` is the densest diagram: a 7-participant / 12-message flow renders at
+  800×~700 and lands around 0.6× in print. Short transcripts are fine; very chatty
+  ones may want a two-column participant split.
+- ER relationship verbs are uppercased pills; if a transcript uses long verbs the pill
+  can crowd the gutter (the 64px gutter keeps it legible today).
+- `state_machine` uses BFS ranks; a graph with long back-edges can push the return
+  connector across a rank. The offset handling covers the common pairs.
+- Quadrant labels are dropped rather than overlapped if no candidate fits inside the
+  plot — acceptable, but a leader line would be better for dense clusters.
 
 ## Guardrails
 

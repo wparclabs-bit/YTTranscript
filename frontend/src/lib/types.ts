@@ -132,6 +132,16 @@ export type FlowchartRender = {
   malformed: boolean;
 };
 
+export type MermaidEditorialRender = {
+  supported: boolean;
+  skill: string | null;
+  title: string;
+  direction: string | null;
+  svg: string;
+  width: number;
+  height: number;
+};
+
 export type Bridge = {
   subscribe(listener: (event: YtEvent) => void): () => void;
   get_bootstrap(): Promise<Envelope<Bootstrap>>;
@@ -160,6 +170,11 @@ export type Bridge = {
     text: string,
     theme?: "light" | "dark",
   ): Promise<Envelope<FlowchartRender>>;
+  render_mermaid_editorial(
+    source: string,
+    theme?: "light" | "dark",
+    title?: string,
+  ): Promise<Envelope<MermaidEditorialRender>>;
   export_flowchart_svg(
     mdPath: string,
     theme?: "light" | "dark",

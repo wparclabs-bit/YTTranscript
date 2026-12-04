@@ -1,8 +1,15 @@
-# YTTranscript v1.2 — Portable YouTube Transcript & AI Summary Studio
+# YTTranscript v1.3 — Portable YouTube Transcript & AI Summary Studio
 
-A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with an optional PDF export. v1.2 ships a new **PyWebView + React Studio** (warm editorial Dark/Light themes) while keeping the same portable backend. Everything stays inside one folder you can copy, move, or share.
+A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with an optional PDF export. v1.3 adds the **Editorial Flowchart** engine: validated `yt-flowchart-json` diagrams rendered as deterministic editorial SVGs in the Studio and as vector PDFs, plus a zero-plugin Obsidian hybrid `.md`. The PyWebView + React Studio (warm editorial Dark/Light themes) and the portable backend are unchanged. Everything stays inside one folder you can copy, move, or share.
 
-> **Release status — v1.2 released (2026-12-02) as annotated tag `v1.2` on `main`.** v1.1 remains closed and frozen at `c4116cd` (annotated tag `v1.1`; `dist/YTTranscript-v1.1-Portable-win64.zip`, 73,177,722 bytes, SHA-256 `c8cf84dc…bb3`). The v1.2 artifact and checksum are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md); the zero-feature-loss contract is in [`docs/V1_2_UI_INVENTORY.md`](docs/V1_2_UI_INVENTORY.md).
+> **Release status — v1.3.0 release prep on `feat/editorial-flowchart-engine` (tag pending).** v1.2.1 remains released on `main` (merge commit `cf02837`, annotated tag `v1.2.1`); v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
+
+### v1.3.0 highlights
+
+- **Editorial Flowchart** preset: the model returns a validated `yt-flowchart-json` schema (1–2 diagrams, up to 9 nodes each); the app renders Light/Dark editorial SVGs deterministically, with automatic orientation for wide horizontal flows.
+- **Document Studio upgrades:** live theme-synced SVG cards, **Fit / 100%** zoom, **Copy JSON**, **Export SVG**, and self-contained **Export HTML** alongside the existing PDF export.
+- **Direct vector PDF:** SVG → PDF without rasterization, automatic A4 Portrait/Landscape sizing, one page per diagram (≈200 KB for a 9-node diagram, text selectable).
+- **Obsidian without plugins:** each summary is one hybrid `.md` with a deterministic Mermaid preview above a collapsed `yt-flowchart-json` source; the Studio shows only the live vector viewer.
 
 ---
 
@@ -17,7 +24,7 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 
 ## 1. Quick start
 
-1. Extract **`YTTranscript-v1.2-Portable-win64.zip`** anywhere (local disk or USB drive).
+1. Extract **`YTTranscript-v1.3.0-Portable-win64.zip`** anywhere (local disk or USB drive).
 2. Use the folder containing `_internal\`, `bin\`, `data\`, `Output\`, `assets\`, and `README.md`. Do **not** run the `.exe` from a `build\` folder — that is a PyInstaller intermediate and will fail with `python312.dll` errors.
 3. Double-click **`YTTranscript.exe`**. On first launch, `data/config.json`, `data/prompts.json`, and `data/archive.txt` are created from safe defaults; `data/webview/` holds the portable WebView2 profile. No API key is ever shipped.
 4. Windows SmartScreen may warn about an unsigned portable executable: **More info → Run anyway**.
@@ -36,7 +43,7 @@ YTTranscript/
 
 ---
 
-## 2. Output layout (v1.2)
+## 2. Output layout
 
 ```text
 Output/<Channel>/
@@ -70,7 +77,7 @@ Each transcript is a clean `.md` with frontmatter, chapter headings, clickable `
 
 ## 4. Manual Summarize & Document Studio
 
-Use **Manual Summarize** for transcript **File(s)** or a **Folder** (including legacy v1.0 layouts); the Studio shows the discovered count. Choose a preset, optionally edit its system prompt, then click **Generate Summary**. **Document Studio** shows the selected item's Summary/Transcript tabs, preset switching, **Re-summarize**, **Export/Open/Re-export PDF**, **Copy Markdown**, and **Show in Folder**.
+Use **Manual Summarize** for transcript **File(s)** or a **Folder** (including legacy v1.0 layouts); the Studio shows the discovered count. Choose a preset, optionally edit its system prompt, then click **Generate Summary**. **Document Studio** shows the selected item's Summary/Transcript tabs, preset switching, **Re-summarize**, **Export/Open/Re-export PDF**, **Copy Markdown**, and **Show in Folder**; editorial-flowchart summaries additionally show the inline diagram viewer plus **Export SVG**, **Export HTML** and **Copy JSON**.
 
 | Preset | File tag | Purpose |
 |---|---|---|
@@ -78,11 +85,12 @@ Use **Manual Summarize** for transcript **File(s)** or a **Folder** (including l
 | Executive Brief | `[Brief]` | Core thesis, 3–5 key pillars, strategic implications, top 3 actions. |
 | Deep Study Notes | `[Study Notes]` | Concepts, mental models, examples, glossary, optional concept map. |
 | Actionable SOP / Playbook | `[SOP]` | Prerequisites, exact tools/commands, timestamped steps, verification checklist. |
+| Editorial Flowchart | `[Flowchart]` | 1–2 validated Flowchart JSON diagrams (4–9 nodes, real decisions/branches) rendered as deterministic vector SVGs in the Studio and PDF. |
 | Custom Prompt | `[Custom]` | Editable starter template. |
 
 - **Save Prompt** writes your edit to `data/prompts.json`; **Reset Default** restores the built-in text. Unsaved edits are still used when you click Generate.
 - **Map-Reduce** summarization kicks in automatically above the configurable character limit (default `30,000`, clamped to `8,000–120,000`), preserving `[MM:SS]` timestamps and exact figures.
-- Output strictly matches the **transcript's language** — never translated.
+- Output language follows the two-rule policy: Indonesian transcripts summarise in Bahasa Indonesia, every other language in English — never translated.
 - `[ ] Overwrite existing` is unchecked by default: an existing summary with the same tag is skipped with zero API calls; a different tag creates a new file.
 - Progress, per-file results, `[WARN]` fallbacks, and a `Succeeded / Skipped / Failed / Cancelled` summary appear in the AI activity log. **Stop** cancels between chunks.
 
@@ -94,7 +102,7 @@ The Settings modal groups four sections: **AI Provider**, **Transcription & Arch
 
 - **AI Provider** — API base URL, masked key with Show/Hide, editable model + **Fetch Models**, chunk limit, **Test Connection**, and **Also export PDF**.
 - **Transcription & Archive** — cooldown range, archive skip + **Open archive.txt** / clear (2-step), non-speech stripping, paragraph pause, cookies path, output folder.
-- **Prompt Presets** — master-detail editor for all five presets with `Customized` badges, Save/Reset Default/Reset All.
+- **Prompt Presets** - master-detail editor for all six presets with `Customized` badges, Save/Reset Default/Reset All.
 - **Engine & Appearance** — `yt-dlp` version + SHA-256-verified update, Dark/Light theme, and the portable-storage note.
 
 - **API Base URL** — point at any OpenAI-compatible endpoint, e.g.:
@@ -116,7 +124,9 @@ The built-in updater still verifies `yt-dlp.exe` with SHA-256 before replacing i
 
 When enabled, each successful `.md` summary is rendered **in-process** with PyMuPDF (`fitz.Story` / `fitz.Archive` / `fitz.DocumentWriter`). Styling uses the bundled `Host Grotesk`, `Carlito` (all four weights), and `JetBrains Mono` fonts — no browser, no CDN, no extra binaries.
 
-Mermaid diagrams are requested as **PNG** from `mermaid.ink`, with `kroki.io` as fallback; on timeout, HTTP error, or invalid syntax a cleanly styled code block is embedded instead and one `[WARN]` is recorded. Each diagram title and its PNG are composited into a **single full-width 480 pt card** (white-border auto-trim, `scale=2`, title banner burned in), so a caption can never split across pages; tall vertical flowcharts expand up to 550 pt while compact diagrams still share pages. The bundled theme tightens spacing, and math/LaTeX artifacts (`×`, `$B/L$`, `$gr\rightarrow…$`) are normalized before layout. A PDF failure never changes the `.md` summary. Warnings and errors are written lazily to `error.log` beside `YTTranscript.exe`, with API keys scrubbed.
+**Editorial Flowchart summaries** take a dedicated vector path: the `yt-flowchart-json` payload is rendered by the deterministic Python engine and converted SVG → PDF without rasterization, one diagram per A4 page. Pages switch to **A4 Landscape** when the diagram is wider than tall (aspect > 1.35), keeping compact horizontal flows readable; tall `TD` diagrams stay portrait. Text is selectable, there are zero embedded images, and a 9-node diagram is ≈200 KB. Any prose outside the diagram fence still renders through `Story`.
+
+Legacy Mermaid summaries keep the original path: Mermaid diagrams are requested as **PNG** from `mermaid.ink`, with `kroki.io` as fallback; on timeout, HTTP error, or invalid syntax a cleanly styled code block is embedded instead and one `[WARN]` is recorded. Each diagram title and its PNG are composited into a **single full-width 480 pt card** (white-border auto-trim, `scale=2`, title banner burned in), so a caption can never split across pages. A PDF failure never changes the `.md` summary. Warnings and errors are written lazily to `error.log` beside `YTTranscript.exe`, with API keys scrubbed.
 
 ---
 
@@ -141,8 +151,8 @@ py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec
 py -3.12 scripts/package_portable.py
 ```
 
-The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.2-Portable-win64.zip`** without touching the v1.1 ZIP.
+The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.3.0-Portable-win64.zip`** without touching the v1.2.1/v1.2/v1.1 ZIPs.
 
-Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.2 release: **122/122 PASS**). Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. No remote is configured; nothing has been pushed.
+Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.3.0 release prep: **230/230 PASS**). Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. No remote is configured; nothing has been pushed.
 
-**Where is v1.2?** Released on `main` as annotated tag `v1.2`; tag `v1.1` and its ZIP remain untouched. No remote is configured, so nothing has been pushed.
+**Where is v1.3.0?** Release prep is committed on `feat/editorial-flowchart-engine`; merge/tag/push happen only after the manual GUI smoke test. v1.2.1, v1.2 and v1.1 tags and their ZIPs remain untouched.

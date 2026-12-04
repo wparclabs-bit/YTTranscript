@@ -13,7 +13,7 @@ hiddenimports = []
 for font in sorted((ROOT / "assets" / "fonts").glob("*.ttf")):
     datas.append((str(font), "assets/fonts"))
 
-# Built React Studio (v1.2). resolve_frontend_dist() reads sys._MEIPASS/frontend/dist.
+# Built React Studio (v1.3). resolve_frontend_dist() reads sys._MEIPASS/frontend/dist.
 frontend_dist = ROOT / "frontend" / "dist"
 if not (frontend_dist / "index.html").is_file():
     raise SystemExit("frontend/dist/index.html is missing; run `npm run build` in frontend/")

@@ -1,4 +1,4 @@
-# Runtime dependencies for YTTranscript v1.2 (no AI SDKs, no heavy binaries)
+# Runtime dependencies for YTTranscript v1.3 (no AI SDKs, no heavy binaries)
 # Install with: py -3.12 -m pip install -r requirements.txt
 Pillow>=10
 requests>=2.31

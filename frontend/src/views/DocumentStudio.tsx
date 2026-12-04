@@ -47,6 +47,10 @@ export function DocumentStudio({
   const [rsPdf, setRsPdf] = useState(true);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
+  const flowchartMatch = markdown?.match(/```yt-flowchart-json[ \t]*\r?\n([\s\S]*?)```/);
+  const isFlowchart = tab === "summary" && Boolean(flowchartMatch);
+  const flowchartJson = flowchartMatch?.[1]?.trim() ?? "";
+
   useEffect(() => {
     setTab(item?.summaries.length ? "summary" : "transcript");
     setSummaryIndex(0);
@@ -100,9 +104,14 @@ export function DocumentStudio({
 
   const copyMarkdown = async () => {
     if (!markdown) return;
+    const text = isFlowchart && flowchartJson ? flowchartJson : markdown;
     try {
-      await navigator.clipboard.writeText(markdown);
-      onToast("Markdown copied to clipboard");
+      await navigator.clipboard.writeText(text);
+      onToast(
+        isFlowchart && flowchartJson
+          ? "Flowchart JSON copied to clipboard"
+          : "Markdown copied to clipboard",
+      );
     } catch {
       onToast("Could not access the clipboard");
     }
@@ -124,6 +133,25 @@ export function DocumentStudio({
     } else {
       onToast(result.error ?? "PDF export failed");
     }
+  };
+
+  const exportDiagram = async (kind: "svg" | "html") => {
+    if (!selectedSummary) return;
+    setBusyAction(kind);
+    const result =
+      kind === "svg"
+        ? await bridge.export_flowchart_svg(selectedSummary.md_path, theme)
+        : await bridge.export_flowchart_html(selectedSummary.md_path, theme);
+    setBusyAction(null);
+    if (!result.ok) {
+      onToast(result.error ?? `Could not export the ${kind.toUpperCase()} file`);
+      return;
+    }
+    onToast(
+      kind === "svg"
+        ? "SVG diagram export written beside the summary"
+        : "Self-contained HTML diagram export written beside the summary",
+    );
   };
 
   const runSummarize = async () => {
@@ -219,8 +247,30 @@ export function DocumentStudio({
                   {pdfRunning ? "Exporting…" : "Export PDF"}
                 </Button>
               )}
+              {isFlowchart ? (
+                <>
+                  <Button
+                    size="sm"
+                    icon={<FileDown className="h-3.5 w-3.5" />}
+                    busy={busyAction === "svg"}
+                    disabled={!selectedSummary}
+                    onClick={() => exportDiagram("svg")}
+                  >
+                    Export SVG
+                  </Button>
+                  <Button
+                    size="sm"
+                    icon={<FileText className="h-3.5 w-3.5" />}
+                    busy={busyAction === "html"}
+                    disabled={!selectedSummary}
+                    onClick={() => exportDiagram("html")}
+                  >
+                    Export HTML
+                  </Button>
+                </>
+              ) : null}
               <Button size="sm" icon={<Clipboard className="h-3.5 w-3.5" />} onClick={copyMarkdown} disabled={!markdown}>
-                Copy Markdown
+                {isFlowchart && flowchartJson ? "Copy JSON" : "Copy Markdown"}
               </Button>
               <Button size="sm" icon={<FolderSearch className="h-3.5 w-3.5" />} onClick={showInFolder} disabled={!docPath}>
                 Show in Folder
@@ -312,7 +362,7 @@ export function DocumentStudio({
                 <div className="min-w-0">
                   <h3 className="text-[13.5px] font-semibold text-ink">No summary yet for this transcript</h3>
                   <p className="mt-1 text-[12px] leading-relaxed text-secondary">
-                    Generate a summary with any of the five presets. The transcript stays unchanged and the summary is written to
+                    Generate a summary with any preset. The transcript stays unchanged and the summary is written to
                     the channel's Summary folder.
                   </p>
                   <Button

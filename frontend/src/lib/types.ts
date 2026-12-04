@@ -114,6 +114,22 @@ export type DocumentResponse = {
   path: string;
   text: string;
   metadata: Record<string, string>;
+  flowchart?: boolean;
+  diagram_count?: number;
+};
+
+export type FlowchartDiagram = {
+  title: string;
+  direction?: string;
+  svg: string;
+  width: number;
+  height: number;
+};
+
+export type FlowchartRender = {
+  theme: "light" | "dark";
+  diagrams: FlowchartDiagram[];
+  malformed: boolean;
 };
 
 export type Bridge = {
@@ -140,6 +156,18 @@ export type Bridge = {
     exportPdf?: boolean,
   ): Promise<Envelope<{ started: boolean; total: number }>>;
   export_single_pdf(mdPath: string): Promise<Envelope<{ pdf_path: string }>>;
+  render_flowchart(
+    text: string,
+    theme?: "light" | "dark",
+  ): Promise<Envelope<FlowchartRender>>;
+  export_flowchart_svg(
+    mdPath: string,
+    theme?: "light" | "dark",
+  ): Promise<Envelope<{ paths: string[]; theme: "light" | "dark" }>>;
+  export_flowchart_html(
+    mdPath: string,
+    theme?: "light" | "dark",
+  ): Promise<Envelope<{ path: string; theme: "light" | "dark" }>>;
   list_presets(): Promise<Envelope<{ presets: Preset[] }>>;
   save_preset(
     presetId: string,

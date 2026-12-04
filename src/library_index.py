@@ -1,4 +1,4 @@
-"""Read-only library scanner for the v1.2 Master-Detail Library rail.
+"""Read-only library scanner for the v1.3 Master-Detail Library rail.
 
 Scans the configured ``Output/`` tree without modifying it, grouping the v1.1
 ``Transcript/`` + ``Summary/`` + ``assets/`` artifacts and legacy v1.0

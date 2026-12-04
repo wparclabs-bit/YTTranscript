@@ -186,7 +186,7 @@ class PromptManagerTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_missing_file_is_autocreated_with_five_presets(self):
+    def test_missing_file_is_autocreated_with_builtin_presets(self):
         presets = prompt_manager.load_presets()
         self.assertTrue(self.path.is_file())
         self.assertEqual([p["id"] for p in presets], list(config_manager.AI_PRESET_IDS))
@@ -195,6 +195,7 @@ class PromptManagerTests(unittest.TestCase):
             "brief": ("Executive Brief", "Brief"),
             "study": ("Deep Study Notes", "Study Notes"),
             "sop": ("Actionable SOP / Playbook", "SOP"),
+            "flowchart": ("Editorial Flowchart", "Flowchart"),
             "custom": ("Custom Prompt", "Custom"),
         }
         for preset in presets:
@@ -202,7 +203,7 @@ class PromptManagerTests(unittest.TestCase):
             self.assertIn("output language", preset["system_prompt"].lower())
             self.assertIn("indonesian", preset["system_prompt"].lower())
         payload = json.loads(self.path.read_text(encoding="utf-8"))
-        self.assertEqual(len(payload["presets"]), 5)
+        self.assertEqual(len(payload["presets"]), len(config_manager.AI_PRESET_IDS))
 
     def test_edit_save_and_reload(self):
         prompt_manager.update_preset("brief", system_prompt="CUSTOM BRIEF INSTRUCTIONS")

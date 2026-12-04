@@ -27,6 +27,13 @@ commit.
 - Family 1 layout polish: non-overlapping packed `subgraph` zones, true lane-constrained swimlanes, and a 2-row serpentine wrap for wide `process` strips.
 - App version bumped `1.3.2 -> 1.4.0` in `src/ui_bridge.py`, `frontend/package.json`, `frontend/package-lock.json`, `frontend/src/lib/mockBridge.ts`, `scripts/package_portable.py` and the bridge/packaging tests.
 
+### Portable artifact
+- Release artifact: `dist/YTTranscript-v1.4.0-Portable-win64.zip` - **76,929,795 bytes** (73.4 MiB), `testzip()` clean, 287 entries, zero user state/dev files, `bin/yt-dlp.exe` included, `README.md` present.
+- SHA-256: `4fa7b20e4b8e4036632241c5c8236bb099e8ecc933e3ccbc85b0340a023d8d6c`
+- Clean-room frozen smoke from the extracted ZIP: exit `0`, `mode:"real"`, `ready:true`, `version:"1.4.0"`, `presets:6`, `errors:[]`, portable `data/webview/`, no `error.log`.
+- Bundle audit: `editorial_svg`, `diagram_skills`, `diagram_dispatcher`, `mermaid_to_flowchart`, `flowchart_render`, `flowchart_spec` and all six `diagram_family_*` modules are present in the embedded PYZ, and `_internal/frontend/dist` is the 1.4.0 build (no `YTTranscript.spec` change was needed).
+- Prior artifacts untouched: the v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 ZIPs.
+
 ### Verification
 - `py_compile` on all `src/*.py`: OK.
 - `py -3.12 -m unittest discover -s tests -p "test*.py"`: **348/348 PASS**.
@@ -36,7 +43,7 @@ commit.
 
 ## v1.3.2 — 2026-12-04 (Released as part of v1.4.0)
 
-Patch on top of v1.3.1: the working orbit ring is now unmistakably visible and always tracks the step that is actually working, and the sidebar brand lockup shows the live app version. Not merged, tagged or pushed yet — the branch exists so the ring and badge can be verified in the running app first.
+Patch on top of v1.3.1: the working orbit ring is now unmistakably visible and always tracks the step that is actually working, and the sidebar brand lockup shows the live app version. Shipped as part of v1.4.0 on `main`.
 
 ### Fixed
 - **Ring was easy to miss and sometimes on the wrong step.** The orbit only rendered when the stage-to-stepper index happened to line up: a summary batch lit `Export PDF` while `AI Summarize` was running and dropped the ring entirely during the real PDF export (`exporting_pdf` mapped to index 3 in a 3-step stepper). Each job type now has its own `stage -> step` map (`DOWNLOAD_STAGE_INDEX`, `SUMMARY_STAGE_INDEX`) covering every stage the bridge emits, and a per-video `stage: "done"` event no longer completes the whole stepper mid-batch.

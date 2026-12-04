@@ -46,6 +46,10 @@
   --accent: #d97757;
   --accent-hover: #e48667;
   --accent-soft: rgba(217, 119, 87, 0.14);
+  /* Working orbit ring: lighter tint derived from the dark terracotta accent (#d97757). */
+  --working-orbit-base: var(--accent);
+  --working-orbit-track: color-mix(in srgb, var(--working-orbit-base) 16%, transparent);
+  --working-orbit-arc: color-mix(in srgb, var(--working-orbit-base) 70%, #ffffff 30%);
   --success: #5fa87c;
   --warning: #d9a14a;
   --danger: #dc6b63;
@@ -70,6 +74,10 @@
   --accent: #c6613f;
   --accent-hover: #b35434;
   --accent-soft: rgba(198, 97, 63, 0.1);
+  /* Working orbit ring: lighter tint derived from the light terracotta accent (#bf4520). */
+  --working-orbit-base: #bf4520;
+  --working-orbit-track: color-mix(in srgb, var(--working-orbit-base) 16%, transparent);
+  --working-orbit-arc: color-mix(in srgb, var(--working-orbit-base) 62%, #ffffff 38%);
   --success: #2e7d52;
   --warning: #b7791f;
   --danger: #c5433a;
@@ -413,6 +421,49 @@ a:focus-visible {
 }
 .timestamp-pill:hover {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* Active-working orbiting ring (pipeline stepper and other status circles) */
+.working-orbit-ring {
+  opacity: 0;
+  transform-origin: 50% 50%;
+  animation: working-orbit-spin 1.2s linear infinite;
+  animation-play-state: paused;
+  transition: opacity 200ms ease;
+  will-change: transform, opacity;
+}
+.working-orbit-ring--active {
+  opacity: 1;
+  animation-play-state: running;
+}
+.working-orbit-ring__track {
+  stroke: var(--working-orbit-track);
+}
+.working-orbit-ring__arc {
+  stroke: var(--working-orbit-arc);
+}
+@keyframes working-orbit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes working-orbit-pulse {
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .working-orbit-ring,
+  .working-orbit-ring--active {
+    animation: none;
+  }
+  .working-orbit-ring--active {
+    animation: working-orbit-pulse 2.4s ease-in-out infinite;
+  }
 }
 
 .toast-enter {

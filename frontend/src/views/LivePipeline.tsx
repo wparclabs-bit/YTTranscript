@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { JobState, LogEvent } from "../lib/types";
 import { Badge, Button, CountChip, EmptyState, IconButton } from "../components/ui";
+import { WorkingOrbitRing } from "../components/WorkingOrbitRing";
 
 type LivePipelineProps = {
   job: JobState | null;
@@ -172,19 +173,23 @@ export function LivePipeline({
           {stages.map((stage, index) => {
             const complete = finished ? job.status === "done" || index < current : index < current;
             const active = !finished && index === current;
+            const working = active && job.status === "running";
             return (
               <div key={stage.key} className="flex flex-1 items-center last:flex-none">
                 <div className="flex min-w-0 flex-col items-center gap-2">
-                  <div
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-[12px] font-semibold transition-colors duration-150 ${
-                      complete
-                        ? "border-accent bg-accent text-[#1b1310]"
-                        : active
-                          ? "border-accent bg-accent-soft text-accent ring-4 ring-accent/10"
-                          : "border-strong bg-input text-muted"
-                    }`}
-                  >
-                    {complete ? <Check className="h-4 w-4" /> : index + 1}
+                  <div className="relative h-8 w-8 shrink-0">
+                    <WorkingOrbitRing active={working} size={32} />
+                    <div
+                      className={`relative z-10 flex h-full w-full items-center justify-center rounded-full border text-[12px] font-semibold transition-colors duration-150 ${
+                        complete
+                          ? "border-accent bg-accent text-[#1b1310]"
+                          : active
+                            ? "border-accent bg-accent-soft text-accent"
+                            : "border-strong bg-input text-muted"
+                      }`}
+                    >
+                      {complete ? <Check className="h-4 w-4" /> : index + 1}
+                    </div>
                   </div>
                   <span
                     className={`max-w-[120px] text-center text-[11.5px] leading-tight ${

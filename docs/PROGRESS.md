@@ -611,3 +611,14 @@
 - **CJK retry:** any predominantly-CJK response triggers exactly one corrective retry for both English and Indonesian targets; if the retry is still CJK, a single `[WARN]` is logged and the retry output is returned - no loop.
 - **UI safety:** no frontend, bridge, settings or config-schema changes; `npm run typecheck` PASS.
 - **Verification:** `py_compile` OK (16 files); full suite **132/132 PASS** (121 + 11 new) including CJK retry for both targets, frontmatter quote stripping, end-to-end Chinese->English retry, and Indonesian prompt targeting.
+
+---
+
+## UI polish - working orbit ring on active pipeline steps - **done** (branch `feat/ui-working-ring-polish`)
+
+- **Date:** 2026-12-04. **Branch:** `feat/ui-working-ring-polish` cut from `main` at `050c570` (the requested `3876f91` was the v1.3.0 merge two commits earlier). No merge, tag, push or app-version bump.
+- **Files created:** `frontend/src/components/WorkingOrbitRing.tsx`. **Files modified:** `frontend/src/views/LivePipeline.tsx`, `frontend/src/index.css`, `docs/PROGRESS.md`.
+- **Design:** the four Live Pipeline step circles now render a shared concentric SVG orbit only while `job.status === "running"`. The ring is `+8px` in diameter (40px around the 32px circle), absolutely positioned and `pointer-events-none`, so it never affects layout; the inner circle/icon/number never rotates. Track = 16% terracotta, arc = 30% circumference in a lighter tint, 2px round cap, `1.2s linear infinite` CSS rotation with a `200ms` opacity fade. `prefers-reduced-motion: reduce` replaces rotation with a gentle 2.4s opacity pulse. The old static `ring-4` glow was removed to avoid a double ring.
+- **Tokens:** `--working-orbit-base` is `#bf4520` in Light and `var(--accent)` (`#d97757`) in Dark; `--working-orbit-track` = base mixed 16% with transparent; `--working-orbit-arc` = base mixed with white (Light: 62% base -> `#d78c75`; Dark: 70% base -> `#e4a089`).
+- **Verification:** `npm run typecheck` + `npm run build` PASS; `py_compile` OK; **230/230 PASS**; headless Edge at 1280x820 through Vite + MockBridge (Light/Dark/reduced-motion): centre delta `0`, ring box 40px, arc `34.87/116.24` (30%), stroke 2px/round, no overflow clipping, inner circle rect identical while running/paused/done, opacity `0` after pause/done, reduced-motion pulse with `transform: none`.
+- **Stop gate:** local commit only; no push, merge, tag or version bump.

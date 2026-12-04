@@ -1,23 +1,24 @@
-# Editorial Flowchart Engine — living handoff (M1 → M3.6 → v1.3.0)
+# Editorial Flowchart Engine — living handoff (M1 → M3.6 → v1.4.0)
 
-**Purpose:** let a fresh session resume this feature without re-reading the full implementation. This file is the working plan; `docs/PROGRESS.md` is the stage log and `docs/adr/0007-editorial-flowchart-engine.md` is the locked decision record.
+**Purpose:** let a fresh session resume this feature without re-reading the full implementation. This file is the working handoff for the diagram engine; [`docs/PROGRESS.md`](../PROGRESS.md) is the stage log, [`docs/adr/0007-editorial-flowchart-engine.md`](../adr/0007-editorial-flowchart-engine.md) and [`docs/adr/0008-editorial-diagram-suite-and-vector-pdf.md`](../adr/0008-editorial-diagram-suite-and-vector-pdf.md) are the locked decision records, and [`ROADMAP.md`](../../ROADMAP.md) is the forward plan (v1.5.0 diagram polish lives there).
 
-**Last updated:** 2026-12-05 — **Editorial Diagram Suite Phase 3 complete: 18/18 skills implemented** on local branch `feat/editorial-diagram-suite-p3` (Families 4–6 added, registry complete, xychart inference). Earlier: Phase 2 (Families 2–3, Family-1 polish, PDF `infer=True` parity) and Phase 1 (registry, planner, dispatcher, inline vector PDF). Before that: **M1–M3.6 complete, reserved-ID hardening included, v1.3.0 released (merge `3876f91`, annotated tag `v1.3.0`).** The `v1.3.1` patch adds the animated working orbit ring on active Live Pipeline steps.
+**Last updated:** 2026-12-05 — **v1.4.0 shipped** (`main` @ `4540189`, annotated tag `v1.4.0`): 18/18 skills implemented across six families, version bumped `1.3.2 → 1.4.0`, portable ZIP `76,929,795 B` / SHA-256 `4fa7b20e…d8d6c`, clean-room frozen smoke `mode:"real", ready:true, version:"1.4.0", errors:[]`. Earlier: Phase 3 (Families 4–6, registry complete, xychart inference), Phase 2 (Families 2–3, Family-1 polish, PDF `infer=True` parity) and Phase 1 (registry, planner, dispatcher, inline vector PDF). Before that: **M1–M3.6 complete, v1.3.0 released (merge `3876f91`)**; the `v1.3.1`/`v1.3.2` patches added the working orbit ring and the live version badge.
 
 ## Branch and base
 
 | Item | Value |
 |---|---|
-| Branch | `feat/editorial-flowchart-engine` |
+| Branch | `feat/editorial-flowchart-engine` (v1.3), `feat/editorial-diagram-suite-p1/p2/p3` (v1.4) — all merged and deleted |
 | Branched from | `main` @ `5378669` (tag `v1.2.1`) |
 | M1 commit | `7c98bcc` — schema/layout engine + ADR 0007 |
 | M2 commit | `a9baf73` — preset, prompt, codec, validation/retry |
 | M3 commit | `25208fa` — Studio viewer, vector PDF, SVG/HTML export |
 | M3.5 commit | `f80838e` — LR readability/landscape, Fit/100%, sidecars |
 | M3.6 commit | `b778019` — single-file Mermaid hybrid; reserved-ID hardening `766459a` |
-| Release prep | this commit — version `1.3.0`, docs, clean smoke probe |
-| Release state | `v1.3.1` released; `v1.2.1`/`v1.2`/`v1.1` tags immutable; `v1.3.0` tag shipped as `3876f91` |
-| Push policy | local only until the user approves |
+| v1.3.0 | merge `3876f91`, annotated tag `v1.3.0` |
+| v1.4.0 | `feat/editorial-diagram-suite-p3` merged `--no-ff` as `9ce31ef`; version bump `6cd6034`; annotated tag `v1.4.0`; checksum record `4540189` |
+| Release state | `v1.4.0` released and pushed; `v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` tags immutable |
+| Push policy | local until the user approves; `main` + `v1.4.0` were pushed on approval |
 
 ## Milestones
 
@@ -547,5 +548,6 @@ lockstep and the Phase-1/2 slot mechanics in `pdf_exporter.py` are untouched.
 
 - Never recreate a Tkinter/CustomTkinter UI.
 - No new packages; no network in tests; no secrets in fixtures/logs.
-- `v1.3.0` and `v1.3.1` are released; never move or rebuild their tags.
-- Update this file, `docs/PROGRESS.md`, and ADR 0007 at each milestone.
+- `v1.4.0`, `v1.3.2`, `v1.3.1` and `v1.3.0` are released; never move or rebuild their tags or ZIPs.
+- Update this file, `docs/PROGRESS.md`, and ADR 0007/0008 at each milestone.
+- v1.4.0 is feature-complete. The remaining visual debt (quadrant label leaders, state-machine outer gutters, dark gridline contrast, wide-diagram density, ER verb wrapping) is tracked in [`ROADMAP.md`](../../ROADMAP.md) Phase 3 — do not start it here without moving the work into that milestone.

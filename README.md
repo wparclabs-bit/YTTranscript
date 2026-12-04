@@ -4,6 +4,8 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 
 > **Release status — v1.4.0 released on `main` (merge `9ce31ef`, annotated tag `v1.4.0`).** v1.3.2, v1.3.1 and v1.3.0 shipped earlier; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
+> **Roadmap:** v1.5.0 — Editorial HTML Export, Studio Speed & Diagram Polish — is planned in [`ROADMAP.md`](ROADMAP.md). The shipped module map and data flow are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); decisions are in [`docs/adr/`](docs/adr/).
+
 ### v1.3 highlights
 
 - **Editorial Flowchart** preset: the model returns a validated `yt-flowchart-json` schema (1–2 diagrams, up to 9 nodes each); the app renders Light/Dark editorial SVGs deterministically, with automatic orientation for wide horizontal flows.
@@ -131,9 +133,9 @@ The built-in updater still verifies `yt-dlp.exe` with SHA-256 before replacing i
 
 When enabled, each successful `.md` summary is rendered **in-process** with PyMuPDF (`fitz.Story` / `fitz.Archive` / `fitz.DocumentWriter`). Styling uses the bundled `Host Grotesk`, `Carlito` (all four weights), and `JetBrains Mono` fonts — no browser, no CDN, no extra binaries.
 
-**Editorial Flowchart summaries** take a dedicated vector path: the `yt-flowchart-json` payload is rendered by the deterministic Python engine and converted SVG → PDF without rasterization, one diagram per A4 page. Pages switch to **A4 Landscape** when the diagram is wider than tall (aspect > 1.35), keeping compact horizontal flows readable; tall `TD` diagrams stay portrait. Text is selectable, there are zero embedded images, and a 9-node diagram is ≈200 KB. Any prose outside the diagram fence still renders through `Story`.
+**Editorial diagram summaries** (v1.4.0) take a dedicated vector path. Both the dedicated `yt-flowchart-json` preset and every diagram-enabled prose preset (`exhaustive`, `study`, or any saved `.md` whose Mermaid parses as one of the 18 skills) are rendered by the deterministic Python engine and converted SVG → PDF without rasterization: text is selectable, there are **zero embedded images**, and a multi-diagram summary is roughly 100–115 KB. Diagrams are placed inline in their section; the section heading and the diagram share one atomic row so a heading can never be stranded above a diagram on the next page. Pages switch to **A4 Landscape** for compact horizontal flows (aspect > 1.35) and stay portrait for tall `TD` diagrams. Any prose outside a diagram fence still renders through `Story`.
 
-Legacy Mermaid summaries keep the original path: Mermaid diagrams are requested as **PNG** from `mermaid.ink`, with `kroki.io` as fallback; on timeout, HTTP error, or invalid syntax a cleanly styled code block is embedded instead and one `[WARN]` is recorded. Each diagram title and its PNG are composited into a **single full-width 480 pt card** (white-border auto-trim, `scale=2`, title banner burned in), so a caption can never split across pages. A PDF failure never changes the `.md` summary. Warnings and errors are written lazily to `error.log` beside `YTTranscript.exe`, with API keys scrubbed.
+Only genuinely unsupported Mermaid types (`gantt`, `gitGraph`, `journey`, `pie`, `classDiagram`) or an unparseable block fall back to the legacy path: Mermaid is requested as **PNG** from `mermaid.ink`, with `kroki.io` as fallback; on timeout, HTTP error, or invalid syntax a cleanly styled code block is embedded instead and one `[WARN]` is recorded. Each legacy diagram title and its PNG are composited into a **single full-width 480 pt card** (white-border auto-trim, `scale=2`, title banner burned in), so a caption can never split across pages. A PDF failure never changes the `.md` summary. Warnings and errors are written lazily to `error.log` beside `YTTranscript.exe`, with API keys scrubbed.
 
 ---
 
@@ -163,3 +165,21 @@ The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_i
 Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.4.0: **348/348 PASS**). Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. The GitHub Actions `release.yml` workflow builds and publishes the portable ZIP from each `v*` tag.
 
 **Where is v1.4.0?** Released on `main` and tagged `v1.4.0`; the tag-triggered workflow produces `YTTranscript-v1.4.0-Portable-win64.zip`. The v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 tags and their ZIPs remain untouched.
+
+---
+
+## 9. Architecture at a glance
+
+| Layer | Modules |
+|---|---|
+| Shell | `src/main.py`, `src/web_app.py` (PyWebView window, loopback static server, smoke probe) |
+| Bridge | `src/ui_bridge.py` (every JS ↔ Python call, job spawning, events) |
+| Ingestion | `src/ytdlp_engine.py`, `src/caption_parser.py`, `src/exporters.py` |
+| Summary | `src/prompt_manager.py` (6 presets), `src/summarizer.py` (LLM, Map-Reduce, two-stage visual planner), `src/orchestration.py` (single-job lock) |
+| Diagram engine | `src/diagram_skills.py`, `src/diagram_dispatcher.py`, `src/mermaid_to_flowchart.py`, `src/editorial_svg.py`, `src/flowchart_spec.py`, `src/flowchart_render.py`, `src/diagram_family_{flow,hierarchy,structural,interaction,schema,quant}.py` |
+| Export | `src/pdf_exporter.py` (vector-native), `src/library_index.py` |
+| Studio | `frontend/src/` — `views/` (New Batch, Live Pipeline, Manual Summarize, Document Studio, Settings), `components/` (`MarkdownView`, `MermaidDiagram`, `FlowchartDiagram`, `FlowchartCard`), `lib/` (`bridge`, `types`, `mockBridge`) |
+
+**Data flow:** preset → `start_summary_batch` → `summarize_file` (planner + LLM) → portable `.md` → `export_markdown_to_pdf` → Studio viewer via `read_library_document` → `diagram_dispatcher` renders the same fence for Studio and PDF.
+
+Full detail — including the `diagram_dispatcher` seam, the Story-rasterization rationale and the atomic-slot PDF pipeline — is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). The v1.5.0 `src/html_exporter.py` will reuse the same seam.

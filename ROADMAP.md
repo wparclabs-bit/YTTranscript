@@ -1,0 +1,244 @@
+# ROADMAP — YTTranscript
+
+**Canonical roadmap.** `docs/ROADMAP.md` (the pre-v1.4 plan) now forwards here; the projects that plan described but never scheduled are preserved under [Deferred backlog](#deferred-backlog).
+
+| Item | Value |
+|---|---|
+| Current release | **v1.4.0** (`main` @ `4540189`, annotated tag `v1.4.0` on `6cd6034`) |
+| Next milestone | **v1.5.0 — Editorial HTML Export, Studio Speed & Diagram Polish** |
+| Test baseline | **348/348** (`py -3.12 -m unittest discover -s tests -p "test*.py"`) |
+| Runtime rule | 100% pure Python at runtime — no Node, Deno, browser, ffmpeg or network dependency for rendering or export |
+| Tag rule | `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+
+---
+
+## Current release baseline — v1.4.0 (shipped)
+
+v1.4.0 completes the **offline editorial diagram suite**. A summary that asks for a diagram keeps
+portable standard Mermaid in the `.md`, while the app renders the same fence as deterministic,
+pure-Python vector SVG in the Document Studio and in the PDF.
+
+### What shipped
+
+- **18 diagram skills across 6 layout families**, all rendered offline in pure Python:
+  - **Flow** — `flowchart`, `architecture`, `swimlane`, `dp_integration`, `process`, `procedure_chart`
+  - **Hierarchy & Radial** — `tree`, `concept_map`, `fishbone`, `treemap`
+  - **Structural & Cyclic** — `layer_stack`, `flywheel`
+  - **Interaction & Lifecycle** — `sequence`, `state_machine`
+  - **Relational Schema** — `er_schema`
+  - **Quantitative Axis & Matrix** — `xy_chart`, `line_chart`, `quadrant`
+- **Two-stage transcript visual planner.** For the `exhaustive` and `study` presets a compact
+  planner call chooses 0–4 diagrams by length and content, then only the chosen skills' rules are
+  injected into the summary prompt. The `.md` stays portable Mermaid plus a `%% editorial: <skill>`
+  comment, so Obsidian and GitHub render it with zero plugins.
+- **MuPDF vector-native PDF export.** Editorial diagrams are placed inline in their own section as
+  true vector art (0 raster images, selectable text) through a reserved single-cell table slot and
+  a `show_pdf_page` overlay pass; the heading and diagram share one atomic row, so a heading can
+  never strand above a diagram on the next page. Font subsetting keeps a multi-diagram summary at
+  roughly 100–115 KB.
+- **Studio/PDF parity.** PDF export infers editorial diagrams exactly like the Studio, so older
+  saved `.md` flowcharts upgrade to vector on load and export, falling back to Mermaid only when a
+  block cannot be parsed or its type is unsupported (`gantt`, `gitGraph`, `journey`, `pie`,
+  `classDiagram`).
+- **Dedicated `yt-flowchart-json` preset preserved.** `MAX_NODES = 9`, `MAX_DIAGRAMS = 2`, repair
+  and canonicalisation unchanged; the hybrid Obsidian `.md` (Mermaid preview above a collapsed JSON
+  source) is untouched.
+- **Release artifact.** `dist/YTTranscript-v1.4.0-Portable-win64.zip` — 76,929,795 bytes,
+  SHA-256 `4fa7b20e4b8e4036632241c5c8236bb099e8ecc933e3ccbc85b0340a023d8d6c`, verified with a
+  clean-room frozen `--smoke 4.5`.
+
+### v1.4.0 architecture
+
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the module map and data flow, and
+[`docs/adr/0008-editorial-diagram-suite-and-vector-pdf.md`](docs/adr/0008-editorial-diagram-suite-and-vector-pdf.md)
+for the decision record.
+
+---
+
+## Upcoming milestone — v1.5.0
+
+**Theme:** Editorial HTML Export, Studio Speed & Diagram Polish.
+
+**Goal:** publish a summary as a single, self-contained, offline `.html` reader; remove the
+per-diagram bridge round-trip cost in Studio; and pay down the visual debt recorded during v1.4.0.
+
+---
+
+### Phase 1 — Standalone Editorial HTML Exporter (headline feature)
+
+**Scope.** A new exporter turns one summary `.md` into one portable `.html` file with inline CSS,
+minimal inline vanilla JS, and inline vector `<svg>` diagrams. No CDN, no `http://`/`https://`
+references in the output, ever.
+
+**Files**
+
+| Path | Change |
+|---|---|
+| `src/html_exporter.py` | **new** — Markdown → HTML, theme tokens, TOC, copy buttons, inline SVGs |
+| `src/ui_bridge.py` | **new** `UiBridge.export_markdown_to_html(md_path, theme="light")` |
+| `src/config_manager.py` | optional `ai_export_html` setting (default off) in the config schema |
+| `src/summarizer.py` / `src/orchestration.py` | optional auto-export alongside the `.md` when the setting is on |
+| `frontend/src/lib/types.ts` | `ExportHtmlResult`, new `Bridge` method signature |
+| `frontend/src/lib/bridge.ts` | `export_markdown_to_html` client call |
+| `frontend/src/lib/mockBridge.ts` | mock result + seeded document coverage |
+| `frontend/src/views/DocumentStudio.tsx` | **Export HTML** button, Save dialog, "Open in Browser / Show in Folder" toast |
+| `frontend/src/views/SettingsModal.tsx` | "Also export HTML" toggle |
+| `tests/test_html_export.py` | **new** — exporter + bridge contract tests |
+
+**Checklist**
+
+- [ ] `src/html_exporter.py` exposes `export_markdown_to_html(md_path, theme, destination=None)` returning a result object mirroring `PdfExportResult` (`ok`, `path`, `message`).
+- [ ] Output is one file with inline `<style>` and inline `<script>` only; zero `http://` or `https://` substrings except the video's own source URL, which is rendered as display text with a `rel="noreferrer noopener"` link.
+- [ ] Every ```` ```mermaid ```` fence is rendered through `src/diagram_dispatcher.render_mermaid_editorial_svg()`; unsupported types fall back to a styled `<pre>` of the source (never raw Mermaid text in the body).
+- [ ] Theme support: `:root` light tokens plus `[data-theme="dark"]` overrides, `prefers-color-scheme` default, `localStorage` persistence, and a toggle button. Diagram SVGs are theme-aware (regenerated per theme or paired light/dark slots — **no CSS `filter: invert()`**).
+- [ ] `@media print`: force the light editorial palette, hide the toggle/TOC/copy chrome, and apply `break-inside: avoid` to headings and diagram `<figure>` wrappers.
+- [ ] Reader ergonomics: collapsible TOC sidebar built from `##`/`###`, smooth anchor scrolling, metadata header (title, channel, date, source URL, export timestamp, preset), and one-click copy on every code block.
+- [ ] All writes go through `exporters._fitted_path()` + `config_manager.atomic_write_text()`, stay inside the configured `Output/` root, and never touch the source `.md`.
+- [ ] Bridge method validates the source path with `library_index.read_document()` and returns the standard `{"ok", "data"}` envelope.
+
+**Exit gate**
+
+> All 18 skills **and** legacy flowcharts render into `.html` with **zero raw Mermaid fallback
+> text** in the body and **zero external network URLs** (asserted by scanning the generated file).
+
+---
+
+### Phase 2 — Studio performance & unified export experience
+
+**Scope.** One bridge call per document instead of one per diagram, one consolidated Export menu,
+and quick exports from the library rail.
+
+**Files**
+
+| Path | Change |
+|---|---|
+| `src/ui_bridge.py` | **new** `render_mermaid_editorial_batch(items, theme)` — one call, N diagrams |
+| `frontend/src/lib/{types,bridge,mockBridge}.ts` | batch signature + mock |
+| `frontend/src/components/MarkdownView.tsx` | collect fences and issue a single batch request |
+| `frontend/src/views/DocumentStudio.tsx` | unified **Export** menu: PDF / HTML / Markdown / Bundle |
+| `frontend/src/components/Rail.tsx` | per-item quick "Export HTML" / "Export PDF" actions |
+| `frontend/src/components/FlowchartCard.tsx` | hover toolbar: **Copy SVG**, **Save .svg**, **View Source** |
+| `src/exporters.py` | bundle writer (`.md` + `.html` + `.pdf`) with one validated destination folder |
+| `tests/test_diagram_suite_p4.py` | **new** — batch endpoint + bundle parity tests |
+
+**Checklist**
+
+- [ ] `render_mermaid_editorial_batch` accepts `[{id, source}]` and returns `{results: [{id, supported, skill, svg, width, height}]}`, preserving input order and never raising on one bad fence.
+- [ ] `MarkdownView` issues exactly **one** bridge call per rendered document and distributes results to each `FlowchartDiagram`/`FlowchartCard`.
+- [ ] Export menu writes PDF, HTML, Markdown and Bundle from one place; Bundle writes all three into a chosen folder and reports the folder via the existing result-location event.
+- [ ] Rail quick actions work without opening Studio and respect the single-job lock.
+- [ ] `FlowchartCard` hover toolbar copies/saves the **current theme** SVG and opens a read-only source view.
+- [ ] No regression: the dedicated `yt-flowchart-json` viewer and the Mermaid fallback still work.
+
+**Exit gate**
+
+> A **10-diagram** document resolves in **1 bridge call**, and **Export Bundle** writes consistent
+> `.md`, `.html` and `.pdf` outputs (identical diagram counts, one folder, atomic writes).
+
+---
+
+### Phase 3 — Diagram engine craft polish (v1.4.0 visual debt)
+
+**Scope.** Fix the five known visual edge cases recorded at the end of v1.4.0.
+
+**Files**
+
+| Path | Change |
+|---|---|
+| `src/diagram_family_quant.py` | quadrant leader lines into open margin slots; dark gridline contrast |
+| `src/diagram_family_interaction.py` | state-machine outer-gutter back-edges; compact 6+ participant sequences |
+| `src/diagram_family_flow.py` | wrapped/stacked fallback for wide grouped `dp_integration` |
+| `src/diagram_family_schema.py` | long relationship-verb pills inside the 64px gutter; `+N more` truncation |
+| `tests/test_diagram_polish_v15.py` | **new** — regression suite for all five cases |
+
+**Checklist**
+
+- [ ] **Quadrant labels** (`src/diagram_family_quant.py`): when direct placement candidates are exhausted, draw a hairline leader to an open margin slot instead of dropping the label; assert every point keeps a visible label.
+- [ ] **State-machine back-edges** (`src/diagram_family_interaction.py`): route multi-rank return transitions through dedicated outer left/right gutters so no connector crosses an intermediate state card.
+- [ ] **Dark-mode gridlines** (`src/diagram_family_quant.py`): raise gridline contrast from ~35% to ~50–55% of `hairline`; verify in the Studio dark theme (PDF stays light).
+- [ ] **Density fallbacks** (`src/diagram_family_interaction.py`, `src/diagram_family_flow.py`): compact/wrapped layouts for 6+ participant sequences and wide grouped pipelines, keeping natural width ≤ 840px.
+- [ ] **ER polish** (`src/diagram_family_schema.py`): wrap long relationship verbs inside the 64px gutter and make `+N more` deterministic when attributes exceed the 8-row cap.
+- [ ] Every change keeps the invariants: valid XML, no `<script>`/`<foreignObject>`/`<marker>`/`dominant-baseline`, one accent, 0 raster images through MuPDF.
+
+**Exit gate**
+
+> The expanded visual-regression suite covers **all five** edge cases in **Light and Dark** across
+> **Studio, HTML and PDF**.
+
+---
+
+### Phase 4 — Cross-format parity verification & v1.5.0 release
+
+**Scope.** Prove Studio, HTML and PDF agree on the same document, then run the release chain.
+
+**Files**
+
+| Path | Change |
+|---|---|
+| `tests/test_release_parity.py` | **new** — shared golden corpus across all three renderers |
+| `src/ui_bridge.py`, `frontend/package.json`, `frontend/package-lock.json`, `frontend/src/lib/mockBridge.ts`, `scripts/package_portable.py`, `tests/test_stage_v12_bridge.py`, `tests/test_stage_v12_packaging.py` | version bump `1.4.0` → `1.5.0` |
+| `CHANGELOG.md`, `README.md`, `docs/PROGRESS.md`, this file | release records |
+
+**Checklist**
+
+- [ ] A shared golden Markdown corpus (all 18 skills + legacy flowchart + plain prose) is rendered through the Studio bridge, `src/html_exporter.py` and `src/pdf_exporter.py`; assert identical diagram counts, **0** raster images in the PDF, and **0** external assets in the HTML.
+- [ ] `py_compile`, the full unit suite, `npm run typecheck` and `npm run build` pass on the release commit.
+- [ ] Version bumped to `1.5.0` in every version-bearing file, and `CHANGELOG.md` records the release.
+- [ ] Mandatory local release chain (below) completes and the SHA-256 is recorded in `CHANGELOG.md`.
+- [ ] `README.md` "Release status", "Where is v1.5.0?" and the ZIP names are updated; `docs/PROGRESS.md` gets the release row.
+- [ ] Merge `--no-ff` into `main`, create the annotated tag, push `main` + tag, and publish the artifact to the GitHub Release.
+
+**Exit gate**
+
+> The golden corpus passes on all three renderers, the mandatory release chain is green, and the
+> tagged artifact is published with its checksum.
+
+---
+
+## Deferred backlog
+
+Carried forward from the pre-v1.4 plan (`docs/ROADMAP.md` history). **Not scheduled** — pick one
+only after v1.5.0 ships, and write an ADR before implementation.
+
+- **No-caption audio transcription.** When YouTube has no manual/original automatic captions,
+  optionally acquire audio and transcribe through an OpenAI-compatible Whisper endpoint (OpenAI,
+  Groq) using the configured key. Local Whisper only if it stays portable (ADR first; no CUDA).
+- **Local media drag-and-drop.** `.mp3`, `.mp4`, `.m4a`, `.wav` through the same
+  transcription → summary → PDF pipeline, without `ffmpeg` (decoder decision in an ADR).
+- **Multi-video meta-summary.** Select 2–10 library items or a playlist and synthesise one
+  comparison or master guide with per-source citations under `Output/<Channel or Meta>/Summary/`.
+- **Obsidian / Notion export.** Vault-ready folder with frontmatter and backlinks; Notion pages via
+  a user-supplied integration token stored only in portable config. Preview before writing.
+- **Watched channels / playlists sync.** Persist sources and a `data/sync_state.json` marker; fetch
+  only uploads newer than the last run, still capped at 10 videos per run with the shared lock.
+- **In-app update checker + preset packs.** GitHub Releases check with release notes (never
+  auto-install), and JSON preset-pack export/import with schema version and merge strategies.
+
+---
+
+## Mandatory release chain (every release)
+
+A release is only finished when **all** of these run locally, in order, on the release commit:
+
+1. `cd frontend; npm run build` — `frontend/dist` must match the release version.
+2. `py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec`.
+3. `py -3.12 scripts/package_portable.py` — writes `dist/YTTranscript-v<version>-Portable-win64.zip`.
+4. Clean-room frozen smoke: extract the ZIP outside the repo and run
+   `YTTranscript.exe --smoke 4.5 --smoke-out smoke.json`; require exit `0`, `mode:"real"`,
+   `ready:true`, the release `version`, `errors:[]`, a portable `data/webview/`, and no `error.log`;
+   delete `smoke.json` afterwards.
+5. Record the artifact filename, byte size and `Get-FileHash -Algorithm SHA256` value in
+   `CHANGELOG.md`, and confirm the prior ZIPs were left untouched.
+6. Commit and push `main`; move the release tag **only** if `YTTranscript.spec` had to change.
+
+---
+
+## How to start a milestone
+
+1. **Branch from `main`:** `git checkout main` → `git checkout -b feat/v1.5-html-export`. Never reuse a released branch and never move a tag.
+2. **Record the baseline:** run the unit suite and the frontend checks; note the count in `docs/PROGRESS.md`.
+3. **Write the plan:** add the stage breakdown and a "Resume here" line to `docs/PROGRESS.md` before coding.
+4. **Strict TDD:** write the failing test first (red), implement the minimum (green), then refactor. One stage per commit; verify `py_compile`, imports, backend tests, and `tsc --noEmit` + `vite build`.
+5. **Keep the invariants:** offline frontend (no CDN), portable storage under `app_root()`, bundled assets from `sys._MEIPASS`, secret scrubbing, the single-job lock, sequential 10-capped anti-429 fetching, native-language captions, and the editorial SVG invariants (no `<script>`, `<foreignObject>`, `<marker>` or `dominant-baseline`; one accent; 0 raster images through MuPDF).
+6. **Package and smoke:** see the mandatory release chain above.
+7. **Close:** update `CHANGELOG.md`, `README.md`, `docs/PROGRESS.md` and this roadmap; merge `--no-ff`, re-run the suite on `main`, then tag.

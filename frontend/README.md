@@ -1,6 +1,7 @@
-# YT Studio — v1.3 Frontend
+# YT Studio — v1.4 Frontend
 
-Warm editorial React shell for the PyWebView bridge (`src/ui_bridge.py`).
+Warm editorial React shell for the PyWebView bridge (`src/ui_bridge.py`). Offline by design: fonts,
+icons and Mermaid are bundled, and there are no remote font, icon or script URLs.
 
 ## Commands
 
@@ -14,10 +15,6 @@ npm run build      # tsc --noEmit + vite build -> frontend/dist
 
 `vite.config.ts` sets `base: "./"` so `frontend/dist/index.html` loads from the bundled app or a local file server.
 
-## Offline assets
-
-All fonts are copied from the repo's `assets/fonts/` into `src/assets/fonts/` and bundled by Vite. There are **no remote font, icon or script URLs**; icons come from the bundled `lucide-react` package and Mermaid is bundled locally.
-
 ## Bridge modes
 
 - **Desktop (live):** after `pywebviewready`, `window.pywebview.api` is used and `window.__ytEvent` feeds `job_state`, `log` and `library_updated` events. Run the built app with:
@@ -25,9 +22,21 @@ All fonts are copied from the repo's `assets/fonts/` into `src/assets/fonts/` an
   py -3.12 src/web_app.py
   ```
   `web_app.py` serves `frontend/dist` from a loopback HTTP server (correct MIME types for ES modules, fonts and Mermaid lazy imports), pins storage to `data/webview`, and opens the native 1280×820 window.
-- **Browser/dev:** when PyWebView is absent, `src/lib/mockBridge.ts` provides 4 seeded library items (including an Indonesian export guide with Mermaid/tables/timestamps, an editorial-flowchart summary, and a legacy v1.0 item), all 6 presets, all 16 config keys, and simulated download/summary/update/AI jobs.
+- **Browser/dev:** when PyWebView is absent, `src/lib/mockBridge.ts` provides **five** seeded library items (including an Indonesian export guide with Mermaid/tables/timestamps, an editorial-flowchart summary, and a legacy v1.0 item), all 6 presets, all 16 config keys, and simulated download/summary/update/AI jobs.
 - **Dev URL:** `py -3.12 src/web_app.py --dev-url http://localhost:5173` (run `npm run dev` first).
 - **Roundtrip smoke:** `py -3.12 src/web_app.py --smoke 3.5` loads the real `dist`, waits for the real bridge, and prints `SMOKE_PROBE:{...}` (mode/ready/version/presets/library/configKeys/errors).
+
+## Diagram rendering (v1.4.0)
+
+| Component | Role |
+|---|---|
+| `components/MarkdownView.tsx` | Markdown renderer; routes `language-yt-flowchart-json` to the dedicated viewer and `language-mermaid` to the editorial-first viewer; strips the Obsidian hybrid chrome (preview markers, sidecar images, `<details>` wrapper) |
+| `components/MermaidDiagram.tsx` | Calls `bridge.render_mermaid_editorial(chart, theme)`; on `supported: true` renders the returned SVG in the shared card, otherwise falls back to the bundled `mermaid` package unchanged |
+| `components/FlowchartDiagram.tsx` | Dedicated `yt-flowchart-json` viewer via `bridge.render_flowchart` |
+| `components/FlowchartCard.tsx` | Shared editorial card: `isSafeSvg` guard, Fit / 100 % zoom, theme-aware frame |
+
+Both viewers ask Python for the SVG (no pre-rendered assets), so Light/Dark theme swaps re-render
+with the correct editorial tokens.
 
 ## Audit URL parameters
 
@@ -45,5 +54,6 @@ Example: `http://127.0.0.1:4173/?view=document&theme=light`.
 
 ## Notes
 
-- `src/gui.py` (v1.1 CustomTkinter) is intentionally untouched until the Stage 4 cutover.
 - The WebView2 profile is pinned to `<app_root>/data/webview` by `src/web_app.py`; nothing is written to `%APPDATA%` or `%LOCALAPPDATA%`.
+- `frontend/dist` is built with `npm run build` and bundled by `YTTranscript.spec`; rebuild it before every release (see the mandatory release chain in [`../ROADMAP.md`](../ROADMAP.md)).
+- v1.5.0 will add a single-file HTML export (`src/html_exporter.py`, `bridge.export_markdown_to_html`) and a batched diagram render call; see [`../ROADMAP.md`](../ROADMAP.md) Phases 1–2.

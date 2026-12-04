@@ -1,0 +1,237 @@
+# ARCHITECTURE — YTTranscript v1.4.0
+
+**Status:** current shipped architecture (`main` @ `4540189`, tag `v1.4.0`). Forward plan lives in
+[`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage history in
+[`PROGRESS.md`](PROGRESS.md).
+
+---
+
+## 1. Runtime shape
+
+```
+YTTranscript.exe (PyInstaller onedir)
+├── src/main.py            entry point → web_app.run(argv)
+├── src/web_app.py         PyWebView window, loopback static server, smoke probe
+├── src/ui_bridge.py       UiBridge — every JS ↔ Python call
+├── src/*.py               pure-Python backend (no Node, no browser, no ffmpeg)
+├── _internal/frontend/dist   built React Studio (offline, no CDN)
+├── assets/fonts/*.ttf     Host Grotesk, Carlito ×4, JetBrains Mono
+├── bin/yt-dlp.exe         external, swappable engine
+└── data/ Output/          portable writable state (never %APPDATA%, never the registry)
+```
+
+- **Shell:** PyWebView 6.2.1 (`edgechromium`) + React 18 / TypeScript / Tailwind.
+- **Bridge:** `window.pywebview.api` is the `UiBridge` instance; the native window stays private as
+  `_window`. Events (`job_state`, `log`, `library_updated`) are pushed through `UiBridge.emit`.
+- **Storage:** everything resolves from `config_manager.app_root()` — next to `YTTranscript.exe`
+  when frozen, the repo root in dev. Bundled read-only assets resolve from `sys._MEIPASS`.
+
+---
+
+## 2. Module map
+
+### Shell & infrastructure
+
+| Module | Responsibility |
+|---|---|
+| `src/main.py` | Entry point, DPI awareness, private font registration, crash guard |
+| `src/web_app.py` | Window creation, loopback static server for `frontend/dist`, WebView2 profile at `data/webview/`, `--smoke` / `--dev-url` probes |
+| `src/ui_bridge.py` | The whole public API surface (see §6), job spawning, stage/event emission |
+| `src/config_manager.py` | `app_root()`, config schema + normalisation, `atomic_write_text`, archive, prompt/archive paths, temp cleanup |
+| `src/orchestration.py` | `JobController` single-job lock, cooldown windows, `run_post_download_ai` |
+| `src/error_log.py` / `src/secret_safety.py` | Lazy, scrubbed `error.log`; API-key redaction used by every logger |
+
+### Ingestion
+
+| Module | Responsibility |
+|---|---|
+| `src/ytdlp_engine.py` | URL/playlist parsing, metadata, caption-track selection (manual → original automatic), `yt-dlp` invocation with anti-429 flags |
+| `src/caption_parser.py` | json3/VTT parsing, non-speech stripping, chapter buckets, paragraph assembly, `[MM:SS]` helpers |
+| `src/exporters.py` | Transcript/summary path building (`_fitted_path`), Markdown rendering, thumbnail download, atomic `write_all`, `save_flowchart_svgs` |
+
+### Summarisation
+
+| Module | Responsibility |
+|---|---|
+| `src/prompt_manager.py` | Six built-in presets (`BUILTIN_PROMPTS_VERSION = 7`), edit/reset/persist `data/prompts.json`, `is_flowchart_preset` |
+| `src/summarizer.py` | OpenAI-compatible client, language retry, Map-Reduce, the **two-stage visual planner** (`plan_diagrams`), flowchart JSON retry, `summary_metadata` readers |
+| `src/library_index.py` | Read-only library scan, document reads with output-root validation, thumbnail data URLs |
+
+### Editorial diagram engine (v1.4.0)
+
+| Module | Responsibility |
+|---|---|
+| `src/diagram_skills.py` | Registry of **18 skills** (`id`, `name`, `family`, `implemented`, `triggers`, `mermaid_kind`, `prompt_rules`), planner trigger table, selective rule injection |
+| `src/editorial_svg.py` | Shared visual system: `ThemeTokens` (`LIGHT`/`DARK`), `TextMeasurer`, `svg_open`/`svg_header`, `draw_arrowhead`, `draw_rounded_ortho_path`, `draw_label_pill`, `draw_text_lines`, `draw_rect`, geometry primitives |
+| `src/diagram_dispatcher.py` | **The render seam**: `detect_editorial_skill`, `can_render_editorial`, `parse_mermaid_for_skill`, `render_mermaid_editorial_svg`; family dispatch + `xychart` inference |
+| `src/mermaid_to_flowchart.py` | Plain Mermaid → Flowchart-Spec dict parser (shapes, edge labels, `subgraph` groups, `classDef` focal, ≤12 nodes); `strip_mermaid_decorations` |
+| `src/flowchart_spec.py` | Flowchart JSON v1 schema, deterministic repair, canonical codec (`yt-flowchart-json`), `flowchart_markdown` hybrid, `diagram_to_mermaid` |
+| `src/flowchart_render.py` | Family-1 layout engine (Sugiyama-style) + SVG emitter; `RENDER_STYLES`, `MAX_NODES = 9`, `MAX_DIAGRAMS = 2` for the dedicated preset |
+| `src/diagram_family_flow.py` | Zone-packed `architecture`/`dp_integration`, lane-constrained `swimlane`, 2-row serpentine `process` |
+| `src/diagram_family_hierarchy.py` | `tree` (Reingold–Tilford), `concept_map` (mindmap/flowchart), `fishbone` (subgraph/`ishikawa`), squarified `treemap` |
+| `src/diagram_family_structural.py` | `layer_stack` (grouped tiers or linear) and `flywheel` (elliptical cycle, tangent arrowheads) |
+| `src/diagram_family_interaction.py` | `sequence` (participants, notes, `loop`/`alt` frames, `autonumber`) and `state_machine` (`[*]` dot/bullseye, bidirectional offsets, LR→TB auto-wrap) |
+| `src/diagram_family_schema.py` | `er_schema`: entity cards, PK/FK/UK tags, explicit crow's-foot glyphs, grid packing |
+| `src/diagram_family_quant.py` | Shared `xychart-beta` parser (1-2-5 ticks), peak-accented bars, multi-series trends, quadrant matrix |
+
+### Export
+
+| Module | Responsibility |
+|---|---|
+| `src/pdf_exporter.py` | Pure-Python PDF: Story for prose, **vector slots** for editorial diagrams, PNG Mermaid fallback, header block, atomic save |
+| `src/updater.py` | `yt-dlp.exe` version check, SHA-256 verification, atomic replace |
+
+### Frontend (`frontend/src`)
+
+| Path | Responsibility |
+|---|---|
+| `App.tsx` | Shell, theme, view routing, event subscription |
+| `views/NewBatch.tsx`, `views/LivePipeline.tsx`, `views/ManualSummarize.tsx`, `views/DocumentStudio.tsx`, `views/SettingsModal.tsx` | The five Studio surfaces |
+| `components/MarkdownView.tsx` | Markdown renderer; routes `language-yt-flowchart-json` and `language-mermaid`; strips hybrid chrome |
+| `components/MermaidDiagram.tsx` | Editorial-first viewer: asks the bridge, falls back to bundled Mermaid (`mermaid@^11`) |
+| `components/FlowchartDiagram.tsx` | Dedicated `yt-flowchart-json` viewer |
+| `components/FlowchartCard.tsx` | Shared editorial card (Fit / 100 %, safe-SVG check) |
+| `components/{Rail,WorkingOrbitRing,ui}.tsx` | Library rail, working ring, design-system primitives |
+| `lib/{bridge,types,mockBridge,mockData}.ts` | `RealBridge` over `pywebview.api`, typed contract, offline mock bridge + fixtures |
+
+---
+
+## 3. End-to-end data flow
+
+```
+Preset selection (6 presets)
+   │
+   ▼
+UiBridge.start_summary_batch(paths, preset_id, …)
+   │  acquires the single JobController lock, spawns a worker
+   ▼
+summarizer.summarize_file()
+   ├─ parse_transcript_markdown()          → title / channel / date / language / body
+   ├─ build_summary_path()                 → Output/<Channel>/Summary/<date> - <title> [Tag].md
+   ├─ [exhaustive|study] plan_diagrams()   → 0-4 skills chosen from the 18-skill registry
+   ├─ LLM call(s)                          → prose Markdown (single pass or Map-Reduce)
+   └─ flowchart preset only                → Flowchart JSON v1 → encode_flowchart_payload()
+   ▼
+_summary_markdown()  (header + body)  →  atomic_write_text(.md)
+   ▼
+pdf_exporter.export_markdown_to_pdf()    (optional / on demand)
+   ▼
+Document Studio: read_library_document() → MarkdownView → diagram viewer
+   ▼
+Export actions: Export PDF · Export SVG · Export HTML (per-diagram) · Copy JSON / Markdown
+```
+
+**Portable Markdown contract.** Every prose summary keeps standard Mermaid. When the planner picks
+a skill, the fence carries a comment on line 1:
+
+````markdown
+```mermaid
+%% editorial: architecture
+flowchart TD
+  subgraph edge [Client Edge]
+    A["Browser"] --> B["CDN"]
+  end
+```
+````
+
+Obsidian and GitHub ignore the comment and render the Mermaid; YT-Transcript reads it and draws the
+matching editorial vector SVG. The dedicated `Editorial Flowchart` preset instead emits the
+`yt-flowchart-json` fence, which is unchanged since v1.3.
+
+---
+
+## 4. The render seam (`diagram_dispatcher`)
+
+Both the Studio and the PDF call **one** function, so they can never disagree about which fences
+are editorial:
+
+```python
+detect_editorial_skill(source, *, infer=True)  # directive first, then header inference
+can_render_editorial(source, *, infer)         # implemented skill only
+render_mermaid_editorial_svg(source, theme, title)
+    → {"skill", "title", "direction", "svg", "width", "height"} | None
+```
+
+| Family | Skills | Renderer |
+|---|---|---|
+| 1 | `flowchart`, `architecture`, `swimlane`, `dp_integration`, `process`, `procedure_chart` | `mermaid_to_flowchart` → `flowchart_render` (style variants) |
+| 2 | `tree`, `concept_map`, `fishbone`, `treemap` | `diagram_family_hierarchy.render` |
+| 3 | `layer_stack`, `flywheel` | `diagram_family_structural.render` |
+| 4 | `sequence`, `state_machine` | `diagram_family_interaction.render` |
+| 5 | `er_schema` | `diagram_family_schema.render` |
+| 6 | `xy_chart`, `line_chart`, `quadrant` | `diagram_family_quant.render` |
+
+Header inference also covers a bare `xychart-beta`: **line-only** data resolves to `line_chart`,
+anything with a `bar` series to `xy_chart`. `gantt`, `gitGraph`, `journey`, `pie` and `classDiagram`
+return `None`, so callers fall back to the bundled Mermaid preview (Studio) or the PNG path (PDF).
+
+**Inference policy.** `UiBridge` and PDF export both use `infer=True`, so an older saved `.md`
+upgrades to editorial vector on load/export. `build_html()` keeps the strict opt-in
+(`editorial_mermaid=False`) for the legacy Mermaid-PNG pipeline, and
+`export_markdown_to_pdf(..., editorial_mermaid=False)` pins it explicitly in tests.
+
+---
+
+## 5. Vector-native PDF export
+
+`pymupdf.Story` **rasterizes** an inline `<svg>` (and an `<img src="*.svg">`) into a bitmap, which is
+why the v1.3 M1 probe produced 4.4 MB files and multi-page splits. v1.4.0 avoids Story for diagrams:
+
+1. `build_html_document()` walks the ```` ```mermaid ```` fences. A fence that
+   `can_render_editorial()` accepts is replaced by a **reserved single-cell table slot** with a
+   6 pt white anchor inside; the section heading is moved into the same row so the two can never be
+   separated by a page break.
+2. Story renders the prose around the slots and paginates normally.
+3. `_place_editorial_slots()` finds each anchor, redacts the invisible marker text
+   (`images=NONE, graphics=NONE, text=REMOVE`), and overlays the SVG-derived PDF with
+   `page.show_pdf_page(rect, diagram_pdf, 0, keep_proportion=True)` — true vector, 0 raster images.
+4. `_finalise_slots()` runs `Document.subset_fonts()` before the compact save, which is what keeps a
+   three-diagram document near 100 KB instead of ~780 KB.
+
+The dedicated `yt-flowchart-json` preset keeps its own path (`_export_flowchart_pdf`): a native
+base-14 header block plus one vector page per diagram, with A4 landscape when the diagram aspect
+exceeds 1.35. Legacy Mermaid still uses the PNG path (`mermaid.ink` → `kroki.io` → styled code
+fallback) only when the block is unsupported or malformed.
+
+---
+
+## 6. Bridge surface (`UiBridge`)
+
+| Group | Methods |
+|---|---|
+| Bootstrap / settings | `get_bootstrap`, `save_settings`, `report_probe` |
+| Download | `inspect_urls`, `start_download_batch`, `toggle_pause_download`, `cancel_active_job` |
+| Summarise | `discover_transcripts_from_paths`, `start_summary_batch`, `test_ai_connection`, `fetch_ai_models` |
+| Presets | `list_presets`, `save_preset`, `reset_preset`, `reset_all_presets` |
+| Library / Studio | `get_library`, `read_library_document`, `get_thumbnail_data_url` |
+| Diagrams | `render_flowchart`, `render_mermaid_editorial`, `export_flowchart_svg`, `export_flowchart_html` |
+| Export | `export_single_pdf` |
+| Shell / OS | `open_output_folder`, `open_result_folder`, `open_archive_file`, `open_path`, `reveal_in_explorer`, `open_external_url`, `read_clipboard`, `pick_url_txt_file`, `pick_cookies_file`, `pick_transcript_files`, `pick_transcript_folder` |
+| Maintenance | `update_ytdlp`, `clear_archive`, `emit`, `set_window`, `shutdown` |
+
+Every method returns the `{"ok": bool, "data"?: …, "error"?: str}` envelope and every path argument
+is validated against the configured `Output/` root (or an explicitly picked root) before reading or
+writing.
+
+---
+
+## 7. Invariants (non-negotiable)
+
+- **Offline UI:** zero CDN fonts/scripts/styles; Mermaid, fonts and assets are bundled.
+- **Portable storage:** no `%APPDATA%`, `LocalAppData`, `ProgramData` or registry writes.
+- **Secret safety:** API keys and bearer tokens never reach logs, events, `job_state` or `error.log`.
+- **Single job:** one `JobController` lock across downloads, summaries, PDF/HTML export, transcription, sync and `yt-dlp` updates.
+- **Anti-429:** sequential processing, 10-video cap, archive skip, `--sleep-requests 1.5 --sleep-subtitles 5`, randomized 45–75 s cooldown, halt-and-notify on 429.
+- **Pure-Python export:** no `ffmpeg`, Node, Deno, Playwright or browser at runtime.
+- **Editorial SVG invariants:** no `<script>`, `<foreignObject>`, `<marker>` or `dominant-baseline`; explicit polygon arrowheads; numeric baselines; one accent per diagram; valid XML; 0 raster images through MuPDF; natural width ≤ 840 px.
+
+---
+
+## 8. Planned for v1.5.0 (not yet implemented)
+
+`src/html_exporter.py` is the next architectural addition. It shares the same seam
+(`diagram_dispatcher.render_mermaid_editorial_svg`) and the same output-root validation as the PDF
+exporter, producing a **single self-contained `.html`** file: inline CSS, minimal inline JS, inline
+vector `<svg>` diagrams, `:root`/`[data-theme="dark"]` tokens, a print stylesheet, and a collapsible
+TOC. Planned bridge method: `UiBridge.export_markdown_to_html(md_path, theme)`. Details and exit
+gates are in [`../ROADMAP.md`](../ROADMAP.md) (Phase 1).

@@ -1,6 +1,40 @@
 # Changelog
 
-## v1.3.2 — 2026-12-04 (Local branch `feat/v1.3.2-ring-and-version`; awaiting visual verification)
+## v1.4.0 - 2026-12-05 (Released)
+
+Minor release: the offline editorial diagram suite is complete. Every summary
+preset that asks for a diagram now renders deterministic, pure-Python vector SVG
+in the Document Studio and in the PDF, with no Node, Deno, browser or network
+dependency. Merged from `feat/editorial-diagram-suite-p3` into `main` with
+`--no-ff` as merge commit `9ce31ef`; annotated tag `v1.4.0` on the version-bump
+commit.
+
+### Added
+- **18-skill offline editorial vector diagram suite**, across six families:
+  - **Flow:** `flowchart`, `architecture`, `swimlane`, `dp_integration`, `process`, `procedure_chart`
+  - **Hierarchy & Radial:** `tree`, `concept_map`, `fishbone`, `treemap`
+  - **Structural & Cyclic:** `layer_stack`, `flywheel`
+  - **Interaction & Lifecycle:** `sequence`, `state_machine`
+  - **Relational Schema:** `er_schema`
+  - **Quantitative Axis & Matrix:** `xy_chart`, `line_chart`, `quadrant`
+- `src/editorial_svg.py` shared primitives (theme tokens, text measurement, explicit polygon arrowheads, rounded orthogonal paths, label pills, editorial headers) and the per-family modules `diagram_family_flow`, `diagram_family_hierarchy`, `diagram_family_structural`, `diagram_family_interaction`, `diagram_family_schema`, `diagram_family_quant`.
+- Transcript-aware **visual planner** plus selective per-skill prompt injection for the `exhaustive` and `study` presets (`BUILTIN_PROMPTS_VERSION = 7`). Summaries emit standard Mermaid with a `%% editorial: <skill>` directive, so the `.md` stays portable to Obsidian and GitHub.
+- `src/diagram_dispatcher.py` render seam shared by `UiBridge.render_mermaid_editorial` and `pdf_exporter`, including `line_chart` vs `xy_chart` inference for a bare `xychart-beta` block.
+
+### Changed
+- **MuPDF vector-native PDF export.** Editorial diagrams are placed inline in their own section as true vector art (0 raster images, selectable text) through a reserved single-cell table slot plus `show_pdf_page`; the heading and diagram share one atomic row so a heading can never be stranded above a diagram on the next page. Font subsetting keeps a multi-diagram summary around 100-115 KB.
+- **Studio/PDF parity.** PDF export now infers editorial diagrams exactly like the Document Studio, so existing saved `.md` flowcharts upgrade to vector on load/export and fall back to Mermaid only when the block cannot be parsed or its type is unsupported (`gantt`, `gitGraph`, `journey`, `pie`, `classDiagram`).
+- Family 1 layout polish: non-overlapping packed `subgraph` zones, true lane-constrained swimlanes, and a 2-row serpentine wrap for wide `process` strips.
+- App version bumped `1.3.2 -> 1.4.0` in `src/ui_bridge.py`, `frontend/package.json`, `frontend/package-lock.json`, `frontend/src/lib/mockBridge.ts`, `scripts/package_portable.py` and the bridge/packaging tests.
+
+### Verification
+- `py_compile` on all `src/*.py`: OK.
+- `py -3.12 -m unittest discover -s tests -p "test*.py"`: **348/348 PASS**.
+- Frontend `npm run typecheck` and `npm run build` PASS.
+- Real WebView2 smoke: `mode:"real"`, `ready:true`, `version:"1.4.0"`, `errors:[]`.
+- 18-skill gallery (Light and Dark) converts through MuPDF with 0 raster images; a 6-skill Exhaustive summary exports as 5 pages / ~112 KB / 0 `fetch_mermaid_png` calls.
+
+## v1.3.2 — 2026-12-04 (Released as part of v1.4.0)
 
 Patch on top of v1.3.1: the working orbit ring is now unmistakably visible and always tracks the step that is actually working, and the sidebar brand lockup shows the live app version. Not merged, tagged or pushed yet — the branch exists so the ring and badge can be verified in the running app first.
 

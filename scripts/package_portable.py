@@ -4,7 +4,7 @@ Build first, then run: py -3.12 scripts/package_portable.py
 
 The script creates dist/YTTranscript/ from the PyInstaller output plus only
 the files a shipped app needs, audits exclusions, and writes
-dist/YTTranscript-v1.3.2-Portable-win64.zip with a top-level YTTranscript/ folder.
+dist/YTTranscript-v1.4.0-Portable-win64.zip with a top-level YTTranscript/ folder.
 The frozen v1.3.1/v1.3.0/v1.2/v1.1 ZIPs are never touched.
 
 No user state ships: data/ and Output/ are created empty for local use and are
@@ -20,10 +20,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-VERSION = "1.3.2"
+VERSION = "1.4.0"
 DIST = ROOT / "dist"
 PORTABLE = DIST / "YTTranscript"
-ARCHIVE = DIST / "YTTranscript-v1.3.2-Portable-win64.zip"
+ARCHIVE = DIST / "YTTranscript-v1.4.0-Portable-win64.zip"
 FORBIDDEN_DIRS = {
     "src", "docs", ".taste-skill", "build", "__pycache__", "tests", "temp", "node_modules",
 }

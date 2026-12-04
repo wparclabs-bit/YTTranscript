@@ -767,26 +767,29 @@ def _section_title_before(prefix: str) -> str:
     return title[:80]
 
 
-def _is_editorial_fence(source: str) -> bool:
-    """True only when the fence opts in with an explicit ``%% editorial:`` line."""
+def _is_editorial_fence(source: str, *, infer: bool = True) -> bool:
+    """True only when a *currently implemented* skill would draw this fence."""
     try:
         import diagram_dispatcher
 
-        return diagram_dispatcher.detect_editorial_skill(source, infer=False) is not None
+        return diagram_dispatcher.can_render_editorial(source, infer=infer)
     except Exception:
         return False
 
 
-def _render_editorial_diagram(source: str, title: str) -> dict[str, Any] | None:
-    """Render a fence that explicitly opted in via ``%% editorial:``.
+def _render_editorial_diagram(
+    source: str, title: str, *, infer: bool = True
+) -> dict[str, Any] | None:
+    """Render a fence that opts in explicitly or (export parity) by its header.
 
-    Legacy ``.md`` files (no directive) never reach the editorial engine here, so
-    historical Mermaid documents export byte-for-byte as before.
+    ``build_html()`` keeps ``editorial_mermaid=False`` so the legacy entry point
+    never converts; PDF export passes ``infer=True`` so older saved ``.md`` files
+    upgrade to vector diagrams exactly like the Document Studio.
     """
     try:
         import diagram_dispatcher
 
-        if diagram_dispatcher.detect_editorial_skill(source, infer=False) is None:
+        if not diagram_dispatcher.can_render_editorial(source, infer=infer):
             return None
         return diagram_dispatcher.render_mermaid_editorial_svg(
             source, "light", title or None
@@ -886,10 +889,23 @@ def build_html_document(
                 slots.append(
                     EditorialSlot(anchor=anchor, height=slot_height, svg=editorial["svg"])
                 )
+                # Move the section heading inside the same atomic table row so it
+                # can never be stranded at the bottom of a page above a diagram
+                # that moved to the next one.
+                heading_html = ""
+                if chunks:
+                    last = chunks[-1]
+                    if last.rstrip().endswith("</h2>"):
+                        heading_start = last.rfind("<h2")
+                        if heading_start >= 0:
+                            heading_html = last[heading_start:]
+                            chunks[-1] = last[:heading_start]
+                reserve = slot_height + (30.0 if heading_html else 0.0)
                 chunks.append(
                     f'<table class="editorial-diagram-slot"><tr>'
-                    f'<td class="editorial-diagram-slot" style="height:{slot_height:.1f}pt">'
-                    f'<span class="editorial-anchor">{anchor}</span></td></tr></table>'
+                    f'<td class="editorial-diagram-slot" style="height:{reserve:.1f}pt">'
+                    f'{heading_html}<span class="editorial-anchor">{anchor}</span>'
+                    f"</td></tr></table>"
                 )
                 continue
 
@@ -1247,8 +1263,15 @@ def export_markdown_to_pdf(
     timeout: int = 60,
     log_cb: Optional[Callable[[str], None]] = None,
     repair_fn: Optional[Callable[[str, str], Optional[str]]] = None,
+    editorial_mermaid: bool = True,
 ) -> PdfExportResult:
-    """Render a summary ``.md`` to PDF in-process; never harm the ``.md``."""
+    """Render a summary ``.md`` to PDF in-process; never harm the ``.md``.
+
+    ``editorial_mermaid=True`` (default) matches the Document Studio: any
+    implemented editorial diagram, including a plain legacy ```` ```mermaid ````
+    flowchart, is drawn as an offline vector SVG. Pass ``False`` to pin the
+    legacy Mermaid-PNG pipeline.
+    """
     source = Path(md_path)
     destination = Path(pdf_path) if pdf_path is not None else source.with_suffix(".pdf")
     try:
@@ -1269,7 +1292,11 @@ def export_markdown_to_pdf(
         if repair_fn is not None:
             fetcher = lambda src: fetch_mermaid_png(src, repair_fn=repair_fn)
         html, slots = build_html_document(
-            text, source, archive, fetcher=fetcher, editorial_mermaid=True
+            text,
+            source,
+            archive,
+            fetcher=fetcher,
+            editorial_mermaid=editorial_mermaid,
         )
         destination.parent.mkdir(parents=True, exist_ok=True)
         handle, temp_name = tempfile.mkstemp(

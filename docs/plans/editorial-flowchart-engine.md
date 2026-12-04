@@ -2,7 +2,7 @@
 
 **Purpose:** let a fresh session resume this feature without re-reading the full implementation. This file is the working plan; `docs/PROGRESS.md` is the stage log and `docs/adr/0007-editorial-flowchart-engine.md` is the locked decision record.
 
-**Last updated:** 2026-12-05 — **Editorial Diagram Suite Phase 1 implemented on local branch `feat/editorial-diagram-suite-p1`** (18-skill registry, transcript-aware visual planner, Mermaid→editorial dispatcher, 6 Family-1 styles, inline vector PDF diagrams, shared Studio card). Earlier: **M1–M3.6 complete, reserved-ID hardening included, v1.3.0 released (merge `3876f91`, annotated tag `v1.3.0`).** The `v1.3.1` patch adds the animated working orbit ring on active Live Pipeline steps.
+**Last updated:** 2026-12-05 — **Editorial Diagram Suite Phase 2 implemented on local branch `feat/editorial-diagram-suite-p2`** (12/18 skills live, Family-1 layout polish, Studio/PDF `infer=True` parity). Earlier: Phase 1 on `feat/editorial-diagram-suite-p1` (18-skill registry, planner, dispatcher, inline vector PDF). Before that: **M1–M3.6 complete, reserved-ID hardening included, v1.3.0 released (merge `3876f91`, annotated tag `v1.3.0`).** The `v1.3.1` patch adds the animated working orbit ring on active Live Pipeline steps.
 
 ## Branch and base
 
@@ -416,6 +416,78 @@ PDF render matching diagrams as offline editorial vector SVG.
 - Families 2–6 still fall back to Mermaid for PDF and Studio.
 - Very wide LR strips (≥1100 px) scale to ~0.45 in print; a future pass could wrap long strips
   into two rows instead of shrinking.
+
+## Phase 2 — Families 2 & 3, shared primitives, Family 1 polish (implemented 2026-12-05)
+
+**12 of 18 skills are live.** Families 1–3 render offline vector SVG; Families 4–6
+(`sequence`, `state_machine`, `er_schema`, `xy_chart`, `line_chart`, `quadrant`)
+still fall back to Mermaid and are Phase 3.
+
+### Modules
+
+| File | Responsibility |
+|---|---|
+| `src/editorial_svg.py` | Single visual system: `ThemeTokens` (`LIGHT`/`DARK`, + `tint`/`band`), `TextMeasurer`, `svg_escape`, `svg_open`, `svg_header` (eyebrow + title), `draw_arrowhead`, `draw_rounded_ortho_path`, `draw_label_pill`, `draw_text_lines`, `polyline_midpoint`, `snap`/`snap_up`/`fmt`. `flowchart_render` re-exports every name it used to define, so all existing imports/tests are unchanged. |
+| `src/diagram_family_flow.py` | `layout_grouped` (zone packing), `layout_swimlane` (lane bands), `layout_strip` (numbered/wrapped strip) |
+| `src/diagram_family_hierarchy.py` | `tree`, `concept_map` (mindmap or flowchart), `fishbone` (subgraph or `ishikawa`), `treemap` (squarified) |
+| `src/diagram_family_structural.py` | `layer_stack` (grouped tiers or linear), `flywheel` (elliptical cycle) |
+
+### Family 1 decisions
+
+1. **Zone packing.** Nodes are partitioned by `subgraph` first, each zone laid out
+   internally (column for `LR` packing, row for `TB`), then containers are packed
+   with a 24px gutter. Cross-zone edges route through the gutter between
+   containers, so containers can never overlap (`Rect.overlaps` is asserted in
+   `tests/test_diagram_suite_p2.py`). `dp_integration` always packs left-to-right;
+   `architecture` packs LR unless the header says `TD` (then rows).
+2. **Swimlanes.** One band per actor with a 132px left header column and a
+   divider. Node X is the global topological rank; Y is locked inside the band
+   (stacking within a lane when two nodes share a rank). Bands adapt: if the
+   natural width exceeds 780px, node cards are re-measured down to a compact
+   width (>=96px) and the column gap tightens to 28px.
+3. **Serpentine strip.** A single-row `process`/linear `dp_integration` strip that
+   would exceed 780px with >=5 nodes wraps into two balanced rows with a return
+   bus through the inter-row gutter. A 7-stage strip renders 756x296.
+4. **No stranded headings.** The section heading is moved *inside* the same
+   single-row table cell as the diagram slot (cell height = slot + 30pt when a
+   heading is present). A two-row table split across pages in testing; one atomic
+   row never does.
+
+### Studio/PDF parity
+
+`export_markdown_to_pdf(..., editorial_mermaid=True)` (the default) now uses
+`detect_editorial_skill(..., infer=True)`, matching the Studio: an unlabeled
+```` ```mermaid flowchart TD ```` saved months ago renders as an editorial vector
+SVG. `build_html()` remains the legacy entry point (`editorial_mermaid=False`) and
+`can_render_editorial()` gates on *implemented* skills only, so `sequence`/`gantt`
+keep the PNG path. `tests/test_stage_c.py` pins `editorial_mermaid=False` where it
+asserts the legacy pipeline; `test_diagram_suite_p1` now proves the unsupported
+fallback with a `sequenceDiagram` fixture.
+
+### Verification
+
+- `py_compile`: OK · `unittest discover`: **309/309** (276 + 33 new)
+- `npm run typecheck` + `npm run build`: PASS · WebView2 smoke: `mode:"real", ready:true, errors:[]`
+- 7-skill Exhaustive fixture: **5 pages, 107,666 B, 0 raster images, 0
+  `fetch_mermaid_png` calls**, every prose paragraph preserved, headings never
+  stranded
+- Every Family 2/3 render (light + dark): valid XML, no `<script>`/`<foreignObject>`/
+  `<marker>`/`dominant-baseline`, width <= 840, MuPDF `get_images() == 0`,
+  `get_drawings() > 0`, selectable text
+
+### Notes for Phase 3
+
+- `concept_map` uses a fixed 800px two-wing canvas; very wide leaf labels are
+  truncated rather than wrapped a second time.
+- Treemap percentages use the document total (not the group total) by design;
+  tiny slivers go to a one-line legend instead of shrinking text below 8.5px.
+- `fishbone` supports up to 8 categories and 3 visible causes per rib; extra
+  causes are dropped (the prompt rules ask for 1–3).
+- `flywheel` requires a real cycle; a linear chain returns `None` so the caller
+  falls back (a `state_machine`-style chain is Phase 3 work).
+- Family 4–6 need new parsers: `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`,
+  `xychart-beta` (line/scatter) and `quadrantChart` are not covered by
+  `mermaid_to_flowchart`.
 
 ## Guardrails
 

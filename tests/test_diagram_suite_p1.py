@@ -133,10 +133,12 @@ class SkillRegistryTests(unittest.TestCase):
                 "procedure_chart",
             },
         )
-        self.assertEqual(
-            set(diagram_skills.IMPLEMENTED_SKILL_IDS),
-            set(diagram_skills.FAMILY_1_SKILL_IDS),
+        # Phase 2 adds Families 2-3; Family 1 stays fully implemented.
+        self.assertTrue(
+            set(diagram_skills.FAMILY_1_SKILL_IDS)
+            <= set(diagram_skills.IMPLEMENTED_SKILL_IDS)
         )
+        self.assertEqual(len(diagram_skills.IMPLEMENTED_SKILL_IDS), 12)
 
     def test_every_family_one_skill_emits_the_editorial_directive(self):
         for skill in diagram_skills.DIAGRAM_SKILLS:
@@ -149,14 +151,11 @@ class SkillRegistryTests(unittest.TestCase):
                 )
                 self.assertTrue(skill.prompt_rules)
 
-    def test_phase_two_and_three_skills_are_stubs(self):
+    def test_family_two_and_three_render_and_family_four_to_six_do_not(self):
+        for skill_id in ("tree", "concept_map", "fishbone", "treemap", "layer_stack", "flywheel"):
+            with self.subTest(skill=skill_id):
+                self.assertTrue(diagram_skills.is_implemented(skill_id))
         for skill_id in (
-            "tree",
-            "concept_map",
-            "fishbone",
-            "treemap",
-            "layer_stack",
-            "flywheel",
             "sequence",
             "state_machine",
             "er_schema",
@@ -684,11 +683,20 @@ class EditorialPdfTests(unittest.TestCase):
         finally:
             document.close()
 
-    def test_legacy_mermaid_without_a_directive_keeps_the_png_path(self):
-        legacy = PDF_MARKDOWN.replace("%% editorial: flowchart\n", "")
+    def test_unimplemented_diagram_type_keeps_the_png_path(self):
+        """Phase 2: plain flowcharts now render as vector; only unsupported
+        types (sequence/gantt/Family 4-6) still fall back to the Mermaid PNG."""
+        legacy = PDF_MARKDOWN.replace(
+            "```mermaid\n%% editorial: flowchart\nflowchart TD\n"
+            '  A(["Client event"]) --> B["Validate"] --> C{"Valid?"}\n'
+            '  C -->|YES| D[("Event store")]\n  C -->|NO| E[["Quarantine queue"]]\n'
+            "```",
+            "```mermaid\nsequenceDiagram\n  Alice->>Bob: hello\n```",
+        )
+        self.assertIn("sequenceDiagram", legacy)
         result, calls = self._export(legacy)
         self.assertTrue(result.ok, result.message)
-        self.assertEqual(len(calls), 1, "a legacy fence still uses Mermaid")
+        self.assertEqual(len(calls), 1, "an unimplemented diagram type still uses Mermaid")
         document = pymupdf.open(str(result.pdf_path))
         try:
             total_images = sum(

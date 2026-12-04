@@ -93,6 +93,35 @@ def parse_mermaid_for_skill(
     return parse_mermaid_flowchart(source, title=title, skill=resolved)
 
 
+def _render_family(
+    family: int, skill_id: str, source: str, theme: str, title: str | None
+) -> dict[str, Any] | None:
+    """Dispatch a non-Family-1 skill to its renderer (lazy imports)."""
+    try:
+        if family == 2:
+            import diagram_family_hierarchy as module
+        elif family == 3:
+            import diagram_family_structural as module
+        else:
+            return None
+        payload = module.render(source, theme=theme, title=title, skill=skill_id)
+        if payload and not str(payload.get("svg", "")).startswith("<svg"):
+            return None
+        return payload
+    except Exception:  # defensive: a family bug must never break an export
+        return None
+
+
+def can_render_editorial(source: str, *, infer: bool = True) -> bool:
+    """True only when this fence can actually be drawn by an implemented skill."""
+    skill_id = detect_editorial_skill(source, infer=infer)
+    if not skill_id:
+        return False
+    if skill_id in diagram_skills.FAMILY_1_SKILL_IDS:
+        return True
+    return bool(diagram_skills.is_implemented(skill_id))
+
+
 def render_mermaid_editorial_svg(
     source: str,
     theme: str = "light",
@@ -101,25 +130,29 @@ def render_mermaid_editorial_svg(
     """Render one Mermaid fence as an editorial vector SVG.
 
     Returns ``{"skill", "title", "direction", "svg", "width", "height"}`` for a
-    supported Family 1 diagram, or ``None`` so the caller can fall back.
+    supported diagram (Families 1-3), or ``None`` so the caller can fall back.
 
     A pure parse/render failure is swallowed: a hostile or malformed fence must
     never break an export or a Studio preview.
     """
     try:
         skill_id = detect_editorial_skill(source)
-        if skill_id is None or skill_id not in diagram_skills.FAMILY_1_SKILL_IDS:
+        if skill_id is None:
             return None
         skill = diagram_skills.get_skill(skill_id)
         if skill is None or not skill.implemented:
             return None
+
+        theme_name = "dark" if str(theme or "").strip().lower() == "dark" else "light"
+
+        if skill.family != 1:
+            return _render_family(skill.family, skill_id, source, theme_name, title)
 
         diagram = parse_mermaid_flowchart(source, title=title, skill=skill_id)
         if diagram is None:
             return None
 
         style = diagram_skills.render_style_for(skill_id)
-        theme_name = "dark" if str(theme or "").strip().lower() == "dark" else "light"
         layout = flowchart_render.layout_diagram(diagram, theme_name, style=style)
         svg = flowchart_render.render_layout_svg(layout, theme_name)
         if not svg.startswith("<svg"):

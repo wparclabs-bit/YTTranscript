@@ -91,6 +91,26 @@ def _stub(
     )
 
 
+def _multi(
+    skill_id: str,
+    name: str,
+    family: int,
+    triggers: str,
+    mermaid_kind: str,
+    rules: str,
+) -> DiagramSkill:
+    """A non-Family-1 skill with its own editorial renderer (Phase 2+)."""
+    return DiagramSkill(
+        id=skill_id,
+        name=name,
+        family=family,
+        implemented=True,
+        triggers=triggers,
+        mermaid_kind=mermaid_kind,
+        prompt_rules=f"{_COMMON_RULES} {rules}",
+    )
+
+
 DIAGRAM_SKILLS: tuple[DiagramSkill, ...] = (
     # ------------------------------------------------------------------
     # Family 1 — implemented in Phase 1
@@ -157,61 +177,79 @@ DIAGRAM_SKILLS: tuple[DiagramSkill, ...] = (
         "Keep the happy path vertical; put retry loops on a `-.->` back edge.",
     ),
     # ------------------------------------------------------------------
-    # Family 2 — Phase 2
+    # Family 2 — implemented in Phase 2
     # ------------------------------------------------------------------
-    _stub(
+    _multi(
         "tree",
         "Hierarchy Tree",
         2,
         "taxonomy, org chart, outline or parent/child breakdown",
-        "flowchart TD",
-        "Single root, at most 3 levels, `-->` children only (no cross links).",
+        "%% editorial: tree\nflowchart TD\n  A[\"Root\"] --> B[\"Branch One\"]\n"
+        "  A --> C[\"Branch Two\"]\n  B --> D[\"Leaf\"]",
+        "One root, at most 4 levels and 12 nodes. `-->` for parent-to-child only "
+        "(no cross links), short noun labels, `<br/>` for a sublabel. If the "
+        "content is a cycle rather than a hierarchy, use `flywheel` instead.",
     ),
-    _stub(
+    _multi(
         "concept_map",
         "Concept Map",
         2,
         "interrelated ideas and definitions rather than a sequence",
-        "flowchart TD",
-        "Label every edge with the relationship (`-->|INFORMS|`) and avoid a "
-        "single linear chain.",
+        "%% editorial: concept_map\nmindmap\n  root((Core Idea))\n    Branch One\n"
+        "      Leaf A\n      Leaf B\n    Branch Two\n      Leaf C",
+        "Use native `mindmap` indentation (2 spaces per level): a `root((...))` "
+        "line, then 3-6 branches, then 1-3 leaves under each branch. No arrows "
+        "and no edge labels; the hierarchy carries the meaning.",
     ),
-    _stub(
+    _multi(
         "fishbone",
         "Fishbone / Cause & Effect",
         2,
         "root causes grouped by category behind one problem",
-        "flowchart LR",
-        "One effect node on the right; 3-5 category nodes branching left, each "
-        "with 1-3 causes.",
+        "%% editorial: fishbone\nflowchart LR\n  E[\"Effect\"]\n"
+        "  subgraph people [People]\n    P1[\"Cause\"] --> E\n  end\n"
+        "  subgraph process [Process]\n    P2[\"Cause\"] --> E\n  end",
+        "One `E[\"Effect\"]` node outside the subgraphs; 3-6 `subgraph` cause "
+        "categories, each with 1-3 short causes that point to E. Categories "
+        "alternate above and below the spine automatically.",
     ),
-    _stub(
+    _multi(
         "treemap",
         "Proportional Treemap",
         2,
         "proportional composition of a total such as budget or time",
-        "treemap-beta",
-        "Nested `\"Category\"` blocks with numeric values; keep to 2 levels.",
+        "%% editorial: treemap\ntreemap-beta\n  \"Revenue\"\n    \"Product\": 55\n"
+        "    \"Services\": 30\n    \"Other\": 15",
+        "Quoted labels with positive numeric values, at most 12 leaves. Use one "
+        "`\"Section\"` line per category for a 2-level map, or list leaves "
+        "directly for a flat map. Mark at most one leaf `:::focal`.",
     ),
     # ------------------------------------------------------------------
-    # Family 3 — Phase 2
+    # Family 3 — implemented in Phase 2
     # ------------------------------------------------------------------
-    _stub(
+    _multi(
         "layer_stack",
         "Layered Stack",
         3,
         "layers or levels of a stack, model or maturity ladder",
-        "flowchart TD",
-        "One node per layer, bottom-up order, `-->` between adjacent layers "
-        "only.",
+        "%% editorial: layer_stack\nflowchart TB\n"
+        "  subgraph presentation [Presentation]\n    U[\"Web UI\"]\n    M[\"Mobile\"]\n  end\n"
+        "  subgraph services [Services]\n    S[\"API\"]\n  end",
+        "3-6 `subgraph` tiers in top-to-bottom order, each holding 1-3 short "
+        "module cards; or a plain 3-7 node vertical chain. `-->` between tiers "
+        "only, with an optional `|LABEL|` on the handoff.",
     ),
-    _stub(
+    _multi(
         "flywheel",
         "Flywheel Loop",
         3,
         "self-reinforcing loop of growth or compounding drivers",
-        "flowchart LR",
-        "A closed cycle of 3-5 drivers; the last node loops back with `-.->`.",
+        "%% editorial: flywheel\nflowchart LR\n  A[\"Acquire\"] --> B[\"Activate\"]\n"
+        "  B --> C[\"Retain\"]\n  C --> D[\"Refer\"]\n  D --> A",
+        "A closed cycle of 3-7 stages that returns to the first node, short "
+        "verb labels, no decisions. An optional extra node outside the cycle "
+        "becomes the core label in the middle. Mark one stage focal if the "
+        "transcript names the inflection point.",
     ),
     # ------------------------------------------------------------------
     # Family 4 — Phase 3

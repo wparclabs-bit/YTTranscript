@@ -15,7 +15,7 @@ from config_manager import AI_PRESET_IDS, PROMPTS_PATH, atomic_write_text
 
 # Increment whenever built-in prompt text changes. Unmodified built-ins are
 # refreshed to the latest defaults; explicitly customized ones are preserved.
-BUILTIN_PROMPTS_VERSION = 6
+BUILTIN_PROMPTS_VERSION = 7
 
 # The flowchart preset is the only preset whose model output is structured
 # Flowchart JSON v1 instead of Markdown prose.
@@ -71,7 +71,9 @@ Produce this structure:
    - Valid Mermaid syntax is mandatory: use arrow pipes like A -->|Ya| B, never A Ya --> B. Never use $...$ LaTeX around arrows, unclosed |...| pipes, or orphan --> lines without a source node.
 6. Clean Markdown lists: always put a blank line before a bullet ("- ") or numbered ("1. ") list, and put each item on its own line.
 
-Accuracy rules: use only information present in the transcript; never invent facts, numbers, or quotes. If a detail is unclear, say so briefly instead of guessing. Return only the finished summary text.""",
+Accuracy rules: use only information present in the transcript; never invent facts, numbers, or quotes. If a detail is unclear, say so briefly instead of guessing. Return only the finished summary text.
+
+Visual planning: when a VISUAL PLAN is appended below this structure, follow it for which diagrams to draw, what each one is titled, and where each one sits; when no plan is appended, keep the diagram guidance above.""",
     ),
     _preset(
         "brief",
@@ -104,7 +106,9 @@ Produce this structure:
 4. Key Glossary Terms — important terms with short, precise definitions.
 5. Mermaid Concept Map — include 1 to 3 focused mini-diagrams (6-10 nodes MAX, 3-6 words per label) only when visualizing relationships helps. Use a specific "### <Judul Diagram>" heading such as "### Alur 1: ..." immediately above each block (never bold-only **Diagram ...** and never repeat "Diagram Alur"), a valid flowchart TD template like A["..."] --> B{"..."} then B -->|Ya| C["..."] and B -->|Tidak| D["..."], arrow pipes (never A Ya --> B), <br/> inside labels, and never $...$ LaTeX, unclosed pipes, or orphan --> lines.
 
-Use only information present in the transcript; flag uncertainty rather than guessing. Return only the finished study notes.""",
+Use only information present in the transcript; flag uncertainty rather than guessing. Return only the finished study notes.
+
+Visual planning: when a VISUAL PLAN is appended below this structure, follow it for which diagrams to draw, what each one is titled, and where each one sits; when no plan is appended, keep the diagram guidance above.""",
     ),
     _preset(
         "sop",

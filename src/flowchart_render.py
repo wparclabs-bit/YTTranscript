@@ -51,6 +51,27 @@ MIN_ATTACH_GAP = 12.0
 PARALLEL_OFFSET = 16.0
 CHANNEL_OFFSET = 24.0
 
+GROUP_PADDING = 14.0
+GROUP_HEADER = 20.0
+MAX_GROUP_TITLE_CHARS = 34
+
+#: Tighter rank spacing for wide editorial strips (keeps inline print readable).
+RANK_GAPS = {
+    "process": 56.0,
+    "dp_integration": 72.0,
+    "swimlane": 88.0,
+}
+
+#: Style variants served by the Phase-1 editorial dispatcher.
+RENDER_STYLES = (
+    "flowchart",
+    "architecture",
+    "swimlane",
+    "dp_integration",
+    "process",
+    "procedure_chart",
+)
+
 LABEL_SIZE = 13.0
 LABEL_LINE_HEIGHT = 17.0
 MAX_LABEL_LINES = 3
@@ -453,6 +474,7 @@ class NodeLayout:
     label_lines: tuple[str, ...]
     sublabel_lines: tuple[str, ...]
     attachments: Mapping[str, tuple[Point, ...]] = field(default_factory=dict)
+    ordinal: int = 0
 
     @property
     def text_height(self) -> float:
@@ -472,10 +494,20 @@ class EdgeLayout:
     points: tuple[Point, ...]
     segments: tuple[tuple[Point, Point], ...]
     label_rect: Rect | None = None
+    emphasis: bool = False
 
     @property
     def dashed(self) -> bool:
         return self.style == "dashed"
+
+
+@dataclass(frozen=True)
+class GroupLayout:
+    """An architectural zone or swimlane band drawn behind its member nodes."""
+
+    id: str
+    title: str
+    rect: Rect
 
 
 @dataclass(frozen=True)
@@ -495,6 +527,8 @@ class DiagramLayout:
     nodes: tuple[NodeLayout, ...]
     edges: tuple[EdgeLayout, ...]
     header_bottom: float
+    style: str = "flowchart"
+    groups: tuple[GroupLayout, ...] = ()
 
 
 # ---------------------------------------------------------------------------
@@ -748,6 +782,11 @@ def _lr_rank_count(diagram: Mapping[str, Any]) -> int:
     return max(_ranks(node_ids, forward_edges).values()) + 1
 
 
+def _normalise_render_style(style: Any) -> str:
+    text = str(style or "").strip().lower().replace("-", "_")
+    return text if text in RENDER_STYLES else "flowchart"
+
+
 def layout_diagram(
     diagram: Mapping[str, Any],
     theme: str = "light",
@@ -755,6 +794,7 @@ def layout_diagram(
     measurer: TextMeasurer | None = None,
     index: int = 0,
     auto_orient: bool = True,
+    style: str = "flowchart",
 ) -> DiagramLayout:
     """Compute deterministic layout metadata for one diagram.
 
@@ -763,15 +803,27 @@ def layout_diagram(
     with an aspect ratio above 2.4. A compact 3-5 stage single-row flow therefore
     stays horizontal. Pass ``auto_orient=False`` in low-level tests that assert
     the explicit left-to-right routing invariants.
+
+    ``style`` selects a Phase-1 editorial variant: ``architecture`` and
+    ``swimlane`` draw parsed ``subgraph`` groups as zones/bands,
+    ``dp_integration`` and ``process`` force a left-to-right strip, and
+    ``procedure_chart`` forces a numbered top-down procedure.
     """
     measurer = measurer or default_measurer()
+    style_name = _normalise_render_style(style)
     diagram_key = _diagram_key(diagram, index)
     direction = "LR" if str(diagram.get("direction", "TD")).strip().upper() == "LR" else "TD"
+    if style_name in ("dp_integration", "process"):
+        direction = "LR"
+        auto_orient = False
+    elif style_name == "procedure_chart":
+        direction = "TD"
+        auto_orient = False
     if direction == "LR" and auto_orient:
         if _lr_rank_count(diagram) > MAX_LR_RANKS:
             direction = "TD"
         else:
-            probe = _layout_diagram(diagram, theme, "LR", diagram_key, measurer)
+            probe = _layout_diagram(diagram, theme, "LR", diagram_key, measurer, style_name)
             aspect = probe.width / max(probe.height, 1.0)
             if not (
                 probe.width > MAX_LR_WIDTH
@@ -779,7 +831,7 @@ def layout_diagram(
             ):
                 return probe
             direction = "TD"
-    return _layout_diagram(diagram, theme, direction, diagram_key, measurer)
+    return _layout_diagram(diagram, theme, direction, diagram_key, measurer, style_name)
 
 
 def effective_directions(
@@ -819,9 +871,11 @@ def _layout_diagram(
     direction: str,
     diagram_key: str,
     measurer: TextMeasurer,
+    style: str = "flowchart",
 ) -> DiagramLayout:
     """Layout one diagram in the direction chosen by :func:`layout_diagram`."""
     theme_obj = _theme(theme)
+    style_name = _normalise_render_style(style)
 
     node_specs = [
         node
@@ -901,6 +955,7 @@ def _layout_diagram(
             nodes=(),
             edges=(),
             header_bottom=MARGIN + header_h,
+            style=style_name,
         )
 
     sizes = {str(node["id"]): _size_node(node, measurer) for node in node_specs}
@@ -917,6 +972,11 @@ def _layout_diagram(
     for node_id in node_ids:
         layers[rank[node_id]].append(node_id)
     layers = _order_layers(node_ids, layers, edge_specs)
+
+    ordinal_of: dict[str, int] = {}
+    for layer in layers:
+        for node_id in layer:
+            ordinal_of[node_id] = len(ordinal_of) + 1
 
     # --- geometry in layout space: u = main axis, v = cross axis -------------
     def main_extent(node_id: str) -> float:
@@ -935,9 +995,10 @@ def _layout_diagram(
 
     main_start: list[float] = []
     cursor = 0.0
+    rank_gap = RANK_GAPS.get(style_name, RANK_GAP)
     for extent in layer_main:
         main_start.append(cursor)
-        cursor += extent + RANK_GAP
+        cursor += extent + rank_gap
 
     uv: dict[str, tuple[float, float, float, float]] = {}
     for rank_index, layer in enumerate(layers):
@@ -1227,8 +1288,48 @@ def _layout_diagram(
                 points=points,
                 segments=segments,
                 label_rect=label_rect,
+                emphasis=bool(edge.get("emphasis")),
             )
         )
+
+    # --- architectural zones / swimlane bands -------------------------------
+    raw_groups = diagram.get("groups") or []
+    group_rects: list[GroupLayout] = []
+    if raw_groups and style_name in ("architecture", "swimlane", "dp_integration"):
+        node_min_x = min(rect.x for rect in node_rects.values())
+        node_max_x = max(rect.right for rect in node_rects.values())
+        node_min_y = min(rect.y for rect in node_rects.values())
+        node_max_y = max(rect.bottom for rect in node_rects.values())
+        for raw_group in raw_groups:
+            if not isinstance(raw_group, Mapping):
+                continue
+            members = [
+                node_rects[str(node_id)]
+                for node_id in (raw_group.get("nodes") or [])
+                if str(node_id) in node_rects
+            ]
+            if not members:
+                continue
+            gx0 = min(rect.x for rect in members)
+            gx1 = max(rect.right for rect in members)
+            gy0 = min(rect.y for rect in members)
+            gy1 = max(rect.bottom for rect in members)
+            if style_name == "swimlane":
+                if direction == "TD":
+                    gx0, gx1 = node_min_x, node_max_x
+                else:
+                    gy0, gy1 = node_min_y, node_max_y
+            gx0 -= GROUP_PADDING + (GROUP_HEADER if style_name == "swimlane" else 0.0)
+            gx1 += GROUP_PADDING
+            gy0 -= GROUP_PADDING + GROUP_HEADER
+            gy1 += GROUP_PADDING
+            group_rects.append(
+                GroupLayout(
+                    id=str(raw_group.get("id") or ""),
+                    title=str(raw_group.get("title") or raw_group.get("id") or ""),
+                    rect=Rect(gx0, gy0, gx1 - gx0, gy1 - gy0),
+                )
+            )
 
     # --- content bounds -----------------------------------------------------
     xs: list[float] = []
@@ -1236,6 +1337,9 @@ def _layout_diagram(
     for rect in node_rects.values():
         xs.extend((rect.x, rect.right))
         ys.extend((rect.y, rect.bottom))
+    for group in group_rects:
+        xs.extend((group.rect.x, group.rect.right))
+        ys.extend((group.rect.y, group.rect.bottom))
     for edge in edge_layouts:
         for point in edge.points:
             xs.extend((point.x - ARROW_LENGTH - 2, point.x + ARROW_LENGTH + 2))
@@ -1292,8 +1396,18 @@ def _layout_diagram(
                 label_lines=size.lines,
                 sublabel_lines=size.sublines,
                 attachments=shifted_attachments,
+                ordinal=ordinal_of.get(node_id, 0),
             )
         )
+
+    shifted_groups = tuple(
+        GroupLayout(
+            id=group.id,
+            title=group.title,
+            rect=shift_rect(group.rect),
+        )
+        for group in group_rects
+    )
 
     shifted_edges: list[EdgeLayout] = []
     for edge in edge_layouts:
@@ -1309,6 +1423,7 @@ def _layout_diagram(
                     (shift_point(start), shift_point(end)) for start, end in edge.segments
                 ),
                 label_rect=shift_rect(edge.label_rect) if edge.label_rect else None,
+                emphasis=edge.emphasis,
             )
         )
 
@@ -1337,6 +1452,8 @@ def _layout_diagram(
         nodes=tuple(shifted_nodes),
         edges=tuple(shifted_edges),
         header_bottom=MARGIN + header_h,
+        style=style_name,
+        groups=shifted_groups,
     )
 
 
@@ -1403,8 +1520,15 @@ def _node_shape(node: NodeLayout, theme: Theme) -> str:
     )
 
 
-def _node_text(node: NodeLayout, theme: Theme) -> str:
+def _node_text(node: NodeLayout, theme: Theme, show_ordinal: bool = False) -> str:
     parts: list[str] = []
+    if show_ordinal and node.ordinal:
+        parts.append(
+            f'<text x="{_fmt(node.inner.x)}" y="{_fmt(node.rect.y + 13)}" '
+            f'font-family="{MONO_STACK}" font-size="8" letter-spacing="0.6" '
+            f'fill="{theme.accent if node.focal else theme.muted}">'
+            f"{node.ordinal:02d}</text>"
+        )
     block = node.text_height
     top = node.inner.y + (node.inner.h - block) / 2.0
     label_color = theme.ink
@@ -1465,6 +1589,40 @@ def _header_svg(layout: DiagramLayout, theme: Theme) -> str:
     return "".join(parts)
 
 
+def _groups_svg(layout: DiagramLayout, theme: Theme) -> str:
+    """Draw architectural zones / swimlane bands behind nodes and edges."""
+    if not layout.groups:
+        return ""
+    parts = [f'<g id="{layout.key}-groups">']
+    for group in layout.groups:
+        rect = group.rect
+        if layout.style == "swimlane":
+            band = (
+                f'<rect x="{_fmt(rect.x)}" y="{_fmt(rect.y)}" '
+                f'width="{_fmt(rect.w)}" height="{_fmt(rect.h)}" rx="6" '
+                f'fill="{theme.surface}" stroke="{theme.hairline}" stroke-width="1"/>'
+            )
+        else:
+            band = (
+                f'<rect x="{_fmt(rect.x)}" y="{_fmt(rect.y)}" '
+                f'width="{_fmt(rect.w)}" height="{_fmt(rect.h)}" rx="10" '
+                f'fill="none" stroke="{theme.hairline}" stroke-width="1" '
+                f'stroke-dasharray="4 4"/>'
+            )
+        parts.append(band)
+        title = " ".join(str(group.title or "").split())
+        if len(title) > MAX_GROUP_TITLE_CHARS:
+            title = title[: MAX_GROUP_TITLE_CHARS - 1].rstrip() + "\u2026"
+        if title:
+            parts.append(
+                f'<text x="{_fmt(rect.x + 12)}" y="{_fmt(rect.y + 14)}" '
+                f'font-family="{MONO_STACK}" font-size="8.5" letter-spacing="0.9" '
+                f'fill="{theme.muted}">{_esc(title.upper())}</text>'
+            )
+    parts.append("</g>")
+    return "".join(parts)
+
+
 def _svg_from_layout(layout: DiagramLayout, theme_name: str = "light") -> str:
     theme = _theme(theme_name)
     parts: list[str] = [
@@ -1476,16 +1634,23 @@ def _svg_from_layout(layout: DiagramLayout, theme_name: str = "light") -> str:
         f'<desc id="{layout.key}-desc">{_esc(_describe(layout))}</desc>',
         f'<rect x="0" y="0" width="{_fmt(layout.width)}" height="{_fmt(layout.height)}" '
         f'fill="{theme.paper}"/>',
+        _groups_svg(layout, theme),
         _header_svg(layout, theme),
     ]
 
     parts.append(f'<g id="{layout.key}-edges" fill="none">')
     for edge in layout.edges:
-        stroke = theme.muted if edge.dashed else theme.ink
+        if edge.emphasis:
+            stroke = theme.accent
+        elif edge.dashed:
+            stroke = theme.muted
+        else:
+            stroke = theme.ink
+        width = "1.6" if edge.emphasis else "1.25"
         dash = ' stroke-dasharray="6 5"' if edge.dashed else ""
         parts.append(
             f'<path d="{_rounded_path(edge.points)}" fill="none" stroke="{stroke}" '
-            f'stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"{dash}/>'
+            f'stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round"{dash}/>'
         )
         parts.append(
             f'<polygon points="{_arrow_points(edge.points)}" fill="{stroke}" stroke="none"/>'
@@ -1515,8 +1680,9 @@ def _svg_from_layout(layout: DiagramLayout, theme_name: str = "light") -> str:
     parts.append("</g>")
 
     parts.append(f'<g id="{layout.key}-text">')
+    show_ordinal = layout.style in ("process", "procedure_chart")
     for node in layout.nodes:
-        parts.append(_node_text(node, theme))
+        parts.append(_node_text(node, theme, show_ordinal))
     parts.append("</g>")
 
     parts.append("</svg>")
@@ -1549,11 +1715,22 @@ def render_svg(
     measurer: TextMeasurer | None = None,
     index: int = 0,
     auto_orient: bool = True,
+    style: str = "flowchart",
 ) -> str:
     """Render one diagram to a standalone, MuPDF-safe SVG string."""
     layout = layout_diagram(
-        diagram, theme, measurer=measurer, index=index, auto_orient=auto_orient
+        diagram,
+        theme,
+        measurer=measurer,
+        index=index,
+        auto_orient=auto_orient,
+        style=style,
     )
+    return _svg_from_layout(layout, theme)
+
+
+def render_layout_svg(layout: DiagramLayout, theme: str = "light") -> str:
+    """Render an already computed layout (avoids laying out twice)."""
     return _svg_from_layout(layout, theme)
 
 
@@ -1563,11 +1740,17 @@ def render_svgs(
     *,
     measurer: TextMeasurer | None = None,
     auto_orient: bool = True,
+    style: str = "flowchart",
 ) -> list[str]:
     """Render a diagram list; ids are unique across the whole document."""
     return [
         render_svg(
-            diagram, theme, measurer=measurer, index=index, auto_orient=auto_orient
+            diagram,
+            theme,
+            measurer=measurer,
+            index=index,
+            auto_orient=auto_orient,
+            style=style,
         )
         for index, diagram in enumerate(diagrams)
     ]

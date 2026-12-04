@@ -16,12 +16,14 @@ from typing import Any, Callable, Optional
 import requests
 
 import flowchart_render
+import diagram_skills
 from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN, atomic_write_text, normalize_config, resolve_output_dir
 from exporters import build_summary_path, discover_transcripts
 from flowchart_spec import (
     FlowchartSpecError,
     decode_flowchart_payload,
     encode_flowchart_payload,
+    extract_json_value,
     extract_visible_text,
     flowchart_markdown,
     parse_flowcharts,
@@ -71,6 +73,17 @@ FATAL_STATUSES = {400, 401, 403, 404}
 SUMMARIZE_TIMEOUT = (15, 180)
 PROBE_TIMEOUT = (10, 25)
 MODELS_TIMEOUT = (10, 25)
+PLANNER_TIMEOUT = (10, 60)
+
+#: Presets that may receive a transcript-aware visual plan (Phase 1).
+DIAGRAM_ENABLED_PRESETS = ("exhaustive", "study")
+#: Generous so reasoning models still finish the tiny JSON array.
+PLANNER_MAX_TOKENS = 1600
+MAX_PLANNED_DIAGRAMS = 4
+#: Used verbatim when the planner call or its JSON cannot be trusted.
+DEFAULT_DIAGRAM_PLAN: tuple[dict[str, str], ...] = (
+    {"section": "Overview", "skill": "flowchart", "title": "", "reason": "planner fallback"},
+)
 VIDEO_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
 THUMBNAIL_RE = re.compile(r"(?:\.\./)?assets/([A-Za-z0-9_-]{11})\.jpg", re.IGNORECASE)
 YAML_ESCAPE_RE = re.compile(r"\\(.)")
@@ -578,10 +591,45 @@ def _language_block(language: str) -> str:
 
 
 def _system_prompt(
-    preset: dict[str, str], custom_prompt: str | None, language: str = ""
+    preset: dict[str, str],
+    custom_prompt: str | None,
+    language: str = "",
+    diagram_plan: list[dict[str, str]] | None = None,
 ) -> str:
     base = custom_prompt.strip() if custom_prompt and custom_prompt.strip() else preset["system_prompt"]
-    return base + _language_block(language)
+    prompt = base + _language_block(language)
+    if diagram_plan is not None:
+        prompt += _diagram_plan_block(diagram_plan)
+    return prompt
+
+
+def _diagram_plan_block(plan: list[dict[str, str]]) -> str:
+    """Selective prompt injection for the planner's chosen diagram skills."""
+    if not plan:
+        return (
+            "\n\nVISUAL PLAN: this content is narrative or opinion with no process, "
+            "structure or data worth diagramming. Do NOT include any Mermaid diagram "
+            "and do not add an empty diagram section."
+        )
+    skills = [str(item.get("skill") or "") for item in plan]
+    return (
+        "\n\nVISUAL PLAN (apply on top of the structure above; do not replace it):\n"
+        f"{diagram_skills.describe_plan(plan)}\n\n"
+        "PLACEMENT RULES:\n"
+        "- Insert each diagram inline inside the exact section it explains, not bunched at the end.\n"
+        "- Put the diagram title on its own `### <title>` line immediately above its fence, with a blank line between.\n"
+        "- Every fence is a standard ```mermaid block whose FIRST line is "
+        "`%% editorial: <skill_id>` exactly as shown in the skill rules below. "
+        "Obsidian and GitHub ignore that comment; the app uses it to pick the editorial style.\n"
+        "- Keep the Mermaid portable: quoted labels, `-->` arrows, `|LABEL|` edge labels, "
+        "`<br/>` only for a deliberate line break, no raw HTML.\n"
+        "- 4-9 nodes preferred, absolute maximum 12 per diagram. Never exceed the node count "
+        "or repeat the same skill twice in a row.\n"
+        "- Every visible string must follow the output-language policy above.\n\n"
+        "DIAGRAM RULES FOR THE SELECTED SKILLS ONLY:\n"
+        + diagram_skills.prompt_rules_for(skills)
+    )
+
 
 
 def _user_prompt(text: str, language: str) -> str:
@@ -762,6 +810,129 @@ def _chat_flowchart_with_retry(
     return encode_flowchart_payload(diagrams)
 
 
+def _planner_budget(word_count: int) -> tuple[int, int]:
+    """Diagram count range for the content length (0–1 / 1–3 / 2–4)."""
+    if word_count < 1200:
+        return 0, 1
+    if word_count <= 4500:
+        return 1, 3
+    return 2, 4
+
+
+def _visual_planner_prompt(language: str, low: int, high: int) -> str:
+    return (
+        "You are the visual planner for a video-summary document. Read the "
+        "transcript notes and decide which diagrams, if any, make the summary "
+        "easier to understand.\n\n"
+        "AVAILABLE DIAGRAM SKILLS (id | name | when to use it):\n"
+        f"{diagram_skills.planner_trigger_table()}\n\n"
+        "RULES:\n"
+        "- Choose 0 diagrams for pure opinion, storytelling or narrative with no "
+        "process, structure or data.\n"
+        f"- For this content length choose between {low} and {high} diagrams.\n"
+        "- Prefer one strong diagram over several weak ones. Never use the same "
+        "skill twice in a row.\n"
+        "- Each diagram must explain a different part of the content.\n"
+        '- "section" is the summary section it belongs to (2-5 words).\n'
+        '- "skill" must be exactly one id from the list above.\n'
+        '- "title" is a concise diagram title in the OUTPUT LANGUAGE.\n'
+        '- "reason" is at most 12 words.\n\n'
+        'Return ONLY a JSON array of objects with keys "section", "skill", '
+        '"title" and "reason". Return [] when no diagram is warranted.\n\n'
+        f"{OUTPUT_LANGUAGE_RULE}\n{_language_instruction(language)}"
+    )
+
+
+def _coerce_plan_items(payload: Any) -> list[dict[str, str]] | None:
+    """Validate the planner's JSON; ``None`` means "unusable output"."""
+    if isinstance(payload, dict):
+        nested = payload.get("diagrams") or payload.get("plan")
+        payload = nested if isinstance(nested, list) else [payload]
+    if not isinstance(payload, list):
+        return None
+    plan: list[dict[str, str]] = []
+    for item in payload:
+        if not isinstance(item, dict):
+            continue
+        skill = diagram_skills.normalise_skill_id(item.get("skill"))
+        if not skill:
+            continue
+        plan.append(
+            {
+                "section": " ".join(str(item.get("section") or "Overview").split())[:80]
+                or "Overview",
+                "skill": skill,
+                "title": " ".join(str(item.get("title") or "").split())[:90],
+                "reason": " ".join(str(item.get("reason") or "").split())[:120],
+            }
+        )
+    if payload and not plan:
+        # Non-empty output with no usable skill is a planner failure, not "[]".
+        return None
+    return plan
+
+
+def plan_diagrams(
+    content: str,
+    language: str,
+    endpoint: str,
+    api_key: str,
+    model: str,
+    *,
+    cancel_event: Any = None,
+    log_cb: Callable[[str], None] | None = None,
+) -> list[dict[str, str]]:
+    """Run the Stage-1 visual planner; never fails a summary.
+
+    Returns an empty list when no diagram is warranted, the planner's validated
+    plan otherwise, or :data:`DEFAULT_DIAGRAM_PLAN` when the call fails or its
+    JSON cannot be parsed. Cancellation always propagates.
+    """
+    text = str(content or "")
+    low, high = _planner_budget(len(text.split()))
+    if high <= 0:
+        return []
+    try:
+        raw = _chat_completion(
+            endpoint,
+            api_key,
+            model,
+            _visual_planner_prompt(language, low, high),
+            f"TRANSCRIPT NOTES:\n\n{text}",
+            timeout=PLANNER_TIMEOUT,
+            max_tokens=PLANNER_MAX_TOKENS,
+            cancel_event=cancel_event,
+            max_retries=1,
+        )
+    except _Cancelled:
+        raise
+    except Exception as exc:
+        _emit(
+            log_cb,
+            "[WARN] Visual planner unavailable ("
+            + _sanitize_error(exc, api_key)
+            + "); using the default single diagram.",
+            api_key,
+        )
+        return [dict(item) for item in DEFAULT_DIAGRAM_PLAN]
+
+    try:
+        payload = extract_json_value(raw)
+    except FlowchartSpecError:
+        payload = None
+    plan = _coerce_plan_items(payload)
+    if plan is None:
+        _emit(
+            log_cb,
+            "[WARN] Visual planner returned invalid JSON; using the default single diagram.",
+            api_key,
+        )
+        return [dict(item) for item in DEFAULT_DIAGRAM_PLAN]
+    if len(plan) > min(high, MAX_PLANNED_DIAGRAMS):
+        plan = plan[: min(high, MAX_PLANNED_DIAGRAMS)]
+    return plan
+
+
 def _resolve_preset(config: dict[str, Any], preset_key: str | None) -> dict[str, str]:
     presets = load_presets()
     wanted = str(preset_key or config.get("ai_selected_preset") or "exhaustive").strip().lower()
@@ -827,8 +998,14 @@ def summarize_file(
     progress_cb: Callable[[str], None] | None = None,
     log_cb: Callable[[str], None] | None = None,
     cancel_event: Any = None,
+    visual_planner: bool | None = None,
 ) -> SummaryResult:
-    """Summarize one transcript. Never leaves a partial file on error/cancel."""
+    """Summarize one transcript. Never leaves a partial file on error/cancel.
+
+    ``visual_planner`` is an explicit opt-in for the Phase-1 multi-diagram
+    planner. It stays off by default so direct library callers keep the exact
+    previous LLM call pattern; the app's bridge and download pipeline opt in.
+    """
     source = Path(transcript_path)
     normalized, _ = normalize_config(config)
     api_key = normalized["ai_api_key"]
@@ -841,6 +1018,11 @@ def summarize_file(
     preset_key_used = preset["id"]
     preset_tag = preset["file_tag"]
     flowchart_mode = is_flowchart_preset(preset)
+    diagram_enabled = bool(
+        visual_planner
+        and not flowchart_mode
+        and preset_key_used in DIAGRAM_ENABLED_PRESETS
+    )
 
     def result(status: str, summary_path: Optional[Path], chunks: int, message: str) -> SummaryResult:
         return SummaryResult(
@@ -893,9 +1075,21 @@ def summarize_file(
                 )
             else:
                 _emit(progress_cb, "Summarizing (single pass)...", api_key)
+                diagram_plan = None
+                if diagram_enabled:
+                    _emit(progress_cb, "Planning diagrams...", api_key)
+                    diagram_plan = plan_diagrams(
+                        parsed.body_text,
+                        parsed.language,
+                        endpoint,
+                        api_key,
+                        model,
+                        cancel_event=cancel_event,
+                        log_cb=log_cb,
+                    )
                 body = _chat_with_language_retry(
                     endpoint, api_key, model,
-                    _system_prompt(preset, custom_prompt, parsed.language),
+                    _system_prompt(preset, custom_prompt, parsed.language, diagram_plan),
                     parsed.body_text,
                     language=parsed.language,
                     cancel_event=cancel_event,
@@ -974,9 +1168,21 @@ def summarize_file(
                 )
             else:
                 _emit(progress_cb, "Synthesizing final summary...", api_key)
+                diagram_plan = None
+                if diagram_enabled:
+                    _emit(progress_cb, "Planning diagrams...", api_key)
+                    diagram_plan = plan_diagrams(
+                        combined,
+                        parsed.language,
+                        endpoint,
+                        api_key,
+                        model,
+                        cancel_event=cancel_event,
+                        log_cb=log_cb,
+                    )
                 body = _chat_with_language_retry(
                     endpoint, api_key, model,
-                    _system_prompt(preset, custom_prompt, parsed.language)
+                    _system_prompt(preset, custom_prompt, parsed.language, diagram_plan)
                     + "\n\n" + REDUCE_INSTRUCTION,
                     f"Synthesize these segment summaries into the final document:\n\n{combined}",
                     language=parsed.language,
@@ -1022,6 +1228,7 @@ def summarize_paths(
     progress_cb: Callable[[str], None] | None = None,
     log_cb: Callable[[str], None] | None = None,
     cancel_event: Any = None,
+    visual_planner: bool | None = None,
 ) -> list[SummaryResult]:
     """Batch entry point for Tab 3: discover files, then summarize sequentially."""
     paths = discover_transcripts(inputs)
@@ -1041,7 +1248,7 @@ def summarize_paths(
             summarize_file(
                 path, config, preset_key=preset_key, custom_prompt=custom_prompt,
                 overwrite=overwrite, progress_cb=progress_cb, log_cb=log_cb,
-                cancel_event=cancel_event,
+                cancel_event=cancel_event, visual_planner=visual_planner,
             )
         )
     return results

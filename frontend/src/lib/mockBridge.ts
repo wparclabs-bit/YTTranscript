@@ -18,6 +18,7 @@ import type {
   LibraryItem,
   LibraryResponse,
   LogEvent,
+  MermaidEditorialRender,
   Preset,
   TranscriptItem,
   YtEvent,
@@ -421,6 +422,26 @@ export class MockBridge implements Bridge {
           height,
         };
       }),
+    });
+  }
+
+  async render_mermaid_editorial(
+    _source: string,
+    theme: "light" | "dark" = "light",
+    title = "",
+  ): Promise<Envelope<MermaidEditorialRender>> {
+    // The mock bridge has no Python dispatcher, so `npm run dev` always shows
+    // the bundled Mermaid preview. The real bridge renders Family 1 fences as
+    // editorial vector SVG.
+    await delay(20);
+    return ok({
+      supported: false,
+      skill: null,
+      title,
+      direction: null,
+      svg: "",
+      width: 0,
+      height: 0,
     });
   }
 

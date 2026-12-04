@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+import diagram_dispatcher
 import flowchart_render
 import flowchart_spec
 import library_index
@@ -548,6 +549,7 @@ class UiBridge:
                     "WARN" if str(msg).startswith("[WARN]") else "AI", "summary", msg
                 ),
                 cancel_event=self._ai_cancel_event,
+                visual_planner=True,
             )
             results = list(results or [])
             counts = self._summary_counts(results)
@@ -660,6 +662,36 @@ class UiBridge:
                     "height": height,
                 })
             return self._ok({"theme": theme_name, "diagrams": rendered, "malformed": False})
+        except Exception as exc:
+            return self._err(exc)
+
+    def render_mermaid_editorial(
+        self, source: str, theme: str = "light", title: str = ""
+    ) -> dict[str, Any]:
+        """Render a standard Mermaid fence as an editorial SVG when supported.
+
+        Returns ``supported: false`` (never an error) for Families 2–6, unknown
+        syntax or non-flowchart diagram types so the Studio can fall back to the
+        bundled Mermaid preview seamlessly.
+        """
+        try:
+            theme_name = self._theme_name(theme)
+            payload = diagram_dispatcher.render_mermaid_editorial_svg(
+                source, theme_name, title or None
+            )
+            if not payload:
+                return self._ok(
+                    {
+                        "supported": False,
+                        "skill": None,
+                        "title": title or "",
+                        "direction": None,
+                        "svg": "",
+                        "width": 0.0,
+                        "height": 0.0,
+                    }
+                )
+            return self._ok({"supported": True, **payload})
         except Exception as exc:
             return self._err(exc)
 

@@ -138,6 +138,7 @@ def run_post_download_ai(
             progress_cb=progress_cb,
             log_cb=log_cb,
             cancel_event=cancel_event,
+            visual_planner=True,
         )
     except Exception as exc:
         say("[WARN] AI summary failed; continuing downloads: " + scrub(exc, config))

@@ -2,7 +2,7 @@
 
 **Purpose:** let a fresh session resume this feature without re-reading the full implementation. This file is the working plan; `docs/PROGRESS.md` is the stage log and `docs/adr/0007-editorial-flowchart-engine.md` is the locked decision record.
 
-**Last updated:** 2026-12-04 — **M1–M3.6 complete, reserved-ID hardening included, v1.3.0 released (merge `3876f91`, annotated tag `v1.3.0`).** The `v1.3.1` patch adds the animated working orbit ring on active Live Pipeline steps.
+**Last updated:** 2026-12-05 — **Editorial Diagram Suite Phase 1 implemented on local branch `feat/editorial-diagram-suite-p1`** (18-skill registry, transcript-aware visual planner, Mermaid→editorial dispatcher, 6 Family-1 styles, inline vector PDF diagrams, shared Studio card). Earlier: **M1–M3.6 complete, reserved-ID hardening included, v1.3.0 released (merge `3876f91`, annotated tag `v1.3.0`).** The `v1.3.1` patch adds the animated working orbit ring on active Live Pipeline steps.
 
 ## Branch and base
 
@@ -348,6 +348,74 @@ cd frontend; npm run typecheck; npm run build
 5. Open the saved `.md` in Obsidian (no plugins): confirm the Mermaid preview under each `## <title>` renders (with the accent focal styling), above a collapsed **Flowchart Source (YT-Transcript)** block. No `.svg` sidecar files should be created automatically.
 6. Load the same hybrid `.md` back in the Studio: confirm the Mermaid preview is hidden and only the live theme-aware vector diagram appears (no duplicate preview, no `<details>` text) and **Copy JSON** copies only the canonical JSON.
 7. Load an older Mermaid summary from the rail and confirm it still renders and exports exactly as before (no flowchart regressions); optionally force a malformed fence and confirm the muted fallback + raw payload.
+
+## Phase 1 — Editorial Diagram Suite (implemented 2026-12-05, branch `feat/editorial-diagram-suite-p1`)
+
+**Goal:** keep `.md` files 100% portable standard Mermaid, while Document Studio and the
+PDF render matching diagrams as offline editorial vector SVG.
+
+### Modules
+
+| File | Responsibility |
+|---|---|
+| `src/diagram_skills.py` | 18-skill registry (`id`, `name`, `family`, `implemented`, `triggers`, `mermaid_kind`, `prompt_rules`), `planner_trigger_table()`, `prompt_rules_for()` (selective injection), `normalise_skill_id()` (aliases), `render_style_for()` |
+| `src/mermaid_to_flowchart.py` | Dependency-free Mermaid flowchart parser → Flowchart-Spec dict; `strip_mermaid_decorations()`; up to 12 nodes per fence (never splits); `None` on unsupported types |
+| `src/diagram_dispatcher.py` | `detect_editorial_skill(source, infer=…)`, `parse_mermaid_for_skill()`, `render_mermaid_editorial_svg()` — the single seam used by both the bridge and the PDF |
+| `src/summarizer.py` | Stage-1 visual planner (`plan_diagrams`, `_planner_budget`) + Stage-2 selective injection (`_diagram_plan_block`, `_system_prompt(..., diagram_plan=…)`) |
+| `src/flowchart_render.py` | Style variants (`architecture`, `swimlane`, `dp_integration`, `process`, `procedure_chart`), `GroupLayout` zones/bands, ordinals, `EdgeLayout.emphasis`, `render_layout_svg()` |
+| `src/pdf_exporter.py` | `build_html_document()` + `EditorialSlot`, `_place_editorial_slots()` (redact anchor → `show_pdf_page`), `_finalise_slots()` (`subset_fonts`) |
+| `src/ui_bridge.py` | `render_mermaid_editorial(source, theme, title)` → `{supported, skill, title, direction, svg, width, height}` |
+| `frontend/src/components/FlowchartCard.tsx` | Shared editorial card (`isSafeSvg`, Fit/100%) used by both viewers |
+| `frontend/src/components/MermaidDiagram.tsx` | Tries `render_mermaid_editorial` first; `supported:false` → bundled Mermaid (unchanged markup) |
+
+### Decisions locked in Phase 1
+
+1. **PDF conversion is opt-in per fence.** Only a fence carrying `%% editorial: <skill_id>`
+   is converted; historical Mermaid documents keep the exact PNG path. `build_html()` remains
+   the legacy entry point (`editorial_mermaid=False`) so `test_stage_c` is untouched.
+   The Studio is more permissive (`detect_editorial_skill(..., infer=True)`) so old flowchart
+   summaries upgrade to editorial rendering automatically, with a seamless Mermaid fallback.
+2. **The planner is opt-in at the API level.** `summarize_file(..., visual_planner=None)`
+   defaults to the legacy single-call pattern; `UiBridge._run_summary` and
+   `orchestration.run_post_download_ai` pass `visual_planner=True`. This preserves all 230
+   pre-existing tests (several assert exact LLM call counts) without weakening the feature.
+3. **Story cannot embed vector SVG.** `pymupdf.Story` rasterizes inline `<svg>` and
+   `<img src="*.svg">` (`page.get_images() == 1`). Phase 1 therefore reserves the block in the
+   prose flow and overlays real vector: a **single-cell `<table>`** slot (a fixed-height
+   `<div>` made Story silently drop the prose that followed it) + `search_for(anchor)` →
+   `add_redact_annot` → `apply_redactions(images=NONE, graphics=NONE, text=REMOVE)` →
+   `show_pdf_page(rect, diagram_pdf, 0, keep_proportion=True)`.
+4. **PDF size.** Each vector diagram embeds a font subset; `Document.subset_fonts()` before the
+   final save cuts a 3-diagram document from ~784 KB to ~89 KB.
+5. **Slot height** = `min(max(WHERE.width × h/w, 120), 0.55 × WHERE.height)` so tall TD
+   diagrams still share a page with prose; wide strips stay compact via style-specific
+   `RANK_GAPS` (process 56, dp_integration 72, swimlane 88).
+6. **Titles.** Editorial cards never consume the section heading (so document numbering
+   survives); the card title is the heading without its ordinal, falling back to the nearest
+   `##`/`###` heading when the fence has no title of its own.
+
+### Verification
+
+- `py_compile`: OK · `unittest discover`: **276/276** (230 existing + 46 new in
+  `tests/test_diagram_suite_p1.py`) · `npm run typecheck` + `npm run build`: PASS
+- Real WebView2 smoke: `mode:"real", ready:true, version:"1.3.2", presets:6, errors:[]`
+- Exhaustive-style fixture (3 directive fences): **2 pages, ~89 KB, 0 raster images,
+  0 `fetch_mermaid_png` calls**, every prose paragraph preserved
+- MuPDF vector probe: SVG → `convert_to_pdf` → `get_images() == 0`, text selectable
+
+### Known gaps for Phase 2
+
+- True swimlane routing (steps crossing lanes left→right per actor) — Phase 1 draws labelled
+  bands, not cross-lane BFS routing.
+- Overlapping `subgraph` zones (two containers can intersect when their members straddle the
+  centre column); needs zone packing or merged containers.
+- Stale MuPDF artifact: an almost-white `#faf7f2` fill can appear behind the first heading
+  after a page break (present in story-only output, i.e. pre-existing, not slot-related).
+- MuPDF maps Carlito/HostGrotesk `tf`/`ti`/`fi` ligatures to non-obvious code points in
+  `get_text()` (cosmetic extraction quirk; tests use ligature-safe phrases).
+- Families 2–6 still fall back to Mermaid for PDF and Studio.
+- Very wide LR strips (≥1100 px) scale to ~0.45 in print; a future pass could wrap long strips
+  into two rows instead of shrinking.
 
 ## Guardrails
 

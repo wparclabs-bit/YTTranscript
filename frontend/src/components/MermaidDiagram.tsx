@@ -1,5 +1,8 @@
 import { useEffect, useId, useState } from "react";
 import mermaid from "mermaid";
+import { getBridge } from "../lib/bridge";
+import { FlowchartCard, isSafeSvg } from "./FlowchartCard";
+import type { FlowchartDiagram as FlowchartDiagramData } from "../lib/types";
 
 type Theme = "dark" | "light";
 
@@ -38,12 +41,51 @@ const THEMES: Record<Theme, Record<string, string>> = {
 
 let renderCounter = 0;
 
+type EditorialState = "checking" | "supported" | "unsupported";
+
 export function MermaidDiagram({ chart, theme }: { chart: string; theme: Theme }) {
   const reactId = useId().replace(/[:]/g, "");
   const [svg, setSvg] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [editorial, setEditorial] = useState<FlowchartDiagramData | null>(null);
+  const [skill, setSkill] = useState("");
+  const [state, setState] = useState<EditorialState>("checking");
 
+  // Ask the offline Python dispatcher first: Family 1 Mermaid renders as an
+  // editorial vector SVG in the same card as the dedicated flowchart viewer.
   useEffect(() => {
+    let cancelled = false;
+    setState("checking");
+    getBridge()
+      .render_mermaid_editorial(chart, theme)
+      .then((result) => {
+        if (cancelled) return;
+        const data = result.ok ? result.data : null;
+        if (data?.supported && isSafeSvg(data.svg)) {
+          setEditorial({
+            title: data.title,
+            direction: data.direction ?? undefined,
+            svg: data.svg,
+            width: data.width,
+            height: data.height,
+          });
+          setSkill(data.skill ?? "");
+          setState("supported");
+        } else {
+          setState("unsupported");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setState("unsupported");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [chart, theme]);
+
+  // Bundled Mermaid is only used when the dispatcher cannot draw this fence.
+  useEffect(() => {
+    if (state !== "unsupported") return;
     let cancelled = false;
     setSvg(null);
     setFailed(false);
@@ -69,7 +111,15 @@ export function MermaidDiagram({ chart, theme }: { chart: string; theme: Theme }
       cancelled = true;
       document.getElementById(id)?.remove();
     };
-  }, [chart, reactId, theme]);
+  }, [chart, reactId, state, theme]);
+
+  if (state === "supported" && editorial) {
+    return (
+      <div className="flowchart-figure" data-skill={skill || undefined}>
+        <FlowchartCard diagram={editorial} index={0} />
+      </div>
+    );
+  }
 
   if (failed) {
     return (
@@ -81,6 +131,7 @@ export function MermaidDiagram({ chart, theme }: { chart: string; theme: Theme }
       </div>
     );
   }
+
   if (!svg) {
     return (
       <div className="mermaid-figure flex h-24 items-center justify-center text-[12px] text-muted">
@@ -88,5 +139,6 @@ export function MermaidDiagram({ chart, theme }: { chart: string; theme: Theme }
       </div>
     );
   }
+
   return <div className="mermaid-figure" dangerouslySetInnerHTML={{ __html: svg }} />;
 }

@@ -64,6 +64,13 @@ class RealBridge implements Bridge {
   render_flowchart(text: string, theme: "light" | "dark" = "light") {
     return this.call("render_flowchart", text, theme);
   }
+  render_mermaid_editorial(
+    source: string,
+    theme: "light" | "dark" = "light",
+    title = "",
+  ) {
+    return this.call("render_mermaid_editorial", source, theme, title);
+  }
   export_flowchart_svg(mdPath: string, theme: "light" | "dark" = "light") {
     return this.call("export_flowchart_svg", mdPath, theme);
   }

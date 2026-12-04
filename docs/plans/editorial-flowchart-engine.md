@@ -2,7 +2,7 @@
 
 **Purpose:** let a fresh session resume this feature without re-reading the full implementation. This file is the working plan; `docs/PROGRESS.md` is the stage log and `docs/adr/0007-editorial-flowchart-engine.md` is the locked decision record.
 
-**Last updated:** 2026-12-05 — **Editorial Diagram Suite Phase 2 implemented on local branch `feat/editorial-diagram-suite-p2`** (12/18 skills live, Family-1 layout polish, Studio/PDF `infer=True` parity). Earlier: Phase 1 on `feat/editorial-diagram-suite-p1` (18-skill registry, planner, dispatcher, inline vector PDF). Before that: **M1–M3.6 complete, reserved-ID hardening included, v1.3.0 released (merge `3876f91`, annotated tag `v1.3.0`).** The `v1.3.1` patch adds the animated working orbit ring on active Live Pipeline steps.
+**Last updated:** 2026-12-05 — **Editorial Diagram Suite Phase 3 complete: 18/18 skills implemented** on local branch `feat/editorial-diagram-suite-p3` (Families 4–6 added, registry complete, xychart inference). Earlier: Phase 2 (Families 2–3, Family-1 polish, PDF `infer=True` parity) and Phase 1 (registry, planner, dispatcher, inline vector PDF). Before that: **M1–M3.6 complete, reserved-ID hardening included, v1.3.0 released (merge `3876f91`, annotated tag `v1.3.0`).** The `v1.3.1` patch adds the animated working orbit ring on active Live Pipeline steps.
 
 ## Branch and base
 
@@ -488,6 +488,60 @@ fallback with a `sequenceDiagram` fixture.
 - Family 4–6 need new parsers: `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`,
   `xychart-beta` (line/scatter) and `quadrantChart` are not covered by
   `mermaid_to_flowchart`.
+
+## Phase 3 — Families 4–6, 18/18 live (implemented 2026-12-05)
+
+**All 18 skills now have an offline editorial renderer.** The `.md` still carries
+portable Mermaid; `diagram_dispatcher` routes by family, so Studio and PDF stay in
+lockstep and the Phase-1/2 slot mechanics in `pdf_exporter.py` are untouched.
+
+### Modules
+
+| File | Skills | Notes |
+|---|---|---|
+| `src/diagram_family_interaction.py` | `sequence`, `state_machine` | Participants/actors, solid + dashed messages, self messages, notes, `loop`/`alt`/`else` frames, `autonumber`; lifecycle states with `[*]` dot / bullseye, aliases, descriptions, self-loops and offset bidirectional connectors |
+| `src/diagram_family_schema.py` | `er_schema` | Entity cards with PK/FK/UK tags, `+N more` cap, deterministic grid with a 64px gutter, explicit crow's-foot glyphs from `<line>`/`<circle>` |
+| `src/diagram_family_quant.py` | `xy_chart`, `line_chart`, `quadrant` | Shared `xychart-beta` parser, 1-2-5 nice ticks, peak-accented bars, 1-4 trend series with endpoint labels, quadrant matrix with 2D label nudging |
+
+### Decisions
+
+1. **State machines auto-wrap.** A long left-to-right lifecycle is auto-switched to
+   top-to-bottom when the LR width would exceed 820px (the same "wrap cleanly"
+   guarantee as the process strip). A short 3-state `direction LR` fixture stays LR.
+2. **Bidirectional edges are 32px apart.** Parallel connectors are offset along the
+   perpendicular axis by ±16px, which also separates the trigger pills (asserted
+   >= 12px in tests).
+3. **Quadrant shades Q1 only**, with a pre-blended flat hex (no alpha, which MuPDF
+   handles inconsistently), and one accent: the `:::focal` point, else the top-right
+   leader.
+4. **Real chart grammar.** `xychart-beta` gets hairline gridlines, monospace ticks, a
+   horizontal axis title above the plot (no clipping), wrapped category labels, and
+   `line`-only blocks infer `line_chart` while anything with `bar` stays `xy_chart`.
+5. **ER crow's feet are vectors.** `||` bar, `o` paper-filled circle, `}|` three-prong
+   fan — all `<line>`/`<circle>`, never `<marker>`.
+
+### Verification
+
+- `py_compile`: OK · `unittest discover`: **348/348** (309 + 39 new)
+- `npm run typecheck` + `npm run build`: PASS · WebView2 smoke: `mode:"real", ready:true, errors:[]`
+- 6-skill Exhaustive fixture (sequence, state, ER, bar, line, quadrant):
+  **5 pages, 112,512 B, 0 raster images, 0 `fetch_mermaid_png` calls**
+- 18-skill gallery × Light/Dark: valid XML, no `<script>`/`<foreignObject>`/`<marker>`/
+  `dominant-baseline`, width <= 840, MuPDF `get_images() == 0`, `get_drawings() > 0`,
+  selectable text; `UiBridge.render_mermaid_editorial` reports `supported: true` for
+  all 18 and `false` for `gantt`
+
+### Remaining polish to watch on a real video
+
+- `sequence` is the densest diagram: a 7-participant / 12-message flow renders at
+  800×~700 and lands around 0.6× in print. Short transcripts are fine; very chatty
+  ones may want a two-column participant split.
+- ER relationship verbs are uppercased pills; if a transcript uses long verbs the pill
+  can crowd the gutter (the 64px gutter keeps it legible today).
+- `state_machine` uses BFS ranks; a graph with long back-edges can push the return
+  connector across a rank. The offset handling covers the common pairs.
+- Quadrant labels are dropped rather than overlapped if no candidate fits inside the
+  plot — acceptable, but a leader line would be better for dense clusters.
 
 ## Guardrails
 

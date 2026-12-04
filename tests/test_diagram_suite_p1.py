@@ -133,12 +133,12 @@ class SkillRegistryTests(unittest.TestCase):
                 "procedure_chart",
             },
         )
-        # Phase 2 adds Families 2-3; Family 1 stays fully implemented.
+        # Phase 2 adds Families 2-3, Phase 3 completes Families 4-6.
         self.assertTrue(
             set(diagram_skills.FAMILY_1_SKILL_IDS)
             <= set(diagram_skills.IMPLEMENTED_SKILL_IDS)
         )
-        self.assertEqual(len(diagram_skills.IMPLEMENTED_SKILL_IDS), 12)
+        self.assertEqual(len(diagram_skills.IMPLEMENTED_SKILL_IDS), 18)
 
     def test_every_family_one_skill_emits_the_editorial_directive(self):
         for skill in diagram_skills.DIAGRAM_SKILLS:
@@ -151,11 +151,14 @@ class SkillRegistryTests(unittest.TestCase):
                 )
                 self.assertTrue(skill.prompt_rules)
 
-    def test_family_two_and_three_render_and_family_four_to_six_do_not(self):
-        for skill_id in ("tree", "concept_map", "fishbone", "treemap", "layer_stack", "flywheel"):
-            with self.subTest(skill=skill_id):
-                self.assertTrue(diagram_skills.is_implemented(skill_id))
+    def test_every_family_renders_after_phase_three(self):
         for skill_id in (
+            "tree",
+            "concept_map",
+            "fishbone",
+            "treemap",
+            "layer_stack",
+            "flywheel",
             "sequence",
             "state_machine",
             "er_schema",
@@ -164,7 +167,7 @@ class SkillRegistryTests(unittest.TestCase):
             "quadrant",
         ):
             with self.subTest(skill=skill_id):
-                self.assertFalse(diagram_skills.is_implemented(skill_id))
+                self.assertTrue(diagram_skills.is_implemented(skill_id))
 
     def test_trigger_table_lists_every_skill_once(self):
         table = diagram_skills.planner_trigger_table()
@@ -522,7 +525,7 @@ class FamilyOneSvgTests(unittest.TestCase):
     def test_unparseable_or_unsupported_sources_return_none(self):
         self.assertIsNone(
             diagram_dispatcher.render_mermaid_editorial_svg(
-                "sequenceDiagram\n  A->>B: hi"
+                "gantt\n  title Plan\n  section A\n  Task :a1, 2024-01-01, 3d"
             )
         )
         self.assertIsNone(
@@ -684,16 +687,16 @@ class EditorialPdfTests(unittest.TestCase):
             document.close()
 
     def test_unimplemented_diagram_type_keeps_the_png_path(self):
-        """Phase 2: plain flowcharts now render as vector; only unsupported
-        types (sequence/gantt/Family 4-6) still fall back to the Mermaid PNG."""
+        """Plain flowcharts and live families render as vector; only truly
+        unsupported Mermaid types (gantt/gitGraph/journey/pie) keep the PNG."""
         legacy = PDF_MARKDOWN.replace(
             "```mermaid\n%% editorial: flowchart\nflowchart TD\n"
             '  A(["Client event"]) --> B["Validate"] --> C{"Valid?"}\n'
             '  C -->|YES| D[("Event store")]\n  C -->|NO| E[["Quarantine queue"]]\n'
             "```",
-            "```mermaid\nsequenceDiagram\n  Alice->>Bob: hello\n```",
+            "```mermaid\ngantt\n  title Plan\n  section A\n  Task :a1, 2024-01-01, 3d\n```",
         )
-        self.assertIn("sequenceDiagram", legacy)
+        self.assertIn("gantt", legacy)
         result, calls = self._export(legacy)
         self.assertTrue(result.ok, result.message)
         self.assertEqual(len(calls), 1, "an unimplemented diagram type still uses Mermaid")
@@ -742,7 +745,7 @@ class BridgeEditorialTests(unittest.TestCase):
 
     def test_unsupported_diagram_type_returns_supported_false(self):
         response = self.bridge.render_mermaid_editorial(
-            "sequenceDiagram\n  Alice->>Bob: Hello", "light"
+            "gantt\n  title Plan\n  section A\n  Task :a1, 2024-01-01, 3d", "light"
         )
         self.assertTrue(response["ok"], response.get("error"))
         data = response["data"]

@@ -515,6 +515,38 @@ def draw_text_lines(
     return "".join(parts)
 
 
+def draw_rect(
+    rect: Rect,
+    *,
+    fill: str = "none",
+    stroke: str | None = None,
+    width: float = 1.0,
+    radius: float = 0.0,
+    dashed: bool = False,
+    opacity: float | None = None,
+) -> str:
+    """One crisp rect, optionally rounded/dashed. Never a shadow or gradient."""
+    attributes = [
+        f'x="{fmt(rect.x)}"',
+        f'y="{fmt(rect.y)}"',
+        f'width="{fmt(rect.w)}"',
+        f'height="{fmt(rect.h)}"',
+        f'fill="{fill}"',
+    ]
+    if radius:
+        attributes.append(f'rx="{fmt(radius)}"')
+    if stroke is None:
+        attributes.append('stroke="none"')
+    else:
+        attributes.append(f'stroke="{stroke}"')
+        attributes.append(f'stroke-width="{fmt(width)}"')
+        if dashed:
+            attributes.append('stroke-dasharray="4 4"')
+    if opacity is not None:
+        attributes.append(f'opacity="{fmt(opacity)}"')
+    return f"<rect {' '.join(attributes)}/>"
+
+
 def draw_arrowhead(
     x: float,
     y: float,

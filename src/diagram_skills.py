@@ -1,9 +1,8 @@
 """Canonical registry of the 18 editorial diagram skills.
 
-Phase 1 implements Family 1 (flow → structure) as offline editorial vector SVG.
-Families 2–6 are registered as stubs: the planner may still select them, the
-summary emits standard Mermaid, and the renderer falls back to the bundled
-Mermaid preview until a later phase implements their editorial layout.
+Phase 1 implemented Family 1 (flow → structure), Phase 2 added Families 2–3,
+and Phase 3 completes Families 4–6. All 18 skills now render as offline
+editorial vector SVG; the `.md` keeps standard Mermaid.
 
 Each entry carries the compact trigger line used by the visual planner and the
 focused Mermaid rules injected only when the planner selects that skill.
@@ -69,25 +68,6 @@ def _f1(skill_id: str, name: str, triggers: str, header: str, rules: str) -> Dia
         triggers=triggers,
         mermaid_kind=f"%% editorial: {skill_id}\n{header}",
         prompt_rules=f"{_COMMON_RULES} {_FOCAL_RULE} {rules}",
-    )
-
-
-def _stub(
-    skill_id: str,
-    name: str,
-    family: int,
-    triggers: str,
-    mermaid_kind: str,
-    rules: str,
-) -> DiagramSkill:
-    return DiagramSkill(
-        id=skill_id,
-        name=name,
-        family=family,
-        implemented=False,
-        triggers=triggers,
-        mermaid_kind=mermaid_kind,
-        prompt_rules=f"{_COMMON_RULES} {rules}",
     )
 
 
@@ -252,66 +232,90 @@ DIAGRAM_SKILLS: tuple[DiagramSkill, ...] = (
         "transcript names the inflection point.",
     ),
     # ------------------------------------------------------------------
-    # Family 4 — Phase 3
+    # Family 4 — implemented in Phase 3
     # ------------------------------------------------------------------
-    _stub(
+    _multi(
         "sequence",
         "Sequence Diagram",
         4,
         "actors exchanging messages or requests over time",
-        "sequenceDiagram",
-        "`participant` per actor, ordered messages, `alt` blocks only when the "
-        "transcript describes a real alternative.",
+        "%% editorial: sequence\nsequenceDiagram\n  actor U as User\n"
+        "  participant A as API\n  U->>A: Request\n  A-->>U: Response",
+        "3-6 participants (```participant ID as Label``` or ```actor``` for a "
+        "person), 5-12 messages with ```->>``` for calls and ```-->>``` for "
+        "replies, short labels after `:`. `Note over A: text` for context and at "
+        "most one `loop`/`alt` block. No `participant` re-declarations.",
     ),
-    _stub(
+    _multi(
         "state_machine",
         "State Machine",
         4,
         "states and transitions of a single entity",
-        "stateDiagram-v2",
-        "`[*] --> State` for entry, labelled transitions, at most 6 states.",
+        "%% editorial: state_machine\nstateDiagram-v2\n  [*] --> Idle\n"
+        "  Idle --> Running : start\n  Running --> Done\n  Done --> [*]",
+        "4-9 states, exactly one `[*] --> First` entry and at least one "
+        "`Last --> [*]` exit. Label transitions with a short trigger after `:`. "
+        "`state \"Human Label\" as Id` for readable names; at most one self-loop "
+        "and one bidirectional pair.",
     ),
     # ------------------------------------------------------------------
-    # Family 5 — Phase 3
+    # Family 5 — implemented in Phase 3
     # ------------------------------------------------------------------
-    _stub(
+    _multi(
         "er_schema",
         "Entity Relationship",
         5,
         "entities, attributes and relationships in a data model",
-        "erDiagram",
-        "`ENTITY { type attribute }` blocks plus `ENTITY ||--o{ ENTITY : "
-        "relationship`; keep to 4 entities.",
+        "%% editorial: er_schema\nerDiagram\n  CUSTOMER ||--o{ ORDER : places\n"
+        "  CUSTOMER {\n    uuid id PK\n    string name\n  }\n"
+        "  ORDER {\n    uuid id PK\n    uuid customer_id FK\n  }",
+        "3-6 entities, 2-5 attributes each. Attribute line = `type name PK|FK|UK`. "
+        "Relationship line = `ENTITY_A <card>--<card> ENTITY_B : verb` using "
+        "`||`, `|o`, `}|`, `}o`; `--` for identifying, `..` for optional. Keep "
+        "names UPPER_SNAKE_CASE and verbs lowercase.",
     ),
     # ------------------------------------------------------------------
-    # Family 6 — Phase 3
+    # Family 6 — implemented in Phase 3
     # ------------------------------------------------------------------
-    _stub(
+    _multi(
         "xy_chart",
-        "XY Scatter",
+        "Bar Chart",
         6,
-        "correlation between two numeric variables",
-        "xychart-beta",
-        "`xychart-beta` with explicit axis labels; plot only numbers stated in "
-        "the transcript.",
+        "comparing a metric across categories, with an optional trend overlay",
+        "%% editorial: xy_chart\nxychart-beta\n  title \"Revenue by quarter\"\n"
+        "  x-axis [Q1, Q2, Q3, Q4]\n  y-axis \"USD\" 0 --> 100\n"
+        "  bar [22, 41, 58, 74]\n  line [20, 38, 55, 70]\n"
+        "  %% series: Actual, Plan",
+        "`x-axis [...]` with 3-10 short categories, `y-axis \"Unit\" min --> max`, "
+        "then one `bar [...]` and optionally one `line [...]` of the same length. "
+        "Numbers only, taken from the transcript. The peak bar is accented "
+        "automatically; never add a second accent.",
     ),
-    _stub(
+    _multi(
         "line_chart",
         "Trend Line",
         6,
-        "a metric changing over time",
-        "xychart-beta",
-        "`xychart-beta line` with an x axis of periods and a y axis of the "
-        "metric; never invent data points.",
+        "a metric changing over time, or comparing 2-3 series",
+        "%% editorial: line_chart\nxychart-beta\n  title \"Monthly active users\"\n"
+        "  x-axis [Jan, Feb, Mar, Apr]\n  y-axis \"MAU\" 0 --> 5000\n"
+        "  line [1200, 2100, 3400, 4200]\n  %% series: MAU",
+        "`x-axis [...]` with 4-12 periods, `y-axis \"Unit\" min --> max`, then "
+        "1-3 `line [...]` series of equal length. Add one `%% series: A, B` "
+        "comment to name them (falls back to Series 1/2). Never invent points.",
     ),
-    _stub(
+    _multi(
         "quadrant",
         "Quadrant Matrix",
         6,
         "2x2 positioning, prioritisation or trade-off comparison",
-        "quadrantChart",
-        "`quadrantChart` with axis labels and 4-8 plotted items; name the four "
-        "quadrants.",
+        "%% editorial: quadrant\nquadrantChart\n  title \"Effort vs impact\"\n"
+        "  x-axis Low Effort --> High Effort\n  y-axis Low Impact --> High Impact\n"
+        "  quadrant-1 Do first\n  quadrant-2 Plan\n  quadrant-3 Drop\n"
+        "  quadrant-4 Quick wins\n  \"Caching\": [0.25, 0.82]\n"
+        "  \"Rewrite\": [0.85, 0.35]",
+        "Axis low/high labels, all four `quadrant-1..4` names, then 4-10 items "
+        "as `\"Name\": [x, y]` in 0..1 (0..100 is normalised). Mark at most one "
+        "item `:::focal`; the top-right leader is accented automatically.",
     ),
 )
 
@@ -360,9 +364,15 @@ def normalise_skill_id(value: object) -> str:
         "states": "state_machine",
         "er": "er_schema",
         "erm": "er_schema",
+        "erd": "er_schema",
+        "entity_relationship": "er_schema",
         "scatter": "xy_chart",
+        "bar": "xy_chart",
+        "bar_chart": "xy_chart",
+        "xychart": "xy_chart",
         "line": "line_chart",
         "trend": "line_chart",
+        "trend_line": "line_chart",
         "matrix": "quadrant",
     }
     text = aliases.get(text, text)

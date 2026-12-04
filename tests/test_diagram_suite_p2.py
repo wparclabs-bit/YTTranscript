@@ -231,15 +231,15 @@ def _vector_probe(svg: str) -> tuple[int, int, str]:
 
 
 class Phase2RegistryTests(unittest.TestCase):
-    def test_twelve_of_eighteen_skills_are_implemented(self):
+    def test_phase_three_completes_all_eighteen_skills(self):
         implemented = [skill for skill in diagram_skills.DIAGRAM_SKILLS if skill.implemented]
-        self.assertEqual(len(implemented), 12)
+        self.assertEqual(len(implemented), 18)
         self.assertEqual(
             {skill.id for skill in implemented},
-            set(diagram_skills.FAMILY_1_SKILL_IDS) | set(NEW_IDS),
+            set(diagram_skills.FAMILY_1_SKILL_IDS) | set(NEW_IDS) | set(UNIMPLEMENTED),
         )
         for skill_id in UNIMPLEMENTED:
-            self.assertFalse(diagram_skills.is_implemented(skill_id))
+            self.assertTrue(diagram_skills.is_implemented(skill_id))
 
     def test_new_skills_emit_portable_mermaid_examples(self):
         for skill_id in NEW_IDS:
@@ -270,16 +270,29 @@ class Phase2RegistryTests(unittest.TestCase):
             diagram_dispatcher.detect_editorial_skill("ishikawa\n  Effect\n    Cause"), "fishbone"
         )
 
-    def test_unimplemented_families_still_return_none(self):
-        sources = {
-            "sequence": "sequenceDiagram\n  A->>B: hi",
-            "state_machine": "stateDiagram-v2\n  [*] --> A",
+    def test_phase_three_sources_render_and_truly_unsupported_still_return_none(self):
+        renderable = {
+            "sequence": "sequenceDiagram\n  A->>B: hi\n  B-->>A: ok",
+            "state_machine": "stateDiagram-v2\n  [*] --> A\n  A --> [*]",
             "er_schema": "erDiagram\n  A ||--o{ B : has",
-            "xy_chart": "xychart-beta\n  x-axis [a, b]\n  y-axis 1 --> 10",
-            "quadrant": 'quadrantChart\n  quadrant-1 "A"',
+            "xy_chart": "xychart-beta\n  x-axis [a, b]\n  y-axis 1 --> 10\n  bar [1, 2]",
+            "line_chart": "xychart-beta\n  x-axis [a, b]\n  y-axis 1 --> 10\n  line [1, 2]",
+            "quadrant": 'quadrantChart\n  quadrant-1 "A"\n  "P": [0.6, 0.7]',
         }
-        for skill_id, source in sources.items():
+        for skill_id, source in renderable.items():
             with self.subTest(skill=skill_id):
+                self.assertTrue(diagram_dispatcher.can_render_editorial(source))
+                payload = diagram_dispatcher.render_mermaid_editorial_svg(source)
+                self.assertIsNotNone(payload)
+                self.assertEqual(payload["skill"], skill_id)
+
+        for source in (
+            "gantt\n  title Plan\n  section A\n  Task :a1, 2024-01-01, 3d",
+            "gitGraph\n  commit\n  branch dev",
+            "journey\n  title Day\n  section A\n  Task: 5",
+            "pie\n  \"A\": 1",
+        ):
+            with self.subTest(source=source.splitlines()[0]):
                 self.assertFalse(diagram_dispatcher.can_render_editorial(source))
                 self.assertIsNone(diagram_dispatcher.render_mermaid_editorial_svg(source))
 

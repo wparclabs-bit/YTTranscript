@@ -14,6 +14,7 @@ No JavaScript, no network, no Node/Deno: parsing is pure Python and rendering is
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import diagram_skills
@@ -34,7 +35,6 @@ _HEADER_SKILLS: tuple[tuple[str, str | None], ...] = (
     ("flowchart", "flowchart"),
     ("graph", "flowchart"),
     ("classdiagram", None),
-    ("statediagram-v2", None),
     ("gantt", None),
     ("journey", None),
     ("pie", None),
@@ -45,6 +45,9 @@ _HEADER_SKILLS: tuple[tuple[str, str | None], ...] = (
     ("packet-beta", None),
     ("architecture-beta", None),
 )
+
+_XYCHART_LINE_RE = re.compile(r"(?mi)^\s*line\s*\[")
+_XYCHART_BAR_RE = re.compile(r"(?mi)^\s*bar\s*\[")
 
 
 def _header_token(source: str) -> str:
@@ -76,8 +79,15 @@ def detect_editorial_skill(source: str, *, infer: bool = True) -> str | None:
     if not token:
         return None
     for prefix, skill_id in _HEADER_SKILLS:
-        if token.startswith(prefix):
-            return skill_id
+        if not token.startswith(prefix):
+            continue
+        if prefix == "xychart":
+            # Unlabelled xychart: line-only data is a trend, otherwise bars.
+            body, _directive, _title = strip_mermaid_decorations(source)
+            if _XYCHART_LINE_RE.search(body) and not _XYCHART_BAR_RE.search(body):
+                return "line_chart"
+            return "xy_chart"
+        return skill_id
     return None
 
 
@@ -102,6 +112,12 @@ def _render_family(
             import diagram_family_hierarchy as module
         elif family == 3:
             import diagram_family_structural as module
+        elif family == 4:
+            import diagram_family_interaction as module
+        elif family == 5:
+            import diagram_family_schema as module
+        elif family == 6:
+            import diagram_family_quant as module
         else:
             return None
         payload = module.render(source, theme=theme, title=title, skill=skill_id)

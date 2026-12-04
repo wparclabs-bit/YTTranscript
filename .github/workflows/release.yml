@@ -40,6 +40,20 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install pyinstaller
 
+      - name: Fetch and verify yt-dlp.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          $release = "https://github.com/yt-dlp/yt-dlp/releases/latest/download"
+          Invoke-WebRequest -Uri "$release/yt-dlp.exe" -OutFile "bin/yt-dlp.exe"
+          Invoke-WebRequest -Uri "$release/SHA2-256SUMS" -OutFile "$env:RUNNER_TEMP/yt-dlp-sums.txt"
+          $line = Select-String -Path "$env:RUNNER_TEMP/yt-dlp-sums.txt" -Pattern '\*?yt-dlp\.exe$' | Select-Object -First 1
+          if (-not $line) { throw "yt-dlp.exe checksum missing" }
+          $expected = ($line.Line -split '\s+')[0].ToLower()
+          $actual = (Get-FileHash "bin/yt-dlp.exe" -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "yt-dlp.exe checksum mismatch" }
+          "yt-dlp.exe sha256=$actual"
+
       - name: Package Windows executable
         run: |
           python -m PyInstaller --noconfirm --clean YTTranscript.spec

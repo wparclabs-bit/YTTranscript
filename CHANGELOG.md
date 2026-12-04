@@ -1,8 +1,23 @@
 # Changelog
 
-## v1.3.0 — 2026-12-04 (Release prep; tag pending)
+## v1.3.1 — 2026-12-04 (Released)
 
-Feature release on top of v1.2.1: the **Editorial Flowchart Engine** turns a video transcript into validated `yt-flowchart-json` diagrams, renders them as deterministic Light/Dark editorial SVGs in the Studio, and exports them as direct vector PDFs, standalone SVGs or a self-contained HTML page. Summaries are still one portable `.md` file, now with a zero-plugin Obsidian Mermaid preview above the collapsed JSON source. Prepared on `feat/editorial-flowchart-engine`; merge to `main`, annotated tag `v1.3.0` and the portable ZIP happen only after the manual GUI smoke test and release approval. v1.2.1/v1.2/v1.1 tags and ZIPs remain untouched.
+Patch release on top of v1.3.0: the active Live Pipeline step now carries a subtle animated outer orbit ring, so long-running work visibly reads as active without disturbing the calm Light/Dark aesthetic. Purely visual — no backend, config-schema, dependency or packaging behaviour changes. Merged from `feat/ui-working-ring-polish` into `main` as merge commit `17e45d5`; annotated tag `v1.3.1`.
+
+### Added
+- Reusable **`WorkingOrbitRing`** component: a `+8px` concentric SVG around the 32px step circle, a 16% terracotta track, a 30% circumference arc in a lighter accent tint, 2px round caps, `1.2s linear infinite` rotation and a `200ms` opacity fade.
+- The orbit runs only on the current step while `job.status === "running"`; paused, cancelled, completed and errored states fade it out. The inner circle, icon and number stay stationary, and the ring is absolutely positioned with `pointer-events-none`, so there is zero layout shift.
+- Light/Dark `--working-orbit-*` tokens: Light base `#bf4520`, Dark base `#d97757`, arc mixed toward white, and a gentle opacity pulse fallback under `prefers-reduced-motion: reduce`.
+
+### Verification
+- `py_compile` on all `src/*.py`: OK.
+- `py -3.12 -m unittest discover -s tests -p "test*.py"`: **230/230 PASS**.
+- Frontend: `npm run typecheck` and `npm run build` PASS.
+- Headless Edge at 1280×820 in Light, Dark and reduced-motion: concentric (centre delta `0`), 40px ring around the 32px circle, no clipping, inner circle rect unchanged while running/paused/done, and ring opacity `0` after pause/done.
+
+## v1.3.0 — 2026-12-04 (Released)
+
+Feature release on top of v1.2.1: the **Editorial Flowchart Engine** turns a video transcript into validated `yt-flowchart-json` diagrams, renders them as deterministic Light/Dark editorial SVGs in the Studio, and exports them as direct vector PDFs, standalone SVGs or a self-contained HTML page. Summaries are still one portable `.md` file, now with a zero-plugin Obsidian Mermaid preview above the collapsed JSON source. Released on `main` as merge commit `3876f91`, annotated tag `v1.3.0`; v1.2.1/v1.2/v1.1 tags and ZIPs remain untouched.
 
 ### Added
 - **Editorial Flowchart preset** (`flowchart`, file tag `Flowchart`) with a strict Flowchart JSON v1 schema (`yt-flowchart-json` fence): 1–2 diagrams, 4–9 nodes each, at most 2 focal nodes, semantic kinds, real decisions/branches/loops. Map/reduce phases stay plain text; only the final synthesis emits JSON, with exactly one targeted retry for malformed output or CJK drift.
@@ -22,7 +37,7 @@ Feature release on top of v1.2.1: the **Editorial Flowchart Engine** turns a vid
 - Frontend: `npm run typecheck` and `npm run build` PASS (offline bundle, no new packages).
 - Real WebView2 smoke probe (`py -3.12 src/web_app.py --smoke 4.5 --smoke-out smoke.json`): exit `0`, `{"mode":"real","ready":true,"version":"1.3.0","ytdlp":"2026.11.23","presets":6,"library":0,"configKeys":16,"errors":[]}`; no `error.log`.
 - PDF spot checks: 9-node `TD` 1 page / 202,442 B portrait; compact `LR` 1 page / 198,659 B landscape; two-diagram hybrid 2 pages / 204,751 B (portrait + landscape, 0 raster images).
-- Pending: manual GUI smoke checklist, merge to `main`, annotated `v1.3.0` tag, PyInstaller + portable ZIP + clean-room frozen smoke.
+- Released: merged to `main` as `3876f91` and annotated tag `v1.3.0`.
 
 ## v1.2.1 — 2026-12-04 (Released)
 

@@ -2,7 +2,7 @@
 
 **Purpose:** let a fresh session resume this feature without re-reading the full implementation. This file is the working plan; `docs/PROGRESS.md` is the stage log and `docs/adr/0007-editorial-flowchart-engine.md` is the locked decision record.
 
-**Last updated:** 2026-12-04 — **M1–M3.6 complete, reserved-ID hardening included, v1.3.0 release prep committed on `feat/editorial-flowchart-engine`.** Not pushed, not merged, no tag yet; the app version is now `1.3.0`.
+**Last updated:** 2026-12-04 — **M1–M3.6 complete, reserved-ID hardening included, v1.3.0 released (merge `3876f91`, annotated tag `v1.3.0`).** The `v1.3.1` patch adds the animated working orbit ring on active Live Pipeline steps.
 
 ## Branch and base
 
@@ -16,7 +16,7 @@
 | M3.5 commit | `f80838e` — LR readability/landscape, Fit/100%, sidecars |
 | M3.6 commit | `b778019` — single-file Mermaid hybrid; reserved-ID hardening `766459a` |
 | Release prep | this commit — version `1.3.0`, docs, clean smoke probe |
-| Release state | `v1.2.1` released; `v1.2`/`v1.1` tags immutable; `v1.3.0` tag pending review |
+| Release state | `v1.3.1` released; `v1.2.1`/`v1.2`/`v1.1` tags immutable; `v1.3.0` tag shipped as `3876f91` |
 | Push policy | local only until the user approves |
 
 ## Milestones
@@ -353,5 +353,5 @@ cd frontend; npm run typecheck; npm run build
 
 - Never recreate a Tkinter/CustomTkinter UI.
 - No new packages; no network in tests; no secrets in fixtures/logs.
-- Do not push, merge, or tag `v1.3.0` without explicit approval; the release commit already sets the app version to `1.3.0`.
+- `v1.3.0` and `v1.3.1` are released; never move or rebuild their tags.
 - Update this file, `docs/PROGRESS.md`, and ADR 0007 at each milestone.

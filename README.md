@@ -2,14 +2,16 @@
 
 A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with an optional PDF export. v1.3 adds the **Editorial Flowchart** engine: validated `yt-flowchart-json` diagrams rendered as deterministic editorial SVGs in the Studio and as vector PDFs, plus a zero-plugin Obsidian hybrid `.md`. The PyWebView + React Studio (warm editorial Dark/Light themes) and the portable backend are unchanged. Everything stays inside one folder you can copy, move, or share.
 
-> **Release status — v1.3.0 release prep on `feat/editorial-flowchart-engine` (tag pending).** v1.2.1 remains released on `main` (merge commit `cf02837`, annotated tag `v1.2.1`); v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
+> **Release status — v1.3.1 released on `main` (annotated tag `v1.3.1`).** v1.3.0 shipped as merge commit `3876f91` and tag `v1.3.0`; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
-### v1.3.0 highlights
+### v1.3 highlights
 
 - **Editorial Flowchart** preset: the model returns a validated `yt-flowchart-json` schema (1–2 diagrams, up to 9 nodes each); the app renders Light/Dark editorial SVGs deterministically, with automatic orientation for wide horizontal flows.
 - **Document Studio upgrades:** live theme-synced SVG cards, **Fit / 100%** zoom, **Copy JSON**, **Export SVG**, and self-contained **Export HTML** alongside the existing PDF export.
 - **Direct vector PDF:** SVG → PDF without rasterization, automatic A4 Portrait/Landscape sizing, one page per diagram (≈200 KB for a 9-node diagram, text selectable).
 - **Obsidian without plugins:** each summary is one hybrid `.md` with a deterministic Mermaid preview above a collapsed `yt-flowchart-json` source; the Studio shows only the live vector viewer.
+
+**v1.3.1 patch:** the active Live Pipeline step now carries a subtle animated outer orbit ring while a job is running, with Light/Dark tints and a reduced-motion pulse. Paused, completed and errored states fade it out cleanly with no layout shift.
 
 ---
 
@@ -24,7 +26,7 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 
 ## 1. Quick start
 
-1. Extract **`YTTranscript-v1.3.0-Portable-win64.zip`** anywhere (local disk or USB drive).
+1. Extract **`YTTranscript-v1.3.1-Portable-win64.zip`** anywhere (local disk or USB drive).
 2. Use the folder containing `_internal\`, `bin\`, `data\`, `Output\`, `assets\`, and `README.md`. Do **not** run the `.exe` from a `build\` folder — that is a PyInstaller intermediate and will fail with `python312.dll` errors.
 3. Double-click **`YTTranscript.exe`**. On first launch, `data/config.json`, `data/prompts.json`, and `data/archive.txt` are created from safe defaults; `data/webview/` holds the portable WebView2 profile. No API key is ever shipped.
 4. Windows SmartScreen may warn about an unsigned portable executable: **More info → Run anyway**.
@@ -151,8 +153,8 @@ py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec
 py -3.12 scripts/package_portable.py
 ```
 
-The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.3.0-Portable-win64.zip`** without touching the v1.2.1/v1.2/v1.1 ZIPs.
+The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.3.1-Portable-win64.zip`** without touching the v1.3.0/v1.2.1/v1.2/v1.1 ZIPs.
 
-Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.3.0 release prep: **230/230 PASS**). Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. No remote is configured; nothing has been pushed.
+Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.3.1: **230/230 PASS**). Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. The GitHub Actions `release.yml` workflow builds and publishes the portable ZIP from each `v*` tag.
 
-**Where is v1.3.0?** Release prep is committed on `feat/editorial-flowchart-engine`; merge/tag/push happen only after the manual GUI smoke test. v1.2.1, v1.2 and v1.1 tags and their ZIPs remain untouched.
+**Where is v1.3.1?** Released on `main` and tagged `v1.3.1`; the tag-triggered workflow produces `YTTranscript-v1.3.1-Portable-win64.zip`. The v1.3.0, v1.2.1, v1.2 and v1.1 tags and their ZIPs remain untouched.

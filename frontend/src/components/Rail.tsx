@@ -89,7 +89,19 @@ export function Rail({
           <AudioLines className="h-4 w-4" />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-ink">YT Studio</div>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-ink">
+              YT Studio
+            </span>
+            {bootstrap?.version ? (
+              <span
+                title={`YTTranscript v${bootstrap.version}`}
+                className="shrink-0 rounded-full border border-subtle bg-input px-1.5 py-[1px] font-mono text-[9.5px] font-medium leading-[13px] tracking-[0.01em] text-muted"
+              >
+                v{bootstrap.version}
+              </span>
+            ) : null}
+          </div>
           <div className="truncate font-mono text-[10.5px] text-muted">
             yt-dlp {bootstrap?.ytdlp_version ?? "…"}
           </div>

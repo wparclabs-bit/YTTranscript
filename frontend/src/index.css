@@ -46,10 +46,11 @@
   --accent: #d97757;
   --accent-hover: #e48667;
   --accent-soft: rgba(217, 119, 87, 0.14);
-  /* Working orbit ring: lighter tint derived from the dark terracotta accent (#d97757). */
-  --working-orbit-base: var(--accent);
-  --working-orbit-track: color-mix(in srgb, var(--working-orbit-base) 16%, transparent);
-  --working-orbit-arc: color-mix(in srgb, var(--working-orbit-base) 70%, #ffffff 30%);
+  /* Working orbit ring: neon green, high contrast against the dark terracotta accent. */
+  --working-orbit-arc: #39ff14;
+  --working-orbit-track: rgba(57, 255, 20, 0.22);
+  --working-orbit-glow: rgba(57, 255, 20, 0.7);
+  --working-orbit-glow-blur: 4px;
   --success: #5fa87c;
   --warning: #d9a14a;
   --danger: #dc6b63;
@@ -74,10 +75,11 @@
   --accent: #c6613f;
   --accent-hover: #b35434;
   --accent-soft: rgba(198, 97, 63, 0.1);
-  /* Working orbit ring: lighter tint derived from the light terracotta accent (#bf4520). */
-  --working-orbit-base: #bf4520;
-  --working-orbit-track: color-mix(in srgb, var(--working-orbit-base) 16%, transparent);
-  --working-orbit-arc: color-mix(in srgb, var(--working-orbit-base) 62%, #ffffff 38%);
+  /* Working orbit ring: vivid neon green tuned for the warm light surface. */
+  --working-orbit-arc: #00d936;
+  --working-orbit-track: rgba(0, 217, 54, 0.22);
+  --working-orbit-glow: rgba(0, 217, 54, 0.55);
+  --working-orbit-glow-blur: 3px;
   --success: #2e7d52;
   --warning: #b7791f;
   --danger: #c5433a;
@@ -426,8 +428,11 @@ a:focus-visible {
 /* Active-working orbiting ring (pipeline stepper and other status circles) */
 .working-orbit-ring {
   opacity: 0;
+  /* The neon glow paints outside the 40px SVG box; keep it visible. */
+  overflow: visible;
+  transform: rotate(0deg);
   transform-origin: 50% 50%;
-  animation: working-orbit-spin 1.2s linear infinite;
+  animation: working-orbit-spin 1s linear infinite;
   animation-play-state: paused;
   transition: opacity 200ms ease;
   will-change: transform, opacity;
@@ -441,8 +446,12 @@ a:focus-visible {
 }
 .working-orbit-ring__arc {
   stroke: var(--working-orbit-arc);
+  filter: drop-shadow(0 0 var(--working-orbit-glow-blur) var(--working-orbit-glow));
 }
 @keyframes working-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
   to {
     transform: rotate(360deg);
   }
@@ -460,6 +469,7 @@ a:focus-visible {
   .working-orbit-ring,
   .working-orbit-ring--active {
     animation: none;
+    transform: none;
   }
   .working-orbit-ring--active {
     animation: working-orbit-pulse 2.4s ease-in-out infinite;

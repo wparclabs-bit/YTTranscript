@@ -41,14 +41,44 @@ const SUMMARY_STAGES = [
   { key: "pdf", label: "Export PDF" },
 ];
 
-function stageIndex(job: JobState | null): number {
+/**
+ * Backend `stage` values (`src/ui_bridge.py`) mapped to stepper positions.
+ *
+ * The download and summary steppers have different lengths, so each job type
+ * needs its own map: `summarizing` is step 2 of 4 for a download batch but
+ * step 1 of 3 for a summary batch, and `exporting_pdf` is step 3 of 4 versus
+ * step 2 of 3.
+ *
+ * Note: a per-video `stage: "done"` event is emitted while a download batch is
+ * still running (`status: "running"`), so it must not complete the stepper -
+ * only a job-level `status: "done"` does that.
+ */
+const DOWNLOAD_STAGE_INDEX: Record<string, number> = {
+  resolving: 0,
+  downloading: 1,
+  parsing: 1,
+  cooldown: 1,
+  done: 1,
+  summarizing: 2,
+  exporting_pdf: 3,
+  error: 0,
+};
+
+const SUMMARY_STAGE_INDEX: Record<string, number> = {
+  resolving: 0,
+  summarizing: 1,
+  exporting_pdf: 2,
+  done: 1,
+  error: 0,
+};
+
+function stageIndex(job: JobState | null, isSummary: boolean, stageCount: number): number {
   if (!job) return -1;
-  if (job.stage === "cooldown") return 1;
-  if (job.stage === "downloading" || job.stage === "parsing") return 1;
-  if (job.stage === "summarizing") return 2;
-  if (job.stage === "exporting_pdf") return 3;
-  if (job.stage === "done") return 4;
-  return 0;
+  // A terminal "done" job marks every step complete.
+  if (job.status === "done") return stageCount;
+  const map = isSummary ? SUMMARY_STAGE_INDEX : DOWNLOAD_STAGE_INDEX;
+  const index = map[job.stage];
+  return index === undefined ? 0 : Math.min(index, stageCount);
 }
 
 function logTime(ts: number): string {
@@ -98,9 +128,12 @@ export function LivePipeline({
   const isSummary = job.job === "summary";
   const isUpdate = job.job === "update";
   const stages = isSummary ? SUMMARY_STAGES : DOWNLOAD_STAGES;
-  const current = stageIndex(job);
+  const current = stageIndex(job, isSummary, stages.length);
   const running = ["running", "paused", "cancelling"].includes(job.status);
   const finished = ["done", "cancelled", "error"].includes(job.status);
+  // The backend emits `status: "running"` for every active phase; `paused` can
+  // also arrive as a separate boolean, so both must agree before we animate.
+  const working = job.status === "running" && !job.paused;
   const counts = job.counts ?? { success: 0, skipped: 0, failed: 0, cancelled: 0 };
   const canOpenResult =
     job.status === "done" && (Boolean(job.result_dir) || (counts.success ?? 0) > 0);
@@ -171,14 +204,14 @@ export function LivePipeline({
       <div className="mt-6 rounded-xl border border-subtle bg-surface p-5">
         <div className="flex items-center">
           {stages.map((stage, index) => {
-            const complete = finished ? job.status === "done" || index < current : index < current;
+            const complete = index < current;
             const active = !finished && index === current;
-            const working = active && job.status === "running";
+            const stepWorking = working && active;
             return (
               <div key={stage.key} className="flex flex-1 items-center last:flex-none">
                 <div className="flex min-w-0 flex-col items-center gap-2">
                   <div className="relative h-8 w-8 shrink-0">
-                    <WorkingOrbitRing active={working} size={32} />
+                    <WorkingOrbitRing active={stepWorking} size={32} />
                     <div
                       className={`relative z-10 flex h-full w-full items-center justify-center rounded-full border text-[12px] font-semibold transition-colors duration-150 ${
                         complete

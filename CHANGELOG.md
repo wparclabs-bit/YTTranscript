@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.3.2 — 2026-12-04 (Local branch `feat/v1.3.2-ring-and-version`; awaiting visual verification)
+
+Patch on top of v1.3.1: the working orbit ring is now unmistakably visible and always tracks the step that is actually working, and the sidebar brand lockup shows the live app version. Not merged, tagged or pushed yet — the branch exists so the ring and badge can be verified in the running app first.
+
+### Fixed
+- **Ring was easy to miss and sometimes on the wrong step.** The orbit only rendered when the stage-to-stepper index happened to line up: a summary batch lit `Export PDF` while `AI Summarize` was running and dropped the ring entirely during the real PDF export (`exporting_pdf` mapped to index 3 in a 3-step stepper). Each job type now has its own `stage -> step` map (`DOWNLOAD_STAGE_INDEX`, `SUMMARY_STAGE_INDEX`) covering every stage the bridge emits, and a per-video `stage: "done"` event no longer completes the whole stepper mid-batch.
+- **Working state now requires agreement.** The ring animates only when `job.status === "running"` and `job.paused` is false, so the paused toggle can never leave a spinning ring behind.
+
+### Changed
+- **Neon green, high-visibility ring.** Dark theme: `#39ff14` arc at `2.5px` with `drop-shadow(0 0 4px rgba(57, 255, 20, 0.7))` over a `rgba(57, 255, 20, 0.22)` track. Light theme: `#00d936` arc at `2.5px` with `drop-shadow(0 0 3px rgba(0, 217, 54, 0.55))` over a `rgba(0, 217, 54, 0.22)` track.
+- **Geometry rebuilt around a 32% arc.** Viewport, `r` and the dash pattern are derived so the painted arc is exactly 32% of `2 * PI * r` (34.87px of 116.24px), the stroke stays a true 2.5px, and the glow can paint outside the SVG (`overflow: visible`) without clipping.
+- **Spin is a plain `1s linear infinite` rotation** with `transform-origin: 50% 50%` on the SVG; `prefers-reduced-motion: reduce` still swaps rotation for a 2.4s opacity pulse.
+
+### Added
+- **Live version badge beside "YT Studio"** in the sidebar, rendered from `bootstrap.version` (the `UiBridge.VERSION` payload) so future releases update automatically; no hardcoded frontend string.
+- App version bumped `1.3.1 -> 1.3.2` in `src/ui_bridge.py`, `frontend/package.json`, `frontend/package-lock.json`, `frontend/src/lib/mockBridge.ts`, `scripts/package_portable.py` and the bridge/packaging tests.
+
+### Verification
+- `py_compile` on all `src/*.py`: OK. `py -3.12 -m unittest discover -s tests -p "test*.py"`: **230/230 PASS**.
+- Frontend `npm run typecheck` and `npm run build` PASS.
+- Headless Edge (Vite + MockBridge, 1280x820), ring measured on every download stage: 40px ring around the 32px circle, centre delta `0`, arc fraction `0.32`, stroke `2.5px`/round, light `rgb(0, 217, 54)` / dark `rgb(57, 255, 20)`, glow `drop-shadow(...)`, no clipped overflow ancestor, ring `opacity: 0` when paused/done, `1s` rotation confirmed by sampled transform matrices, reduced-motion pulse with `transform: none`.
+- Stage contract check: every stage emitted by `ui_bridge.py` for `download` and `summary` jobs has a mapping in `LivePipeline.tsx`.
+
 ## v1.3.1 — 2026-12-04 (Released)
 
 Patch release on top of v1.3.0: the active Live Pipeline step now carries a subtle animated outer orbit ring, so long-running work visibly reads as active without disturbing the calm Light/Dark aesthetic. Purely visual — no backend, config-schema, dependency or packaging behaviour changes. Merged from `feat/ui-working-ring-polish` into `main` as merge commit `17e45d5`; annotated tag `v1.3.1`.

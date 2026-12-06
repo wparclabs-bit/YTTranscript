@@ -4,11 +4,11 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.5.0** (merge `24d6e08`, annotated tag `v1.5.0`, pushed) |
+| Current release | **v1.5.1** (merge `560cc89`, annotated tag `v1.5.1`, pushed) |
 | Next milestone | **None scheduled** - pick from the [deferred backlog](#deferred-backlog) and write an ADR first |
 | Test baseline | **384/384** (`py -3.12 -m unittest discover -s tests -p "test*.py"`) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser, ffmpeg or network dependency for rendering or export |
-| Tag rule | `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+| Tag rule | `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
 ---
 

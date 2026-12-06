@@ -22,12 +22,12 @@ Deliverable folder name: **`YTTranscript`**
 
 ## Current status (2026-12-07)
 
-- **v1.5.0 released on `main`** (merge `24d6e08`, annotated tag `v1.5.0`); `main` and the tag are pushed to `origin`.
+- **v1.5.1 released on `main`** (merge `560cc89`, annotated tag `v1.5.1`); `main` and the tag are pushed to `origin`. v1.5.0 shipped earlier the same day.
 - **Editorial HTML Reader** — one summary becomes one self-contained offline `.html` with inline vector diagrams, a collapsible TOC, copy buttons, a light/dark toggle and a print stylesheet.
 - **Studio speed** — one batch bridge call per document, a unified Export menu (PDF/HTML/Markdown/Bundle), Rail quick exports and a diagram hover toolbar.
 - **Diagram polish** — quadrant label leaders, state-machine outer-gutter return edges, higher-contrast dark gridlines, compact dense sequences/pipelines and ER verb wrapping.
-- **Verification:** `py_compile` OK, **384/384** unit tests, `npm run typecheck` + `npm run build` PASS, clean-room frozen smoke `mode:"real", ready:true, version:"1.5.0", configKeys:17, errors:[]`.
-- **Artifact:** `dist/YTTranscript-v1.5.0-Portable-win64.zip` — 76,953,778 bytes, SHA-256 `1a55a188…3191` (see [`../CHANGELOG.md`](../CHANGELOG.md)).
+- **Verification:** `py_compile` OK, **388/388** unit tests, `npm run typecheck` + `npm run build` PASS, clean-room frozen smoke `mode:"real", ready:true, version:"1.5.1", configKeys:17, errors:[]`.
+- **Artifact:** `dist/YTTranscript-v1.5.1-Portable-win64.zip` — 76,954,335 bytes, SHA-256 `f034f639…9774` (see [`../CHANGELOG.md`](../CHANGELOG.md)).
 - **Next:** the deferred backlog in [`../ROADMAP.md`](../ROADMAP.md).
 
 ## Conventions

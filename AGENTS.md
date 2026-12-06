@@ -10,7 +10,7 @@ Portable Windows 11 YouTube transcript + AI summary desktop app. This file is th
 - **Serving:** PyWebView's built-in local HTTP server (`http_server=True`) serves the bundled `frontend/dist`; keep this path unless you re-verify frozen mode.
 - **Backend modules:** `config_manager`, `ytdlp_engine`, `caption_parser`, `exporters`, `summarizer`, `pdf_exporter`, `orchestration`, `library_index`, `prompt_manager`, `updater`, `error_log`, `secret_safety`.
 - **Diagram engine (v1.4.0):** `diagram_skills`, `diagram_dispatcher`, `mermaid_to_flowchart`, `editorial_svg`, `flowchart_spec`, `flowchart_render`, and `diagram_family_{flow,hierarchy,structural,interaction,schema,quant}`.
-- **Artifacts:** v1.5.0 is released on `main` (merge `24d6e08`, annotated tag `v1.5.0`); `v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` are immutable.
+- **Artifacts:** v1.5.1 is released on `main` (merge `560cc89`, annotated tag `v1.5.1`); `v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` are immutable.
 - **Full module map and data flow:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## 2. Removed legacy code
@@ -35,7 +35,7 @@ Portable Windows 11 YouTube transcript + AI summary desktop app. This file is th
 - **PDF diagram placement:** editorial fences are placed by the atomic single-cell table slot + `show_pdf_page` overlay (the heading and diagram share one row). `pymupdf.Story` rasterizes inline SVG, so never hand a diagram to Story. Legacy Mermaid PNG (`mermaid.ink` → `kroki.io` → styled code fallback) is only for unsupported/malformed blocks: one concise `[WARN]`, never fail the PDF on a diagram error.
 - **The dedicated preset is frozen:** `Editorial Flowchart` keeps `yt-flowchart-json`, `MAX_NODES = 9`, `MAX_DIAGRAMS = 2`, its repair rules and the zero-plugin Obsidian hybrid `.md`.
 - **`error.log`:** resolve at the portable root (never `_internal/`), create lazily on the first `[WARN]`/`[ERROR]`, sanitize every line, keep single-warning dedup.
-- **Tags are immutable:** never move, overwrite, or rebuild the `v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` tags or their release ZIPs; checksums must stay reproducible.
+- **Tags are immutable:** never move, overwrite, or rebuild the `v1.5.1`/`v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` tags or their release ZIPs; checksums must stay reproducible.
 
 ## 4. Commands (Windows 11)
 

@@ -26,7 +26,7 @@ from editorial_svg import (
 from mermaid_to_flowchart import strip_mermaid_decorations
 
 MARGIN = eds.MARGIN
-MAX_PARTICIPANTS = 7
+MAX_PARTICIPANTS = 10
 MAX_MESSAGES = 20
 
 HEADER_H = 40.0
@@ -286,10 +286,22 @@ def _render_sequence(
 
     canvas_w = 800.0
     count = len(participants)
+    # 6+ participants switch to a compact column: narrower cards, tighter
+    # labels and a smaller message face so the whole cast stays legible.
+    compact = count >= 6
     usable = canvas_w - 2 * MARGIN - 20.0
-    card_w = max(
-        84.0, min(150.0, (usable - 16.0 * (count - 1)) / max(1, count))
-    )
+    if compact:
+        card_w = max(
+            64.0, min(104.0, (usable - 8.0 * (count - 1)) / max(1, count))
+        )
+        label_size = 9.5
+        label_line = 12.0
+    else:
+        card_w = max(
+            84.0, min(150.0, (usable - 16.0 * (count - 1)) / max(1, count))
+        )
+        label_size = 10.5
+        label_line = 13.0
     left = MARGIN + card_w / 2.0 + 4.0
     right = canvas_w - MARGIN - card_w / 2.0 - 4.0
     spacing = (right - left) / max(1, count - 1) if count > 1 else 0.0
@@ -312,14 +324,16 @@ def _render_sequence(
                 radius=7.0,
             )
         )
-        lines = wrap_text(participant.label, card_w - 16.0, measurer, 10.5, "sans", 2)[0]
+        lines = wrap_text(
+            participant.label, card_w - (12.0 if compact else 16.0), measurer, label_size, "sans", 2
+        )[0]
         body.append(
             draw_text_lines(
                 cx,
-                rect.y + (HEADER_H - len(lines) * 13.0) / 2.0,
+                rect.y + (HEADER_H - len(lines) * label_line) / 2.0,
                 lines,
-                size=10.5,
-                line_height=13.0,
+                size=label_size,
+                line_height=label_line,
                 family="sans",
                 fill=tokens.ink,
                 anchor="middle",
@@ -418,9 +432,10 @@ def _render_sequence(
                 positions.get(primary, left)
             ]
             if event.note_kind == "right of":
-                rect = Rect(max(who) + card_w / 2.0 + 8.0, y - 4.0, 124.0, 26.0)
+                x0 = min(max(who) + card_w / 2.0 + 8.0, canvas_w - MARGIN - 124.0)
+                rect = Rect(x0, y - 4.0, 124.0, 26.0)
             elif event.note_kind == "left of":
-                right_edge = min(who) - card_w / 2.0 - 8.0
+                right_edge = max(min(who) - card_w / 2.0 - 8.0, MARGIN + 124.0)
                 rect = Rect(right_edge - 124.0, y - 4.0, 124.0, 26.0)
             else:
                 x0 = min(who) - 30.0
@@ -449,7 +464,13 @@ def _render_sequence(
         stroke = tokens.muted if dashed else tokens.ink
         dash = ' stroke-dasharray="5 4"' if dashed else ""
         label = event.text
-        label_lines = wrap_text(label, abs(x_to - x_from) - 18.0 if x_to != x_from else 120.0, measurer, 9.5, "mono", 1)[0]
+        label_size = 8.5 if compact else 9.5
+        if compact:
+            span = abs(x_to - x_from) if x_to != x_from else 96.0
+            budget = max(28.0, span - 16.0)
+        else:
+            budget = abs(x_to - x_from) - 18.0 if x_to != x_from else 120.0
+        label_lines = wrap_text(label, budget, measurer, label_size, "mono", 1)[0]
         if event.from_id == event.to_id:
             # Self message: compact orthogonal return loop on the right.
             loop_w = 34.0
@@ -464,8 +485,8 @@ def _render_sequence(
             if label_lines:
                 body.append(
                     f'<text x="{fmt(x_from + loop_w + 10.0)}" y="{fmt(y + 3.5)}" '
-                    f'font-family="{eds.MONO_STACK}" font-size="9" fill="{tokens.muted}">'
-                    f"{svg_escape(label_lines[0])}</text>"
+                    f'font-family="{eds.MONO_STACK}" font-size="{fmt(label_size)}" '
+                    f'fill="{tokens.muted}">{svg_escape(label_lines[0])}</text>'
                 )
             continue
 
@@ -481,7 +502,7 @@ def _render_sequence(
         )
         if label_lines:
             pill_text = label_lines[0]
-            text_w = measurer.width(pill_text, 9.0, "mono")
+            text_w = measurer.width(pill_text, label_size, "mono")
             pill_w = text_w + 14.0
             pill_x = (start_x + end_x) / 2.0 - pill_w / 2.0
             body.append(
@@ -493,7 +514,8 @@ def _render_sequence(
             )
             body.append(
                 f'<text x="{fmt((start_x + end_x) / 2.0)}" y="{fmt(y - 6.0)}" '
-                f'text-anchor="middle" font-family="{eds.MONO_STACK}" font-size="9" '
+                f'text-anchor="middle" font-family="{eds.MONO_STACK}" '
+                f'font-size="{fmt(label_size)}" '
                 f'fill="{tokens.ink}">{svg_escape(pill_text)}</text>'
             )
 
@@ -510,14 +532,16 @@ def _render_sequence(
                     radius=7.0,
                 )
             )
-            lines = wrap_text(participant.label, card_w - 16.0, measurer, 10.0, "sans", 1)[0]
+            lines = wrap_text(
+                participant.label, card_w - 12.0, measurer, label_size - 0.5, "sans", 1
+            )[0]
             body.append(
                 draw_text_lines(
                     cx,
-                    rect.y + (HEADER_H - len(lines) * 13.0) / 2.0,
+                    rect.y + (HEADER_H - len(lines) * label_line) / 2.0,
                     lines,
-                    size=10.0,
-                    line_height=13.0,
+                    size=label_size - 0.5,
+                    line_height=label_line,
                     family="sans",
                     fill=tokens.muted,
                     anchor="middle",
@@ -920,6 +944,59 @@ def _render_state_machine(
                         f'text-anchor="middle" font-family="{eds.MONO_STACK}" font-size="8.5" '
                         f'fill="{tokens.muted}">{svg_escape(label)}</text>'
                     )
+            continue
+
+        # Multi-rank return transitions travel around the outside: a straight
+        # mid-gap route would cut through every intermediate state card.
+        source_rank = end_rank if source_id == "[*]" else ranks.get(source_id, 0)
+        target_rank = 0 if target_id == "[*]" else ranks.get(target_id, 0)
+        is_return = (
+            target_rect.cx < source_rect.cx
+            if direction == "LR"
+            else target_rect.cy < source_rect.cy
+        )
+        if is_return and abs(source_rank - target_rank) >= 2:
+            if direction == "LR":
+                gutter = canvas_h - 14.0
+                points = [
+                    Point(source_rect.cx, source_rect.bottom),
+                    Point(source_rect.cx, gutter),
+                    Point(target_rect.cx, gutter),
+                    Point(target_rect.cx, target_rect.bottom),
+                ]
+                entry_normal = -math.pi / 2.0
+            else:
+                right_side = (source_rect.cx + target_rect.cx) / 2.0 >= canvas_w / 2.0
+                gutter = canvas_w - 14.0 if right_side else 14.0
+                points = [
+                    Point(source_rect.right if right_side else source_rect.x, source_rect.cy),
+                    Point(gutter, source_rect.cy),
+                    Point(gutter, target_rect.cy),
+                    Point(target_rect.right if right_side else target_rect.x, target_rect.cy),
+                ]
+                entry_normal = math.pi if right_side else 0.0
+            body.append(
+                eds.draw_rounded_ortho_path(points, radius=10.0, stroke=tokens.ink, width=1.15)
+            )
+            body.append(
+                draw_arrowhead(points[3].x, points[3].y, entry_normal + math.pi, tokens.ink, size=7.5)
+            )
+            if label:
+                if direction == "LR":
+                    pill_x = (points[1].x + points[2].x) / 2.0
+                    pill_y = gutter - 9.0
+                else:
+                    _probe, probe_rect = eds.draw_label_pill(
+                        0.0, 0.0, label, theme, font_size=8.5,
+                        measurer=measurer, color=tokens.muted,
+                    )
+                    pill_x = gutter + (-(probe_rect.w / 2.0 + 6.0) if right_side else probe_rect.w / 2.0 + 6.0)
+                    pill_y = (points[1].y + points[2].y) / 2.0
+                pill_svg, _pill_rect = eds.draw_label_pill(
+                    pill_x, pill_y, label, theme, font_size=8.5,
+                    measurer=measurer, color=tokens.muted,
+                )
+                body.append(pill_svg)
             continue
 
         start, start_angle = edge_point(source_rect, Point(target_rect.cx, target_rect.cy))

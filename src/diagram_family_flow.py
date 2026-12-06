@@ -518,42 +518,76 @@ def layout_grouped(
         )
 
     ordinal = 0
+    # Order each zone's members by internal rank before any packing.
     for zone in zone_order:
         members = zone_members[zone]
         internal = [edge for edge in edges if str(edge["from"]) in members and str(edge["to"]) in members]
         ranks = _ranks(members, internal)
         order_index = {node_id: index for index, node_id in enumerate(members)}
-        members = sorted(members, key=lambda node_id: (ranks[node_id], order_index[node_id]))
-        zone_members[zone] = members
-        title = zone_titles[zone]
-        header_h = GROUP_HEADER if title else 0.0
+        zone_members[zone] = sorted(
+            members, key=lambda node_id: (ranks[node_id], order_index[node_id])
+        )
 
-        if pack_lr:
-            column_w = max(sized[node_id].w for node_id in members)
-            column_h = sum(sized[node_id].h for node_id in members) + INNER_GAP * (
-                len(members) - 1
+    if pack_lr:
+        # Columns wrap into stacked rows once the strip would overrun the
+        # printable width, so a wide grouped pipeline never leaves the page.
+        columns: list[tuple[str, float, float]] = []
+        for zone in zone_order:
+            members = zone_members[zone]
+            header_h = GROUP_HEADER if zone_titles[zone] else 0.0
+            column_w = snap_up(max(sized[node_id].w for node_id in members) + 2 * GROUP_PADDING)
+            column_h = snap_up(
+                header_h
+                + GROUP_PADDING
+                + sum(sized[node_id].h for node_id in members)
+                + INNER_GAP * (len(members) - 1)
+                + GROUP_PADDING
             )
-            rect = Rect(
-                snap_up(cursor),
-                snap_up(content_top),
-                snap_up(column_w + 2 * GROUP_PADDING),
-                snap_up(header_h + GROUP_PADDING + column_h + GROUP_PADDING),
-            )
-            y = rect.y + header_h + GROUP_PADDING
-            for node_id in members:
-                size = sized[node_id]
-                ordinal += 1
-                ordinals[node_id] = ordinal
-                node_rects[node_id] = Rect(
-                    snap_up(rect.x + GROUP_PADDING + (column_w - size.w) / 2.0),
-                    snap_up(y),
-                    size.w,
-                    size.h,
-                )
-                y += size.h + INNER_GAP
-            container_rects[zone] = rect
-            cursor = rect.right + GROUP_GUTTER
-        else:
+            columns.append((zone, column_w, column_h))
+        rows: list[list[tuple[str, float, float]]] = []
+        current: list[tuple[str, float, float]] = []
+        current_w = 0.0
+        for column in columns:
+            needed = column[1] + (GROUP_GUTTER if current else 0.0)
+            if current and current_w + needed > MAX_EDITORIAL_WIDTH:
+                rows.append(current)
+                current = []
+                current_w = 0.0
+                needed = column[1]
+            current_w += needed
+            current.append(column)
+        if current:
+            rows.append(current)
+
+        y_cursor = content_top
+        for row in rows:
+            row_h = max(column[2] for column in row)
+            x_cursor = MARGIN
+            for zone, column_w, column_h in row:
+                members = zone_members[zone]
+                header_h = GROUP_HEADER if zone_titles[zone] else 0.0
+                rect = Rect(snap_up(x_cursor), snap_up(y_cursor), column_w, column_h)
+                inner_w = column_w - 2 * GROUP_PADDING
+                y = rect.y + header_h + GROUP_PADDING
+                for node_id in members:
+                    size = sized[node_id]
+                    ordinal += 1
+                    ordinals[node_id] = ordinal
+                    node_rects[node_id] = Rect(
+                        snap_up(rect.x + GROUP_PADDING + (inner_w - size.w) / 2.0),
+                        snap_up(y),
+                        size.w,
+                        size.h,
+                    )
+                    y += size.h + INNER_GAP
+                container_rects[zone] = rect
+                x_cursor = rect.right + GROUP_GUTTER
+            y_cursor += row_h + GROUP_GUTTER
+    else:
+        for zone in zone_order:
+            members = zone_members[zone]
+            title = zone_titles[zone]
+            header_h = GROUP_HEADER if title else 0.0
             row_w = sum(sized[node_id].w for node_id in members) + INNER_GAP * (
                 len(members) - 1
             )

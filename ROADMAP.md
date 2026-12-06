@@ -6,7 +6,7 @@
 |---|---|
 | Current release | **v1.4.0** (release commit `4540189`, annotated tag `v1.4.0` on `6cd6034`, pushed) |
 | Next milestone | **v1.5.0 — Editorial HTML Export, Studio Speed & Diagram Polish** |
-| Test baseline | **372/372** on `feat/v1.5-html-export` (v1.4.0 shipped 348/348) |
+| Test baseline | **381/381** on `feat/v1.5-html-export` (v1.4.0 shipped 348/348) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser, ffmpeg or network dependency for rendering or export |
 | Tag rule | `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
@@ -153,12 +153,12 @@ and quick exports from the library rail.
 
 **Checklist**
 
-- [ ] **Quadrant labels** (`src/diagram_family_quant.py`): when direct placement candidates are exhausted, draw a hairline leader to an open margin slot instead of dropping the label; assert every point keeps a visible label.
-- [ ] **State-machine back-edges** (`src/diagram_family_interaction.py`): route multi-rank return transitions through dedicated outer left/right gutters so no connector crosses an intermediate state card.
-- [ ] **Dark-mode gridlines** (`src/diagram_family_quant.py`): raise gridline contrast from ~35% to ~50–55% of `hairline`; verify in the Studio dark theme (PDF stays light).
-- [ ] **Density fallbacks** (`src/diagram_family_interaction.py`, `src/diagram_family_flow.py`): compact/wrapped layouts for 6+ participant sequences and wide grouped pipelines, keeping natural width ≤ 840px.
-- [ ] **ER polish** (`src/diagram_family_schema.py`): wrap long relationship verbs inside the 64px gutter and make `+N more` deterministic when attributes exceed the 8-row cap.
-- [ ] Every change keeps the invariants: valid XML, no `<script>`/`<foreignObject>`/`<marker>`/`dominant-baseline`, one accent, 0 raster images through MuPDF.
+- [x] **Quadrant labels** (`src/diagram_family_quant.py`): when direct placement candidates are exhausted, draw a hairline leader to an open margin slot instead of dropping the label; assert every point keeps a visible label.
+- [x] **State-machine back-edges** (`src/diagram_family_interaction.py`): route multi-rank return transitions through dedicated outer left/right gutters so no connector crosses an intermediate state card.
+- [x] **Dark-mode gridlines** (`src/diagram_family_quant.py`): raise gridline contrast from ~35% to ~50–55% of `hairline`; verify in the Studio dark theme (PDF stays light).
+- [x] **Density fallbacks** (`src/diagram_family_interaction.py`, `src/diagram_family_flow.py`): compact/wrapped layouts for 6+ participant sequences and wide grouped pipelines, keeping natural width ≤ 840px.
+- [x] **ER polish** (`src/diagram_family_schema.py`): wrap long relationship verbs inside the 64px gutter and make `+N more` deterministic when attributes exceed the 8-row cap.
+- [x] Every change keeps the invariants: valid XML, no `<script>`/`<foreignObject>`/`<marker>`/`dominant-baseline`, one accent, 0 raster images through MuPDF.
 
 **Exit gate**
 

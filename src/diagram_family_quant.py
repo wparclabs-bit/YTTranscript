@@ -284,6 +284,8 @@ def _grid_and_axes(
     *,
     horizontal: bool = False,
 ) -> None:
+    # The dark theme's hairline is near-white; 35% vanishes on the dark paper.
+    grid_opacity = "0.52" if tokens.name == "dark" else "0.35"
     value = math.ceil(low / step) * step
     while value <= high + 1e-9:
         ratio = (value - low) / (high - low)
@@ -291,7 +293,7 @@ def _grid_and_axes(
             x = plot.x + ratio * plot.w
             body.append(
                 f'<line x1="{fmt(x)}" y1="{fmt(plot.y)}" x2="{fmt(x)}" y2="{fmt(plot.bottom)}" '
-                f'stroke="{tokens.hairline}" stroke-width="0.5" opacity="0.35"/>'
+                f'stroke="{tokens.hairline}" stroke-width="0.5" opacity="{grid_opacity}"/>'
             )
             if value != 0:
                 body.append(
@@ -303,7 +305,7 @@ def _grid_and_axes(
             y = plot.bottom - ratio * plot.h
             body.append(
                 f'<line x1="{fmt(plot.x)}" y1="{fmt(y)}" x2="{fmt(plot.right)}" y2="{fmt(y)}" '
-                f'stroke="{tokens.hairline}" stroke-width="0.5" opacity="0.35"/>'
+                f'stroke="{tokens.hairline}" stroke-width="0.5" opacity="{grid_opacity}"/>'
             )
             if abs(value) > 1e-9:
                 body.append(
@@ -735,6 +737,53 @@ def _place_point_label(
     return None
 
 
+def _place_margin_label(
+    cx: float,
+    cy: float,
+    text: str,
+    placed: list[Rect],
+    plot: Rect,
+    canvas_w: float,
+    canvas_h: float,
+    measurer: Any,
+) -> tuple[float, float, str, str] | None:
+    """Fallback label slot in the open margin, with room for a leader line.
+
+    Returns ``(x, baseline_y, anchor, label)``. The label is ellipsized to the
+    margin width so it can never leave the canvas, and slots are tried nearest
+    to the point first so the leader stays short.
+    """
+    sides = ("right", "left") if cx >= plot.cx else ("left", "right")
+    for side in sides:
+        if side == "right":
+            anchor_x = plot.right + 12.0
+            anchor = "start"
+            available = canvas_w - anchor_x - 6.0
+        else:
+            anchor_x = plot.x - 12.0
+            anchor = "end"
+            available = anchor_x - 6.0
+        if available < 28.0:
+            continue
+        label = eds.ellipsize_width(text, available, measurer, 8.5, "mono")
+        width = measurer.width(label, 8.5, "mono")
+        slots = [
+            plot.y + 12.0 + step * 12.0
+            for step in range(int((plot.h - 12.0) // 12.0))
+        ]
+        slots.sort(key=lambda y: abs(y - cy))
+        for y in slots:
+            x0 = anchor_x if anchor == "start" else anchor_x - width
+            rect = Rect(x0, y - 9.0, width + 2.0, 12.0)
+            if rect.y < 2.0 or rect.bottom > canvas_h - 2.0:
+                continue
+            if any(rect.overlaps(other, gap=1.0) for other in placed):
+                continue
+            placed.append(rect)
+            return anchor_x, y, anchor, label
+    return None
+
+
 def _render_quadrant(
     source: str, theme: str, title: str | None
 ) -> dict[str, Any] | None:
@@ -834,10 +883,24 @@ def _render_quadrant(
         position = _place_point_label(
             cx, cy, point.name, placed, label_bounds, measurer
         )
-        if position is None:
-            continue
-        x, y, anchor = position
-        label_w = measurer.width(point.name, 8.5, "mono")
+        leader = ""
+        if position is not None:
+            x, y, anchor = position
+            label = point.name
+        else:
+            # Every point keeps a visible label: the margin slot gets a leader.
+            margin = _place_margin_label(
+                cx, cy, point.name, placed, plot, canvas_w, canvas_h, measurer
+            )
+            if margin is None:
+                continue
+            x, y, anchor, label = margin
+            leader = (
+                f'<line x1="{fmt(cx)}" y1="{fmt(cy)}" x2="{fmt(x)}" y2="{fmt(y - 3.0)}" '
+                f'stroke="{tokens.muted}" stroke-width="0.6" opacity="0.7"/>'
+            )
+        body.append(leader)
+        label_w = measurer.width(label, 8.5, "mono")
         if anchor == "start":
             box_x = x - 2.0
         elif anchor == "end":
@@ -854,7 +917,7 @@ def _render_quadrant(
         body.append(
             f'<text x="{fmt(x)}" y="{fmt(y)}" text-anchor="{anchor}" '
             f'font-family="{eds.MONO_STACK}" font-size="8.5" '
-            f'fill="{tokens.ink if focal else tokens.muted}">{svg_escape(point.name)}</text>'
+            f'fill="{tokens.ink if focal else tokens.muted}">{svg_escape(label)}</text>'
         )
     body.append("</g>")
 

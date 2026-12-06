@@ -355,16 +355,34 @@ def _render_er(source: str, theme: str, title: str | None) -> dict[str, Any] | N
         body.append(_crow_foot(b_point, b_outward, relation.right_card, tokens))
         if relation.label:
             mid, _angle = eds.polyline_midpoint(points)
-            pill, _pill_rect = draw_label_pill(
-                mid.x,
-                mid.y,
-                relation.label,
-                theme,
-                font_size=VERB_SIZE,
-                measurer=measurer,
-                color=tokens.muted,
-            )
-            body.append(pill)
+            # Long verbs wrap (then ellipsize) inside the card gutter so a pill
+            # can never grow over an entity card.
+            max_w = CARD_GUTTER - 14.0
+            if " " in relation.label:
+                lines, _truncated = eds.wrap_text(
+                    relation.label, max_w, measurer, VERB_SIZE, "mono", 2
+                )
+            else:
+                # One long token: ellipsize instead of hard-breaking mid-word.
+                lines = []
+            if not lines:
+                lines = [relation.label]
+            lines = [
+                eds.ellipsize_width(line, max_w, measurer, VERB_SIZE, "mono")
+                for line in lines
+            ]
+            start_y = mid.y - (len(lines) - 1) * 7.0
+            for offset, line in enumerate(lines):
+                pill, _pill_rect = draw_label_pill(
+                    mid.x,
+                    start_y + offset * 14.0,
+                    line,
+                    theme,
+                    font_size=VERB_SIZE,
+                    measurer=measurer,
+                    color=tokens.muted,
+                )
+                body.append(pill)
 
     # Entity cards.
     for name in order:

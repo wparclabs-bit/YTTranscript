@@ -1,7 +1,6 @@
 # ARCHITECTURE — YTTranscript v1.5.0
 
-**Status:** v1.5.0 architecture on `feat/v1.5-html-export` (v1.4.0, release commit `4540189` /
-tag `v1.4.0`, is the latest merged release). Forward plan lives in
+**Status:** v1.5.0 architecture, released on `main` (merge `24d6e08`, tag `v1.5.0`). Forward plan lives in
 [`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage history in
 [`PROGRESS.md`](PROGRESS.md).
 

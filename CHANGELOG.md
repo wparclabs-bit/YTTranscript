@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.5.0 - 2026-12-07 (Built on `feat/v1.5-html-export`; merge/tag pending approval)
+## v1.5.0 - 2026-12-07 (Released)
 
 Minor release: **Editorial HTML Export, Studio Speed & Diagram Polish**. One
 summary now becomes one self-contained offline `.html` reader, the Studio

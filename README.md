@@ -2,7 +2,7 @@
 
 A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with optional PDF and HTML exports. v1.5 adds the **Editorial HTML Reader** (one self-contained, offline `.html` per summary with inline vector diagrams, a collapsible TOC, copy buttons and a light/dark toggle), **one-call batch diagram rendering** in the Studio, a unified Export menu with a `.md` + `.html` + `.pdf` bundle, and the five v1.4.0 diagram polish fixes. v1.4 completed the **Editorial Diagram Suite**: 18 diagram skills across six families, rendered as deterministic offline vector SVG in the Studio and as vector-native PDFs (0 raster images, selectable text), while the saved `.md` stays portable Mermaid. The dedicated Editorial Flowchart preset keeps its validated `yt-flowchart-json` path and zero-plugin Obsidian hybrid `.md`. The PyWebView + React Studio (warm editorial Dark/Light themes) and the portable backend are unchanged. Everything stays inside one folder you can copy, move, or share.
 
-> **Release status — v1.5.0 is built on `feat/v1.5-html-export`** (portable ZIP + checksum recorded in [`CHANGELOG.md`](CHANGELOG.md)); merge, tag and push are pending approval. v1.4.0 is released on `main` (merge `9ce31ef`, annotated tag `v1.4.0`); v1.3.2, v1.3.1 and v1.3.0 shipped earlier; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
+> **Release status — v1.5.0 released on `main`** (merge `24d6e08`, annotated tag `v1.5.0`). v1.4.0, v1.3.2, v1.3.1 and v1.3.0 shipped earlier; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
 > **Roadmap:** the v1.5.0 plan and the deferred backlog are in [`ROADMAP.md`](ROADMAP.md). The shipped module map and data flow are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); decisions are in [`docs/adr/`](docs/adr/).
 
@@ -173,7 +173,7 @@ The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_i
 
 Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.5.0: **384/384 PASS**). Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. The GitHub Actions `release.yml` workflow builds and publishes the portable ZIP from each `v*` tag.
 
-**Where is v1.5.0?** Built on `feat/v1.5-html-export` as `YTTranscript-v1.5.0-Portable-win64.zip` (checksum in [`CHANGELOG.md`](CHANGELOG.md)); it is not merged or tagged yet. v1.4.0 remains the latest release on `main` (tag `v1.4.0`), and the v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 tags and their ZIPs remain untouched.
+**Where is v1.5.0?** Released on `main` and tagged `v1.5.0`; the tag-triggered workflow produces `YTTranscript-v1.5.0-Portable-win64.zip`. The local artifact's checksum is in [`CHANGELOG.md`](CHANGELOG.md). The v1.4.0, v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 tags and their ZIPs remain untouched.
 
 ---
 

@@ -20,15 +20,15 @@ Deliverable folder name: **`YTTranscript`**
 13. [`../CHANGELOG.md`](../CHANGELOG.md) — release records and checksums.
 14. [`../frontend/README.md`](../frontend/README.md) — frontend commands, bridge modes and audit URL parameters.
 
-## Current status (2026-12-05)
+## Current status (2026-12-07)
 
-- **v1.4.0 released on `main`** (merge `9ce31ef`, bump `6cd6034`, annotated tag `v1.4.0`); `main` and the tag are pushed to `origin`.
-- **18 diagram skills across 6 families** render deterministic offline vector SVG in the Studio and the PDF; the saved `.md` stays portable Mermaid with a `%% editorial: <skill_id>` comment.
-- **Vector-native PDF** — 0 raster images, selectable text, atomic heading + diagram rows, ~100–115 KB for a multi-diagram summary.
-- **Studio/PDF parity** — older saved `.md` flowcharts upgrade to editorial vector on load/export and fall back to Mermaid only for unparseable or unsupported types.
-- **Verification:** `py_compile` OK, **348/348** unit tests, `npm run typecheck` + `npm run build` PASS, clean-room frozen smoke `mode:"real", ready:true, version:"1.4.0", errors:[]`.
-- **Artifact:** `dist/YTTranscript-v1.4.0-Portable-win64.zip` — 76,929,795 bytes, SHA-256 `4fa7b20e…d8d6c` (see [`../CHANGELOG.md`](../CHANGELOG.md)).
-- **Next:** [`../ROADMAP.md`](../ROADMAP.md) — v1.5.0 Editorial HTML Export, Studio Speed & Diagram Polish.
+- **v1.5.0 released on `main`** (merge `24d6e08`, annotated tag `v1.5.0`); `main` and the tag are pushed to `origin`.
+- **Editorial HTML Reader** — one summary becomes one self-contained offline `.html` with inline vector diagrams, a collapsible TOC, copy buttons, a light/dark toggle and a print stylesheet.
+- **Studio speed** — one batch bridge call per document, a unified Export menu (PDF/HTML/Markdown/Bundle), Rail quick exports and a diagram hover toolbar.
+- **Diagram polish** — quadrant label leaders, state-machine outer-gutter return edges, higher-contrast dark gridlines, compact dense sequences/pipelines and ER verb wrapping.
+- **Verification:** `py_compile` OK, **384/384** unit tests, `npm run typecheck` + `npm run build` PASS, clean-room frozen smoke `mode:"real", ready:true, version:"1.5.0", configKeys:17, errors:[]`.
+- **Artifact:** `dist/YTTranscript-v1.5.0-Portable-win64.zip` — 76,953,778 bytes, SHA-256 `1a55a188…3191` (see [`../CHANGELOG.md`](../CHANGELOG.md)).
+- **Next:** the deferred backlog in [`../ROADMAP.md`](../ROADMAP.md).
 
 ## Conventions
 

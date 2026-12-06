@@ -4,11 +4,11 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.4.0** on `main` (annotated tag `v1.4.0`); **v1.5.0 built on `feat/v1.5-html-export`**, merge/tag/push pending approval |
-| Next milestone | **v1.5.0 — Editorial HTML Export, Studio Speed & Diagram Polish** (branch complete, 384/384) |
+| Current release | **v1.5.0** (merge `24d6e08`, annotated tag `v1.5.0`, pushed) |
+| Next milestone | **None scheduled** - pick from the [deferred backlog](#deferred-backlog) and write an ADR first |
 | Test baseline | **381/381** on `feat/v1.5-html-export` (v1.4.0 shipped 348/348) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser, ffmpeg or network dependency for rendering or export |
-| Tag rule | `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+| Tag rule | `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
 ---
 
@@ -55,7 +55,7 @@ for the decision record.
 
 ---
 
-## Upcoming milestone — v1.5.0
+## Milestone v1.5.0 (released 2026-12-07)
 
 **Theme:** Editorial HTML Export, Studio Speed & Diagram Polish.
 
@@ -186,7 +186,7 @@ and quick exports from the library rail.
 - [x] Version bumped to `1.5.0` in every version-bearing file, and `CHANGELOG.md` records the release.
 - [x] Mandatory local release chain (below) completes and the SHA-256 is recorded in `CHANGELOG.md`.
 - [x] `README.md` "Release status", "Where is v1.5.0?" and the ZIP names are updated; `docs/PROGRESS.md` gets the release row.
-- [ ] Merge `--no-ff` into `main`, create the annotated tag, push `main` + tag, and publish the artifact to the GitHub Release. **Pending the user's explicit approval.**
+- [x] Merge `--no-ff` into `main` (merge `24d6e08`), create the annotated tag `v1.5.0`, and push `main` + tag (the tag-triggered workflow publishes the artifact).
 
 **Exit gate**
 

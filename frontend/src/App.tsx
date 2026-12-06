@@ -294,6 +294,7 @@ export default function App() {
         onChannelChange={setChannel}
         onToggleTheme={() => setTheme((current) => (current === "dark" ? "light" : "dark"))}
         onOpenOutput={() => bridge.open_output_folder()}
+        onToast={notify}
         onOpenSettings={() => {
           setSettingsSection("ai");
           setSettingsOpen(true);

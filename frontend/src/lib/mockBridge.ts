@@ -9,6 +9,7 @@ import {
 import type {
   Bootstrap,
   Bridge,
+  BundleExportResult,
   Config,
   DocumentResponse,
   Envelope,
@@ -18,6 +19,7 @@ import type {
   LibraryItem,
   LibraryResponse,
   LogEvent,
+  MermaidEditorialBatch,
   MermaidEditorialRender,
   Preset,
   TranscriptItem,
@@ -158,7 +160,7 @@ export class MockBridge implements Bridge {
   async get_bootstrap(): Promise<Envelope<Bootstrap>> {
     await delay(80);
     return ok({
-      version: "1.4.0",
+      version: "1.5.0",
       ytdlp_version: this.ytdlpVersion,
       config: clone(this.config),
       presets: clone(this.presets),
@@ -397,6 +399,49 @@ export class MockBridge implements Bridge {
     this.log("AI", "pdf", "Re-exported PDF from the Document Studio.");
     this.emit("library_updated", { reason: "pdf" });
     return ok({ pdf_path: pdfPath });
+  }
+
+  async export_markdown_to_html(
+    _mdPath: string,
+    theme: "light" | "dark" = "light",
+  ): Promise<Envelope<{ started: boolean }>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    await delay(360);
+    this.log("OK", "html", `Self-contained HTML reader exported (${theme} theme).`);
+    this.emit("library_updated", { reason: "html" });
+    return ok({ started: true });
+  }
+
+  async export_document_bundle(
+    mdPath: string,
+    folder = "",
+  ): Promise<Envelope<BundleExportResult>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    await delay(520);
+    const target = folder || `${mdPath.replace(/\.md$/i, "")} Bundle`;
+    this.log("OK", "bundle", `Bundle exported to ${target}.`);
+    this.emit("library_updated", { reason: "bundle" });
+    return ok({ started: true, folder: target });
+  }
+
+  async render_mermaid_editorial_batch(
+    items: { id: string; source: string }[],
+    theme: "light" | "dark" = "light",
+  ): Promise<Envelope<MermaidEditorialBatch>> {
+    await delay(30);
+    return ok({
+      theme,
+      results: items.map((item) => ({
+        id: item.id,
+        supported: false,
+        skill: null,
+        title: "",
+        direction: null,
+        svg: "",
+        width: 0,
+        height: 0,
+      })),
+    });
   }
 
   async render_flowchart(

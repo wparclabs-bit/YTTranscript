@@ -4,9 +4,9 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.4.0** (release commit `4540189`, annotated tag `v1.4.0` on `6cd6034`, pushed) |
-| Next milestone | **v1.5.0 — Editorial HTML Export, Studio Speed & Diagram Polish** |
-| Test baseline | **348/348** (`py -3.12 -m unittest discover -s tests -p "test*.py"`) |
+| Current release | **v1.4.0** on `main` (annotated tag `v1.4.0`); **v1.5.0 built on `feat/v1.5-html-export`**, merge/tag/push pending approval |
+| Next milestone | **v1.5.0 — Editorial HTML Export, Studio Speed & Diagram Polish** (branch complete, 384/384) |
+| Test baseline | **381/381** on `feat/v1.5-html-export` (v1.4.0 shipped 348/348) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser, ffmpeg or network dependency for rendering or export |
 | Tag rule | `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
@@ -87,14 +87,14 @@ references in the output, ever.
 
 **Checklist**
 
-- [ ] `src/html_exporter.py` exposes `export_markdown_to_html(md_path, theme, destination=None)` returning a result object mirroring `PdfExportResult` (`ok`, `path`, `message`).
-- [ ] Output is one file with inline `<style>` and inline `<script>` only; zero `http://` or `https://` substrings except the video's own source URL, which is rendered as display text with a `rel="noreferrer noopener"` link.
-- [ ] Every ```` ```mermaid ```` fence is rendered through `src/diagram_dispatcher.render_mermaid_editorial_svg()`; unsupported types fall back to a styled `<pre>` of the source (never raw Mermaid text in the body).
-- [ ] Theme support: `:root` light tokens plus `[data-theme="dark"]` overrides, `prefers-color-scheme` default, `localStorage` persistence, and a toggle button. Diagram SVGs are theme-aware (regenerated per theme or paired light/dark slots — **no CSS `filter: invert()`**).
-- [ ] `@media print`: force the light editorial palette, hide the toggle/TOC/copy chrome, and apply `break-inside: avoid` to headings and diagram `<figure>` wrappers.
-- [ ] Reader ergonomics: collapsible TOC sidebar built from `##`/`###`, smooth anchor scrolling, metadata header (title, channel, date, source URL, export timestamp, preset), and one-click copy on every code block.
-- [ ] All writes go through `exporters._fitted_path()` + `config_manager.atomic_write_text()`, stay inside the configured `Output/` root, and never touch the source `.md`.
-- [ ] Bridge method validates the source path with `library_index.read_document()` and returns the standard `{"ok", "data"}` envelope.
+- [x] `src/html_exporter.py` exposes `export_markdown_to_html(md_path, theme, destination=None)` returning a result object mirroring `PdfExportResult` (`ok`, `path`, `message`).
+- [x] Output is one file with inline `<style>` and inline `<script>` only; zero `http://` or `https://` substrings except the video's own source URL, which is rendered as display text with a `rel="noreferrer noopener"` link.
+- [x] Every ```` ```mermaid ```` fence is rendered through `src/diagram_dispatcher.render_mermaid_editorial_svg()`; unsupported types fall back to a styled `<pre>` of the source (never raw Mermaid text in the body).
+- [x] Theme support: `:root` light tokens plus `[data-theme="dark"]` overrides, `prefers-color-scheme` default, `localStorage` persistence, and a toggle button. Diagram SVGs are theme-aware (regenerated per theme or paired light/dark slots — **no CSS `filter: invert()`**).
+- [x] `@media print`: force the light editorial palette, hide the toggle/TOC/copy chrome, and apply `break-inside: avoid` to headings and diagram `<figure>` wrappers.
+- [x] Reader ergonomics: collapsible TOC sidebar built from `##`/`###`, smooth anchor scrolling, metadata header (title, channel, date, source URL, export timestamp, preset), and one-click copy on every code block.
+- [x] All writes go through `exporters._fitted_path()` + `config_manager.atomic_write_text()`, stay inside the configured `Output/` root, and never touch the source `.md`.
+- [x] Bridge method validates the source path with `library_index.read_document()` and returns the standard `{"ok", "data"}` envelope.
 
 **Exit gate**
 
@@ -123,12 +123,12 @@ and quick exports from the library rail.
 
 **Checklist**
 
-- [ ] `render_mermaid_editorial_batch` accepts `[{id, source}]` and returns `{results: [{id, supported, skill, svg, width, height}]}`, preserving input order and never raising on one bad fence.
-- [ ] `MarkdownView` issues exactly **one** bridge call per rendered document and distributes results to each `FlowchartDiagram`/`FlowchartCard`.
-- [ ] Export menu writes PDF, HTML, Markdown and Bundle from one place; Bundle writes all three into a chosen folder and reports the folder via the existing result-location event.
-- [ ] Rail quick actions work without opening Studio and respect the single-job lock.
-- [ ] `FlowchartCard` hover toolbar copies/saves the **current theme** SVG and opens a read-only source view.
-- [ ] No regression: the dedicated `yt-flowchart-json` viewer and the Mermaid fallback still work.
+- [x] `render_mermaid_editorial_batch` accepts `[{id, source}]` and returns `{results: [{id, supported, skill, svg, width, height}]}`, preserving input order and never raising on one bad fence.
+- [x] `MarkdownView` issues exactly **one** bridge call per rendered document and distributes results to each `FlowchartDiagram`/`FlowchartCard`.
+- [x] Export menu writes PDF, HTML, Markdown and Bundle from one place; Bundle writes all three into a chosen folder and reports the folder via the existing result-location event.
+- [x] Rail quick actions work without opening Studio and respect the single-job lock.
+- [x] `FlowchartCard` hover toolbar copies/saves the **current theme** SVG and opens a read-only source view.
+- [x] No regression: the dedicated `yt-flowchart-json` viewer and the Mermaid fallback still work.
 
 **Exit gate**
 
@@ -153,12 +153,12 @@ and quick exports from the library rail.
 
 **Checklist**
 
-- [ ] **Quadrant labels** (`src/diagram_family_quant.py`): when direct placement candidates are exhausted, draw a hairline leader to an open margin slot instead of dropping the label; assert every point keeps a visible label.
-- [ ] **State-machine back-edges** (`src/diagram_family_interaction.py`): route multi-rank return transitions through dedicated outer left/right gutters so no connector crosses an intermediate state card.
-- [ ] **Dark-mode gridlines** (`src/diagram_family_quant.py`): raise gridline contrast from ~35% to ~50–55% of `hairline`; verify in the Studio dark theme (PDF stays light).
-- [ ] **Density fallbacks** (`src/diagram_family_interaction.py`, `src/diagram_family_flow.py`): compact/wrapped layouts for 6+ participant sequences and wide grouped pipelines, keeping natural width ≤ 840px.
-- [ ] **ER polish** (`src/diagram_family_schema.py`): wrap long relationship verbs inside the 64px gutter and make `+N more` deterministic when attributes exceed the 8-row cap.
-- [ ] Every change keeps the invariants: valid XML, no `<script>`/`<foreignObject>`/`<marker>`/`dominant-baseline`, one accent, 0 raster images through MuPDF.
+- [x] **Quadrant labels** (`src/diagram_family_quant.py`): when direct placement candidates are exhausted, draw a hairline leader to an open margin slot instead of dropping the label; assert every point keeps a visible label.
+- [x] **State-machine back-edges** (`src/diagram_family_interaction.py`): route multi-rank return transitions through dedicated outer left/right gutters so no connector crosses an intermediate state card.
+- [x] **Dark-mode gridlines** (`src/diagram_family_quant.py`): raise gridline contrast from ~35% to ~50–55% of `hairline`; verify in the Studio dark theme (PDF stays light).
+- [x] **Density fallbacks** (`src/diagram_family_interaction.py`, `src/diagram_family_flow.py`): compact/wrapped layouts for 6+ participant sequences and wide grouped pipelines, keeping natural width ≤ 840px.
+- [x] **ER polish** (`src/diagram_family_schema.py`): wrap long relationship verbs inside the 64px gutter and make `+N more` deterministic when attributes exceed the 8-row cap.
+- [x] Every change keeps the invariants: valid XML, no `<script>`/`<foreignObject>`/`<marker>`/`dominant-baseline`, one accent, 0 raster images through MuPDF.
 
 **Exit gate**
 
@@ -181,12 +181,12 @@ and quick exports from the library rail.
 
 **Checklist**
 
-- [ ] A shared golden Markdown corpus (all 18 skills + legacy flowchart + plain prose) is rendered through the Studio bridge, `src/html_exporter.py` and `src/pdf_exporter.py`; assert identical diagram counts, **0** raster images in the PDF, and **0** external assets in the HTML.
-- [ ] `py_compile`, the full unit suite, `npm run typecheck` and `npm run build` pass on the release commit.
-- [ ] Version bumped to `1.5.0` in every version-bearing file, and `CHANGELOG.md` records the release.
-- [ ] Mandatory local release chain (below) completes and the SHA-256 is recorded in `CHANGELOG.md`.
-- [ ] `README.md` "Release status", "Where is v1.5.0?" and the ZIP names are updated; `docs/PROGRESS.md` gets the release row.
-- [ ] Merge `--no-ff` into `main`, create the annotated tag, push `main` + tag, and publish the artifact to the GitHub Release.
+- [x] A shared golden Markdown corpus (all 18 skills + legacy flowchart + plain prose) is rendered through the Studio bridge, `src/html_exporter.py` and `src/pdf_exporter.py`; assert identical diagram counts, **0** raster images in the PDF, and **0** external assets in the HTML.
+- [x] `py_compile`, the full unit suite, `npm run typecheck` and `npm run build` pass on the release commit.
+- [x] Version bumped to `1.5.0` in every version-bearing file, and `CHANGELOG.md` records the release.
+- [x] Mandatory local release chain (below) completes and the SHA-256 is recorded in `CHANGELOG.md`.
+- [x] `README.md` "Release status", "Where is v1.5.0?" and the ZIP names are updated; `docs/PROGRESS.md` gets the release row.
+- [ ] Merge `--no-ff` into `main`, create the annotated tag, push `main` + tag, and publish the artifact to the GitHub Release. **Pending the user's explicit approval.**
 
 **Exit gate**
 

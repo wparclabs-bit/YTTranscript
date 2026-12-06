@@ -16,6 +16,7 @@ export const DEFAULT_CONFIG: Config = {
   ai_selected_preset: "exhaustive",
   ai_chunk_char_limit: 30000,
   ai_export_pdf: true,
+  ai_export_html: false,
   ai_overwrite_existing: false,
 };
 

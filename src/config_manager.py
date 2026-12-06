@@ -42,6 +42,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "ai_selected_preset": "exhaustive",
     "ai_chunk_char_limit": 30000,
     "ai_export_pdf": True,
+    "ai_export_html": False,
     "ai_overwrite_existing": False,
 }
 
@@ -143,7 +144,7 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
         config["max_batch_size"] = HARD_MAX_BATCH
         warnings.append(f"max_batch_size exceeded the hard cap of {HARD_MAX_BATCH}; clamped")
 
-    for key in ("use_archive", "strip_non_speech", "ai_auto_summarize", "ai_export_pdf", "ai_overwrite_existing"):
+    for key in ("use_archive", "strip_non_speech", "ai_auto_summarize", "ai_export_pdf", "ai_export_html", "ai_overwrite_existing"):
         value = config[key]
         if isinstance(value, bool):
             continue

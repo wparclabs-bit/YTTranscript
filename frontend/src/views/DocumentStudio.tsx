@@ -46,6 +46,7 @@ export function DocumentStudio({
   const [rsOverwrite, setRsOverwrite] = useState(false);
   const [rsPdf, setRsPdf] = useState(true);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
 
   const flowchartMatch = markdown?.match(/```yt-flowchart-json[ \t]*\r?\n([\s\S]*?)```/);
   const isFlowchart = tab === "summary" && Boolean(flowchartMatch);
@@ -101,6 +102,8 @@ export function DocumentStudio({
   const canSummarize = Boolean(item.transcript_path);
   const pdfPath = selectedSummary?.pdf_path ?? null;
   const pdfRunning = job?.job === "summary" && job.stage === "exporting_pdf";
+  const htmlRunning = job?.job === "summary" && job.stage === "exporting_html";
+  const bundleRunning = job?.job === "summary" && job.stage === "exporting_bundle";
 
   const copyMarkdown = async () => {
     if (!markdown) return;
@@ -132,6 +135,30 @@ export function DocumentStudio({
       onToast("PDF export started");
     } else {
       onToast(result.error ?? "PDF export failed");
+    }
+  };
+
+  const exportHtml = async () => {
+    if (!selectedSummary) return;
+    setBusyAction("reader");
+    const result = await bridge.export_markdown_to_html(selectedSummary.md_path, theme);
+    setBusyAction(null);
+    if (result.ok) {
+      onToast("HTML reader export started");
+    } else {
+      onToast(result.error ?? "HTML export failed");
+    }
+  };
+
+  const exportBundle = async () => {
+    if (!selectedSummary) return;
+    setBusyAction("bundle");
+    const result = await bridge.export_document_bundle(selectedSummary.md_path);
+    setBusyAction(null);
+    if (result.ok) {
+      onToast(`Bundle export started → ${result.data?.folder ?? "summary folder"}`);
+    } else {
+      onToast(result.error ?? "Bundle export failed");
     }
   };
 
@@ -172,6 +199,44 @@ export function DocumentStudio({
       onToast(result.error ?? "Could not start summary");
     }
   };
+
+  const exportBusy =
+    busyAction === "pdf" ||
+    busyAction === "reader" ||
+    busyAction === "bundle" ||
+    pdfRunning ||
+    htmlRunning ||
+    bundleRunning;
+  const exportMenu = [
+    {
+      key: "pdf",
+      label: "Export PDF",
+      hint: ".pdf",
+      run: exportPdf,
+      disabled: !selectedSummary || pdfRunning,
+    },
+    {
+      key: "html",
+      label: "Export HTML",
+      hint: ".html",
+      run: exportHtml,
+      disabled: !selectedSummary || htmlRunning,
+    },
+    {
+      key: "markdown",
+      label: "Copy Markdown",
+      hint: "clipboard",
+      run: copyMarkdown,
+      disabled: !markdown,
+    },
+    {
+      key: "bundle",
+      label: "Export Bundle",
+      hint: "md + html + pdf",
+      run: exportBundle,
+      disabled: !selectedSummary || bundleRunning,
+    },
+  ];
 
   return (
     <div className="flex h-full flex-col">
@@ -219,34 +284,57 @@ export function DocumentStudio({
                 Re-summarize
               </Button>
               {pdfPath ? (
-                <>
-                  <Button
-                    size="sm"
-                    icon={<FileDown className="h-3.5 w-3.5" />}
-                    onClick={() => bridge.open_path(pdfPath)}
-                  >
-                    Open PDF
-                  </Button>
-                  <Button
-                    size="sm"
-                    busy={busyAction === "pdf" || pdfRunning}
-                    disabled={pdfRunning}
-                    onClick={exportPdf}
-                  >
-                    {pdfRunning ? "Exporting…" : "Re-export"}
-                  </Button>
-                </>
-              ) : (
                 <Button
                   size="sm"
                   icon={<FileDown className="h-3.5 w-3.5" />}
-                  busy={busyAction === "pdf" || pdfRunning}
-                  disabled={!selectedSummary || pdfRunning}
-                  onClick={exportPdf}
+                  onClick={() => bridge.open_path(pdfPath)}
                 >
-                  {pdfRunning ? "Exporting…" : "Export PDF"}
+                  Open PDF
                 </Button>
-              )}
+              ) : null}
+              <div className="relative">
+                <Button
+                  size="sm"
+                  icon={<FileDown className="h-3.5 w-3.5" />}
+                  busy={exportBusy}
+                  disabled={!selectedSummary}
+                  aria-expanded={exportOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setExportOpen((open) => !open)}
+                >
+                  Export
+                </Button>
+                {exportOpen ? (
+                  <>
+                    <div
+                      className="fixed inset-0 z-10"
+                      aria-hidden
+                      onClick={() => setExportOpen(false)}
+                    />
+                    <div
+                      role="menu"
+                      className="absolute right-0 z-20 mt-1 w-52 overflow-hidden rounded-lg border border-subtle bg-surface py-1 shadow-lg"
+                    >
+                      {exportMenu.map((entry) => (
+                        <button
+                          key={entry.key}
+                          type="button"
+                          role="menuitem"
+                          disabled={entry.disabled}
+                          onClick={() => {
+                            setExportOpen(false);
+                            void entry.run();
+                          }}
+                          className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[12px] text-secondary transition-colors hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <span>{entry.label}</span>
+                          <span className="font-mono text-[10px] text-muted">{entry.hint}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : null}
+              </div>
               {isFlowchart ? (
                 <>
                   <Button
@@ -265,7 +353,7 @@ export function DocumentStudio({
                     disabled={!selectedSummary}
                     onClick={() => exportDiagram("html")}
                   >
-                    Export HTML
+                    Diagram HTML
                   </Button>
                 </>
               ) : null}

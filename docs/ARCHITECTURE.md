@@ -1,6 +1,7 @@
-# ARCHITECTURE — YTTranscript v1.4.0
+# ARCHITECTURE — YTTranscript v1.5.0
 
-**Status:** current shipped architecture (release commit `4540189`, tag `v1.4.0`). Forward plan lives in
+**Status:** v1.5.0 architecture on `feat/v1.5-html-export` (v1.4.0, release commit `4540189` /
+tag `v1.4.0`, is the latest merged release). Forward plan lives in
 [`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage history in
 [`PROGRESS.md`](PROGRESS.md).
 
@@ -79,6 +80,7 @@ YTTranscript.exe (PyInstaller onedir)
 | Module | Responsibility |
 |---|---|
 | `src/pdf_exporter.py` | Pure-Python PDF: Story for prose, **vector slots** for editorial diagrams, PNG Mermaid fallback, header block, atomic save |
+| `src/html_exporter.py` | **v1.5.0:** one self-contained offline `.html` per summary - inline CSS/JS, paired light/dark vector SVG diagrams through the dispatcher seam, collapsible TOC, copy buttons, metadata header, print stylesheet, atomic write |
 | `src/updater.py` | `yt-dlp.exe` version check, SHA-256 verification, atomic replace |
 
 ### Frontend (`frontend/src`)
@@ -227,11 +229,18 @@ writing.
 
 ---
 
-## 8. Planned for v1.5.0 (not yet implemented)
+## 8. v1.5.0 additions (on `feat/v1.5-html-export`)
 
-`src/html_exporter.py` is the next architectural addition. It shares the same seam
-(`diagram_dispatcher.render_mermaid_editorial_svg`) and the same output-root validation as the PDF
-exporter, producing a **single self-contained `.html`** file: inline CSS, minimal inline JS, inline
-vector `<svg>` diagrams, `:root`/`[data-theme="dark"]` tokens, a print stylesheet, and a collapsible
-TOC. Planned bridge method: `UiBridge.export_markdown_to_html(md_path, theme)`. Details and exit
-gates are in [`../ROADMAP.md`](../ROADMAP.md) (Phase 1).
+- **`src/html_exporter.py`** shares the same seam (`diagram_dispatcher.render_mermaid_editorial_svg`)
+  and output-root validation as the PDF exporter, producing a **single self-contained `.html`**:
+  inline CSS/JS, paired light/dark inline vector `<svg>` diagrams, `:root`/`[data-theme="dark"]`
+  tokens with `prefers-color-scheme` + `localStorage`, a print stylesheet, collapsible TOC and copy
+  buttons. Bridge method: `UiBridge.export_markdown_to_html(md_path, theme)`.
+- **Batch Studio rendering:** `UiBridge.render_mermaid_editorial_batch([{id, source}], theme)` -
+  `MarkdownView` issues one call per document and distributes `{id, supported, skill, svg, width,
+  height}` results to each diagram.
+- **Bundle export:** `exporters.write_summary_bundle()` writes `.md` + `.html` + `.pdf` into one
+  validated folder; `UiBridge.export_document_bundle(md_path, folder)` runs it under the single-job
+  lock and reports the folder through the existing `result_dir` event.
+- **Config:** `ai_export_html` (default off) auto-exports the HTML reader after a summary; the
+  config schema now has 17 keys.

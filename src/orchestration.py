@@ -12,7 +12,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
-from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN
+from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN, resolve_output_dir
+from html_exporter import HtmlExportResult, export_markdown_to_html
 from pdf_exporter import PdfExportResult, export_markdown_to_pdf
 from summarizer import repair_mermaid, summarize_file
 
@@ -116,12 +117,13 @@ def run_post_download_ai(
     cancel_event: Any = None,
     summarize_fn: Callable[..., Any] | None = None,
     pdf_fn: Callable[..., Any] | None = None,
+    html_fn: Callable[..., Any] | None = None,
     on_summary: Callable[[Path], None] | None = None,
 ) -> bool:
     """Summarize (and optionally print) one transcript without ever raising.
 
-    Returns True only when a summary was produced. Any AI/PDF failure becomes a
-    secret-safe ``[WARN]`` so the download batch can continue.
+    Returns True only when a summary was produced. Any AI/PDF/HTML failure
+    becomes a secret-safe ``[WARN]`` so the download batch can continue.
     """
 
     def say(message: str) -> None:
@@ -168,6 +170,17 @@ def run_post_download_ai(
                 say("[WARN] " + detail.removeprefix("[WARN] "))
         except Exception as exc:
             say("[WARN] PDF export failed; Markdown summary is intact: " + scrub(exc, config))
+    if config.get("ai_export_html") and summary_path:
+        try:
+            exported = (html_fn or export_markdown_to_html)(
+                summary_path,
+                output_root=resolve_output_dir(config),
+            )
+            if not getattr(exported, "ok", False):
+                detail = scrub(getattr(exported, "message", "HTML export failed"), config)
+                say("[WARN] " + detail.removeprefix("[WARN] "))
+        except Exception as exc:
+            say("[WARN] HTML export failed; Markdown summary is intact: " + scrub(exc, config))
     return True
 
 

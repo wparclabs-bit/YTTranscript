@@ -1,7 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { useContext, useEffect, useId, useState } from "react";
 import mermaid from "mermaid";
 import { getBridge } from "../lib/bridge";
 import { FlowchartCard, isSafeSvg } from "./FlowchartCard";
+import { EditorialBatchContext } from "./editorialBatch";
 import type { FlowchartDiagram as FlowchartDiagramData } from "../lib/types";
 
 type Theme = "dark" | "light";
@@ -45,6 +46,7 @@ type EditorialState = "checking" | "supported" | "unsupported";
 
 export function MermaidDiagram({ chart, theme }: { chart: string; theme: Theme }) {
   const reactId = useId().replace(/[:]/g, "");
+  const batch = useContext(EditorialBatchContext);
   const [svg, setSvg] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [editorial, setEditorial] = useState<FlowchartDiagramData | null>(null);
@@ -53,7 +55,26 @@ export function MermaidDiagram({ chart, theme }: { chart: string; theme: Theme }
 
   // Ask the offline Python dispatcher first: Family 1 Mermaid renders as an
   // editorial vector SVG in the same card as the dedicated flowchart viewer.
+  // Inside MarkdownView the whole document is already resolved by ONE batch
+  // request, so a diagram never issues its own call there.
   useEffect(() => {
+    if (batch !== undefined) {
+      const data = batch?.get(chart) ?? null;
+      if (data?.supported && isSafeSvg(data.svg)) {
+        setEditorial({
+          title: data.title,
+          direction: data.direction ?? undefined,
+          svg: data.svg,
+          width: data.width,
+          height: data.height,
+        });
+        setSkill(data.skill ?? "");
+        setState("supported");
+      } else {
+        setState(batch ? "unsupported" : "checking");
+      }
+      return;
+    }
     let cancelled = false;
     setState("checking");
     getBridge()
@@ -81,7 +102,7 @@ export function MermaidDiagram({ chart, theme }: { chart: string; theme: Theme }
     return () => {
       cancelled = true;
     };
-  }, [chart, theme]);
+  }, [batch, chart, theme]);
 
   // Bundled Mermaid is only used when the dispatcher cannot draw this fence.
   useEffect(() => {

@@ -9,6 +9,7 @@ import {
 import type {
   Bootstrap,
   Bridge,
+  BundleExportResult,
   Config,
   DocumentResponse,
   Envelope,
@@ -18,6 +19,7 @@ import type {
   LibraryItem,
   LibraryResponse,
   LogEvent,
+  MermaidEditorialBatch,
   MermaidEditorialRender,
   Preset,
   TranscriptItem,
@@ -408,6 +410,38 @@ export class MockBridge implements Bridge {
     this.log("OK", "html", `Self-contained HTML reader exported (${theme} theme).`);
     this.emit("library_updated", { reason: "html" });
     return ok({ started: true });
+  }
+
+  async export_document_bundle(
+    mdPath: string,
+    folder = "",
+  ): Promise<Envelope<BundleExportResult>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    await delay(520);
+    const target = folder || `${mdPath.replace(/\.md$/i, "")} Bundle`;
+    this.log("OK", "bundle", `Bundle exported to ${target}.`);
+    this.emit("library_updated", { reason: "bundle" });
+    return ok({ started: true, folder: target });
+  }
+
+  async render_mermaid_editorial_batch(
+    items: { id: string; source: string }[],
+    theme: "light" | "dark" = "light",
+  ): Promise<Envelope<MermaidEditorialBatch>> {
+    await delay(30);
+    return ok({
+      theme,
+      results: items.map((item) => ({
+        id: item.id,
+        supported: false,
+        skill: null,
+        title: "",
+        direction: null,
+        svg: "",
+        width: 0,
+        height: 0,
+      })),
+    });
   }
 
   async render_flowchart(

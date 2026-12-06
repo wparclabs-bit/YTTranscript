@@ -137,6 +137,11 @@ export type ExportHtmlResult = {
   started: boolean;
 };
 
+export type BundleExportResult = {
+  started: boolean;
+  folder: string;
+};
+
 export type MermaidEditorialRender = {
   supported: boolean;
   skill: string | null;
@@ -145,6 +150,20 @@ export type MermaidEditorialRender = {
   svg: string;
   width: number;
   height: number;
+};
+
+export type MermaidEditorialBatchItem = {
+  id: string;
+  source: string;
+};
+
+export type MermaidEditorialBatchResult = MermaidEditorialRender & {
+  id: string | null;
+};
+
+export type MermaidEditorialBatch = {
+  theme: "light" | "dark";
+  results: MermaidEditorialBatchResult[];
 };
 
 export type Bridge = {
@@ -175,6 +194,11 @@ export type Bridge = {
     mdPath: string,
     theme?: "light" | "dark",
   ): Promise<Envelope<ExportHtmlResult>>;
+  export_document_bundle(mdPath: string, folder?: string): Promise<Envelope<BundleExportResult>>;
+  render_mermaid_editorial_batch(
+    items: MermaidEditorialBatchItem[],
+    theme?: "light" | "dark",
+  ): Promise<Envelope<MermaidEditorialBatch>>;
   render_flowchart(
     text: string,
     theme?: "light" | "dark",

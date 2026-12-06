@@ -21,6 +21,7 @@ from typing import Any, Callable
 from urllib.parse import urlparse
 
 import diagram_dispatcher
+import exporters
 import flowchart_render
 import flowchart_spec
 import html_exporter
@@ -65,6 +66,7 @@ STAGE_LABELS = {
     "summarizing": "Summarizing",
     "exporting_pdf": "Exporting PDF",
     "exporting_html": "Exporting HTML",
+    "exporting_bundle": "Exporting bundle",
     "cooldown": "Anti-429 cooldown",
     "done": "Done",
     "cancelled": "Cancelled",
@@ -667,6 +669,65 @@ class UiBridge:
             return self._err(exc)
         return self._ok({"started": True})
 
+    def export_document_bundle(self, md_path: str, folder: str = "") -> dict[str, Any]:
+        """Start a background ``.md`` + ``.html`` + ``.pdf`` bundle export.
+
+        ``folder`` defaults to ``<summary folder>/<stem> Bundle`` and is always
+        validated against the configured output root before a single write.
+        """
+        if not self.job_controller.try_acquire("summary"):
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        path = Path(md_path)
+        try:
+            library_index.read_document(
+                path, config=self.config, allowed_roots=self._allowed_read_roots
+            )
+            root = resolve_output_dir(self.config).resolve()
+            target = Path(folder) if folder else path.resolve().parent / f"{path.stem} Bundle"
+            target = self._ensure_within(target, root)
+        except Exception as exc:
+            self.job_controller.release("summary")
+            return self._err(exc)
+        self._stage("summary", "exporting_bundle", total=1, active_index=1,
+                    current_title=path.stem, progress=0.0)
+        try:
+            self._spawn(lambda: self._run_export_bundle(path, target))
+        except Exception as exc:
+            self.job_controller.release("summary")
+            return self._err(exc)
+        return self._ok({"started": True, "folder": str(target)})
+
+    def _run_export_bundle(self, path: Path, folder: Path) -> None:
+        try:
+            root = resolve_output_dir(self.config).resolve()
+            bundle = exporters.write_summary_bundle(
+                path,
+                folder,
+                root=root,
+                log_cb=lambda message: self._log(
+                    "WARN" if str(message).startswith("[WARN]") else "BUNDLE",
+                    "bundle",
+                    message,
+                ),
+            )
+            if bundle.get("ok"):
+                self._log("OK", "bundle", f"Bundle exported: {bundle.get('folder')}")
+                extra = self._result_location([bundle.get("folder")])
+                self._stage("summary", "done", status="done", total=1,
+                            active_index=1, current_title=path.stem, progress=1.0, **extra)
+                self.emit("library_updated", {"reason": "bundle"})
+            else:
+                message = str(bundle.get("message") or "Bundle export failed")
+                self._log("WARN", "bundle", message)
+                self._stage("summary", "error", status="error", total=1,
+                            active_index=1, current_title=path.stem, progress=0.0)
+        except Exception as exc:
+            self._log("ERROR", "bundle", self._scrub(exc))
+            self._stage("summary", "error", status="error", total=1,
+                        active_index=1, current_title=path.stem, progress=0.0)
+        finally:
+            self.job_controller.release("summary")
+
     def _run_export_html(self, path: Path, theme: str) -> None:
         try:
             root = resolve_output_dir(self.config).resolve()
@@ -764,6 +825,49 @@ class UiBridge:
                     }
                 )
             return self._ok({"supported": True, **payload})
+        except Exception as exc:
+            return self._err(exc)
+
+    def render_mermaid_editorial_batch(
+        self, items: Any, theme: str = "light"
+    ) -> dict[str, Any]:
+        """Render many Mermaid fences in one call, preserving input order.
+
+        Each entry is ``{id, source}``. A malformed or unsupported fence yields
+        ``supported: false`` with an empty SVG - one bad fence never fails the
+        whole batch (and the method itself only errors on an unexpected bug).
+        """
+        try:
+            theme_name = self._theme_name(theme)
+            results: list[dict[str, Any]] = []
+            for item in items or []:
+                if isinstance(item, dict):
+                    item_id = item.get("id")
+                    source = item.get("source", "")
+                else:
+                    item_id, source = None, item
+                entry: dict[str, Any] = {
+                    "id": item_id,
+                    "supported": False,
+                    "skill": None,
+                    "title": "",
+                    "direction": None,
+                    "svg": "",
+                    "width": 0.0,
+                    "height": 0.0,
+                }
+                try:
+                    payload = diagram_dispatcher.render_mermaid_editorial_svg(
+                        str(source or ""), theme_name
+                    )
+                except Exception:
+                    payload = None
+                if payload and str(payload.get("svg", "")).startswith("<svg"):
+                    entry.update(payload)
+                    entry["id"] = item_id
+                    entry["supported"] = True
+                results.append(entry)
+            return self._ok({"theme": theme_name, "results": results})
         except Exception as exc:
             return self._err(exc)
 

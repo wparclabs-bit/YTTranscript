@@ -36,6 +36,8 @@ EXPECTED_TS_METHODS = {
     "start_summary_batch",
     "export_single_pdf",
     "export_markdown_to_html",
+    "export_document_bundle",
+    "render_mermaid_editorial_batch",
     "list_presets",
     "save_preset",
     "reset_preset",

@@ -15,7 +15,7 @@ import re
 from datetime import date, datetime
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 import requests
 from PIL import Image
@@ -462,3 +462,83 @@ def write_all(
         "transcript_dir": transcript_dir,
         "summary_dir": summary_dir_for(root, channel),
     }
+
+
+def write_summary_bundle(
+    md_path: Path | str,
+    folder: Path | str,
+    *,
+    root: Path | str,
+    theme: str = "light",
+    log_cb: Callable[[str], None] | None = None,
+) -> dict[str, Any]:
+    """Write consistent ``.md`` + ``.html`` + ``.pdf`` copies into one folder.
+
+    The destination folder and the source summary are both validated against
+    ``root``; every file is written atomically and the source ``.md`` is only
+    ever read. A failed HTML/PDF render keeps what was already written and
+    reports ``ok: False`` with the exporter's own message.
+    """
+    # Lazy imports: html_exporter/pdf_exporter import this module at load time.
+    from html_exporter import export_markdown_to_html
+    from pdf_exporter import export_markdown_to_pdf
+
+    files: dict[str, str | None] = {"md": None, "html": None, "pdf": None}
+    try:
+        source = _ensure_within_root(md_path, root)
+        target_dir = _ensure_within_root(folder, root)
+        text = source.read_text(encoding="utf-8")
+    except Exception as exc:
+        return {
+            "ok": False,
+            "folder": None,
+            "files": files,
+            "message": f"[WARN] Bundle export skipped: {exc}",
+        }
+
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        md_target = target_dir / source.name
+        if md_target.resolve() != source:
+            atomic_write_text(md_target, text)
+        files["md"] = str(md_target.resolve())
+
+        html_target = target_dir / f"{source.stem}.html"
+        html_result = export_markdown_to_html(
+            source,
+            destination=html_target,
+            output_root=root,
+            log_cb=log_cb,
+        )
+        if not getattr(html_result, "ok", False):
+            return {
+                "ok": False,
+                "folder": str(target_dir),
+                "files": files,
+                "message": getattr(html_result, "message", "[WARN] HTML export failed"),
+            }
+        files["html"] = str(Path(html_result.path).resolve())
+
+        pdf_target = target_dir / f"{source.stem}.pdf"
+        pdf_result = export_markdown_to_pdf(source, pdf_path=pdf_target, log_cb=log_cb)
+        if not getattr(pdf_result, "ok", False):
+            return {
+                "ok": False,
+                "folder": str(target_dir),
+                "files": files,
+                "message": getattr(pdf_result, "message", "[WARN] PDF export failed"),
+            }
+        files["pdf"] = str(Path(pdf_result.pdf_path).resolve())
+        return {
+            "ok": True,
+            "folder": str(target_dir),
+            "files": files,
+            "message": "Bundle exported successfully.",
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "folder": None,
+            "files": files,
+            "message": f"[WARN] Bundle export failed: {exc}",
+        }

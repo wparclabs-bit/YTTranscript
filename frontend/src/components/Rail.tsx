@@ -1,5 +1,7 @@
 import {
   AudioLines,
+  FileDown,
+  FileText,
   FolderOpen,
   ListVideo,
   Moon,
@@ -11,6 +13,7 @@ import {
   Sun,
   Wand2,
 } from "lucide-react";
+import { getBridge } from "../lib/bridge";
 import type { Bootstrap, JobState, LibraryItem, ViewId } from "../lib/types";
 import { Badge, IconButton } from "./ui";
 
@@ -36,6 +39,7 @@ type RailProps = {
   onToggleTheme: () => void;
   onOpenOutput: () => void;
   onOpenSettings: () => void;
+  onToast: (message: string) => void;
 };
 
 function initials(channel: string): string {
@@ -79,8 +83,27 @@ export function Rail({
   onToggleTheme,
   onOpenOutput,
   onOpenSettings,
+  onToast,
 }: RailProps) {
   const activeJob = job && ["running", "paused", "cancelling"].includes(job.status);
+
+  const quickExport = async (item: LibraryItem, kind: "pdf" | "html") => {
+    const summary = item.summaries[0];
+    if (!summary) {
+      onToast("No summary to export yet");
+      return;
+    }
+    const bridge = getBridge();
+    const result =
+      kind === "pdf"
+        ? await bridge.export_single_pdf(summary.md_path)
+        : await bridge.export_markdown_to_html(summary.md_path, theme);
+    if (!result.ok) {
+      onToast(result.error ?? `Could not start the ${kind.toUpperCase()} export`);
+      return;
+    }
+    onToast(kind === "pdf" ? "PDF export started" : "HTML export started");
+  };
 
   return (
     <aside className="flex h-full w-[276px] shrink-0 flex-col border-r border-subtle bg-rail">
@@ -195,7 +218,7 @@ export function Rail({
               const selected = item.id === selectedId && view === "document";
               const thumbnail = item.thumbnail_path ? thumbnails[item.thumbnail_path] : null;
               return (
-                <li key={item.id}>
+                <li key={item.id} className="group relative">
                   <button
                     onClick={() => onSelect(item)}
                     className={`flex w-full gap-2.5 rounded-lg p-2 text-left transition-colors duration-150 ${
@@ -225,6 +248,24 @@ export function Rail({
                       </div>
                     </div>
                   </button>
+                  <div className="pointer-events-none absolute right-2 top-2 flex gap-1 rounded-lg bg-surface/90 opacity-0 shadow-sm backdrop-blur transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+                    <IconButton
+                      label="Export PDF"
+                      className="h-6 w-6"
+                      disabled={!item.summaries.length}
+                      onClick={() => void quickExport(item, "pdf")}
+                    >
+                      <FileDown className="h-3.5 w-3.5" />
+                    </IconButton>
+                    <IconButton
+                      label="Export HTML"
+                      className="h-6 w-6"
+                      disabled={!item.summaries.length}
+                      onClick={() => void quickExport(item, "html")}
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                    </IconButton>
+                  </div>
                 </li>
               );
             })}

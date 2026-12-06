@@ -6,7 +6,7 @@
 |---|---|
 | Current release | **v1.4.0** (release commit `4540189`, annotated tag `v1.4.0` on `6cd6034`, pushed) |
 | Next milestone | **v1.5.0 — Editorial HTML Export, Studio Speed & Diagram Polish** |
-| Test baseline | **366/366** on `feat/v1.5-html-export` (v1.4.0 shipped 348/348) |
+| Test baseline | **372/372** on `feat/v1.5-html-export` (v1.4.0 shipped 348/348) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser, ffmpeg or network dependency for rendering or export |
 | Tag rule | `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
@@ -123,12 +123,12 @@ and quick exports from the library rail.
 
 **Checklist**
 
-- [ ] `render_mermaid_editorial_batch` accepts `[{id, source}]` and returns `{results: [{id, supported, skill, svg, width, height}]}`, preserving input order and never raising on one bad fence.
-- [ ] `MarkdownView` issues exactly **one** bridge call per rendered document and distributes results to each `FlowchartDiagram`/`FlowchartCard`.
-- [ ] Export menu writes PDF, HTML, Markdown and Bundle from one place; Bundle writes all three into a chosen folder and reports the folder via the existing result-location event.
-- [ ] Rail quick actions work without opening Studio and respect the single-job lock.
-- [ ] `FlowchartCard` hover toolbar copies/saves the **current theme** SVG and opens a read-only source view.
-- [ ] No regression: the dedicated `yt-flowchart-json` viewer and the Mermaid fallback still work.
+- [x] `render_mermaid_editorial_batch` accepts `[{id, source}]` and returns `{results: [{id, supported, skill, svg, width, height}]}`, preserving input order and never raising on one bad fence.
+- [x] `MarkdownView` issues exactly **one** bridge call per rendered document and distributes results to each `FlowchartDiagram`/`FlowchartCard`.
+- [x] Export menu writes PDF, HTML, Markdown and Bundle from one place; Bundle writes all three into a chosen folder and reports the folder via the existing result-location event.
+- [x] Rail quick actions work without opening Studio and respect the single-job lock.
+- [x] `FlowchartCard` hover toolbar copies/saves the **current theme** SVG and opens a read-only source view.
+- [x] No regression: the dedicated `yt-flowchart-json` viewer and the Mermaid fallback still work.
 
 **Exit gate**
 

@@ -16,6 +16,11 @@ export function isSafeSvg(svg: unknown): svg is string {
   );
 }
 
+function fileName(diagram: FlowchartDiagramData, index: number): string {
+  const base = (diagram.title || `Diagram ${index + 1}`).trim() || `Diagram ${index + 1}`;
+  return `${base.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").slice(0, 80)}.svg`;
+}
+
 /**
  * Shared editorial diagram frame. Used by both the dedicated
  * `yt-flowchart-json` viewer and by standard ` ```mermaid ` fences that the
@@ -33,32 +38,83 @@ export function FlowchartCard({
     diagram.height > 0 &&
     diagram.width / diagram.height > 1.35;
   const [zoom, setZoom] = useState<Zoom>(wide ? "actual" : "fit");
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     setZoom(wide ? "actual" : "fit");
   }, [wide, diagram.title]);
 
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1400);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  const copySvg = async () => {
+    try {
+      await navigator.clipboard.writeText(diagram.svg);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const saveSvg = () => {
+    const blob = new Blob([diagram.svg], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = fileName(diagram, index);
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
   return (
     <figure className="flowchart-canvas" data-zoom={zoom}>
       <div className="flowchart-toolbar">
         <span className="flowchart-toolbar-label">Diagram {index + 1}</span>
-        <div className="flowchart-zoom" role="group" aria-label="Diagram zoom">
-          <button
-            type="button"
-            aria-pressed={zoom === "fit"}
-            onClick={() => setZoom("fit")}
-          >
-            Fit
-          </button>
-          <button
-            type="button"
-            aria-pressed={zoom === "actual"}
-            onClick={() => setZoom("actual")}
-          >
-            100%
-          </button>
+        <div className="flowchart-toolbar-actions">
+          <div className="flowchart-actions" role="group" aria-label="Diagram actions">
+            <button type="button" onClick={() => void copySvg()}>
+              {copied ? "Copied" : "Copy SVG"}
+            </button>
+            <button type="button" onClick={saveSvg}>
+              Save .svg
+            </button>
+            <button
+              type="button"
+              aria-pressed={sourceOpen}
+              onClick={() => setSourceOpen((open) => !open)}
+            >
+              View Source
+            </button>
+          </div>
+          <div className="flowchart-zoom" role="group" aria-label="Diagram zoom">
+            <button
+              type="button"
+              aria-pressed={zoom === "fit"}
+              onClick={() => setZoom("fit")}
+            >
+              Fit
+            </button>
+            <button
+              type="button"
+              aria-pressed={zoom === "actual"}
+              onClick={() => setZoom("actual")}
+            >
+              100%
+            </button>
+          </div>
         </div>
       </div>
+      {sourceOpen ? (
+        <pre className="flowchart-source" aria-label="SVG source">
+          {diagram.svg}
+        </pre>
+      ) : null}
       <div className="flowchart-scroll">
         <div dangerouslySetInnerHTML={{ __html: diagram.svg }} />
       </div>

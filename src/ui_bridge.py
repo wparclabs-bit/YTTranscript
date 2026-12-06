@@ -23,6 +23,7 @@ from urllib.parse import urlparse
 import diagram_dispatcher
 import flowchart_render
 import flowchart_spec
+import html_exporter
 import library_index
 import pdf_exporter
 import prompt_manager
@@ -63,6 +64,7 @@ STAGE_LABELS = {
     "parsing": "Building transcript",
     "summarizing": "Summarizing",
     "exporting_pdf": "Exporting PDF",
+    "exporting_html": "Exporting HTML",
     "cooldown": "Anti-429 cooldown",
     "done": "Done",
     "cancelled": "Cancelled",
@@ -622,6 +624,59 @@ class UiBridge:
                             active_index=1, current_title=path.stem, progress=0.0)
         except Exception as exc:
             self._log("ERROR", "pdf", self._scrub(exc))
+            self._stage("summary", "error", status="error", total=1,
+                        active_index=1, current_title=path.stem, progress=0.0)
+        finally:
+            self.job_controller.release("summary")
+
+    def export_markdown_to_html(self, md_path: str, theme: str = "light") -> dict[str, Any]:
+        """Start a one-file HTML re-export in the background under the job lock."""
+        if not self.job_controller.try_acquire("summary"):
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        path = Path(md_path)
+        try:
+            library_index.read_document(
+                path, config=self.config, allowed_roots=self._allowed_read_roots
+            )
+        except Exception as exc:
+            self.job_controller.release("summary")
+            return self._err(exc)
+        self._stage("summary", "exporting_html", total=1, active_index=1,
+                    current_title=path.stem, progress=0.0)
+        try:
+            self._spawn(lambda: self._run_export_html(path, self._theme_name(theme)))
+        except Exception as exc:
+            self.job_controller.release("summary")
+            return self._err(exc)
+        return self._ok({"started": True})
+
+    def _run_export_html(self, path: Path, theme: str) -> None:
+        try:
+            root = resolve_output_dir(self.config).resolve()
+            exported = html_exporter.export_markdown_to_html(
+                path,
+                theme=theme,
+                output_root=root,
+                log_cb=lambda message: self._log(
+                    "WARN" if str(message).startswith("[WARN]") else "HTML",
+                    "html",
+                    message,
+                ),
+            )
+            if getattr(exported, "ok", False):
+                target = getattr(exported, "path", None)
+                self._log("OK", "html", f"HTML exported: {target or ''}")
+                extra = self._result_location([target])
+                self._stage("summary", "done", status="done", total=1,
+                            active_index=1, current_title=path.stem, progress=1.0, **extra)
+                self.emit("library_updated", {"reason": "html"})
+            else:
+                message = getattr(exported, "message", "HTML export failed")
+                self._log("WARN", "html", message)
+                self._stage("summary", "error", status="error", total=1,
+                            active_index=1, current_title=path.stem, progress=0.0)
+        except Exception as exc:
+            self._log("ERROR", "html", self._scrub(exc))
             self._stage("summary", "error", status="error", total=1,
                         active_index=1, current_title=path.stem, progress=0.0)
         finally:

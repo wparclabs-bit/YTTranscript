@@ -65,7 +65,7 @@
 | | Connection status label | `Status: Not tested. / Testing... / ...` |
 | | Also export PDF checkbox | `ai_export_pdf` |
 
-Settings are snapshotted into a config dict when Start Batch / Generate / Test / Fetch is pressed; `_apply_settings()` persists all 16 keys at once and rewrites the normalized chunk limit back into the entry.
+Settings are snapshotted into a config dict when Start Batch / Generate / Test / Fetch is pressed; `_apply_settings()` persists every config key at once and rewrites the normalized chunk limit back into the entry.
 
 ### Tab 3 — AI Summary
 | Control | Handler / behavior |

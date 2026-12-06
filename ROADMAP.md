@@ -6,7 +6,7 @@
 |---|---|
 | Current release | **v1.5.0** (merge `24d6e08`, annotated tag `v1.5.0`, pushed) |
 | Next milestone | **None scheduled** - pick from the [deferred backlog](#deferred-backlog) and write an ADR first |
-| Test baseline | **381/381** on `feat/v1.5-html-export` (v1.4.0 shipped 348/348) |
+| Test baseline | **384/384** (`py -3.12 -m unittest discover -s tests -p "test*.py"`) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser, ffmpeg or network dependency for rendering or export |
 | Tag rule | `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
@@ -235,7 +235,7 @@ A release is only finished when **all** of these run locally, in order, on the r
 
 ## How to start a milestone
 
-1. **Branch from `main`:** `git checkout main` → `git checkout -b feat/v1.5-html-export`. Never reuse a released branch and never move a tag.
+1. **Branch from `main`:** `git checkout main` → `git checkout -b feat/<milestone>`. Never reuse a released branch and never move a tag.
 2. **Record the baseline:** run the unit suite and the frontend checks; note the count in `docs/PROGRESS.md`.
 3. **Write the plan:** add the stage breakdown and a "Resume here" line to `docs/PROGRESS.md` before coding.
 4. **Strict TDD:** write the failing test first (red), implement the minimum (green), then refactor. One stage per commit; verify `py_compile`, imports, backend tests, and `tsc --noEmit` + `vite build`.

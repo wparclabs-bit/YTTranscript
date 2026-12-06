@@ -550,4 +550,4 @@ lockstep and the Phase-1/2 slot mechanics in `pdf_exporter.py` are untouched.
 - No new packages; no network in tests; no secrets in fixtures/logs.
 - `v1.4.0`, `v1.3.2`, `v1.3.1` and `v1.3.0` are released; never move or rebuild their tags or ZIPs.
 - Update this file, `docs/PROGRESS.md`, and ADR 0007/0008 at each milestone.
-- v1.4.0 is feature-complete. The remaining visual debt (quadrant label leaders, state-machine outer gutters, dark gridline contrast, wide-diagram density, ER verb wrapping) is tracked in [`ROADMAP.md`](../../ROADMAP.md) Phase 3 — do not start it here without moving the work into that milestone.
+- v1.4.0 was feature-complete; its visual debt (quadrant label leaders, state-machine outer gutters, dark gridline contrast, wide-diagram density, ER verb wrapping) was paid down in **v1.5.0** (`ROADMAP.md` Phase 3, `tests/test_diagram_polish_v15.py`).

@@ -71,7 +71,7 @@ py -3.12 scripts/package_portable.py
 
 ## 5. Documentation map
 
-- [`docs/HANDOFF.md`](docs/HANDOFF.md) — **start here in a new session**: reading order, current git/test state, the v1.5.0 mission, branch protocol, traps and the first-session checklist.
+- [`docs/HANDOFF.md`](docs/HANDOFF.md) — the v1.5.0 session handoff, consumed by the release and kept as a record. For a new session start from `docs/PROGRESS.md` and `ROADMAP.md`.
 - [`ROADMAP.md`](ROADMAP.md) — **canonical** forward plan: v1.4.0 baseline, the v1.5.0 phases, the deferred backlog and the mandatory release chain. `docs/ROADMAP.md` is a historical pointer.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — shipped module map, data flow, render seam, PDF pipeline, bridge surface.
 - `docs/PROGRESS.md` — authoritative stage history + "Resume here"; update at the end of every stage and on interruption.
@@ -93,4 +93,4 @@ py -3.12 scripts/package_portable.py
 
 ## 7. Next tasks
 
-See [`ROADMAP.md`](ROADMAP.md). Start with **v1.5.0 — Editorial HTML Export, Studio Speed & Diagram Polish**: Phase 1 `src/html_exporter.py` + `UiBridge.export_markdown_to_html`, Phase 2 batch rendering and the unified Export menu, Phase 3 the five v1.4.0 visual-debt fixes, Phase 4 cross-format parity and release.
+See [`ROADMAP.md`](ROADMAP.md). v1.5.0 is released; no milestone is scheduled. Pick the next item from the **deferred backlog** and write an ADR before implementing it.

@@ -1,5 +1,10 @@
 # HANDOFF — new session, v1.4.0 → v1.5.0
 
+> **Consumed 2026-12-07:** v1.5.0 shipped (merge `24d6e08`, annotated tag `v1.5.0`). This document is
+> kept as the record of that session's plan; the "current state" block and the mission below are
+> historical. For the next milestone start from the deferred backlog in
+> [`../ROADMAP.md`](../ROADMAP.md) and the current state in [`PROGRESS.md`](PROGRESS.md).
+
 **Audience:** a fresh agent with no memory of the previous sessions.
 **Purpose:** get you from zero to a correct first commit on the v1.5.0 milestone without
 re-litigating v1.4.0 or repeating work.

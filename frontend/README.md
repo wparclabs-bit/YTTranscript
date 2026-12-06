@@ -22,18 +22,18 @@ npm run build      # tsc --noEmit + vite build -> frontend/dist
   py -3.12 src/web_app.py
   ```
   `web_app.py` serves `frontend/dist` from a loopback HTTP server (correct MIME types for ES modules, fonts and Mermaid lazy imports), pins storage to `data/webview`, and opens the native 1280×820 window.
-- **Browser/dev:** when PyWebView is absent, `src/lib/mockBridge.ts` provides **five** seeded library items (including an Indonesian export guide with Mermaid/tables/timestamps, an editorial-flowchart summary, and a legacy v1.0 item), all 6 presets, all 16 config keys, and simulated download/summary/update/AI jobs.
+- **Browser/dev:** when PyWebView is absent, `src/lib/mockBridge.ts` provides **five** seeded library items (including an Indonesian export guide with Mermaid/tables/timestamps, an editorial-flowchart summary, and a legacy v1.0 item), all 6 presets, all 17 config keys, and simulated download/summary/update/AI jobs.
 - **Dev URL:** `py -3.12 src/web_app.py --dev-url http://localhost:5173` (run `npm run dev` first).
 - **Roundtrip smoke:** `py -3.12 src/web_app.py --smoke 3.5` loads the real `dist`, waits for the real bridge, and prints `SMOKE_PROBE:{...}` (mode/ready/version/presets/library/configKeys/errors).
 
-## Diagram rendering (v1.4.0)
+## Diagram rendering (v1.5.0)
 
 | Component | Role |
 |---|---|
-| `components/MarkdownView.tsx` | Markdown renderer; routes `language-yt-flowchart-json` to the dedicated viewer and `language-mermaid` to the editorial-first viewer; strips the Obsidian hybrid chrome (preview markers, sidecar images, `<details>` wrapper) |
-| `components/MermaidDiagram.tsx` | Calls `bridge.render_mermaid_editorial(chart, theme)`; on `supported: true` renders the returned SVG in the shared card, otherwise falls back to the bundled `mermaid` package unchanged |
+| `components/MarkdownView.tsx` | Markdown renderer; routes `language-yt-flowchart-json` to the dedicated viewer and `language-mermaid` to the editorial-first viewer; strips the Obsidian hybrid chrome (preview markers, sidecar images, `<details>` wrapper). Since v1.5.0 it collects every Mermaid fence and issues **one** `bridge.render_mermaid_editorial_batch(items, theme)` call per document, sharing results through `components/editorialBatch.ts` |
+| `components/MermaidDiagram.tsx` | Inside `MarkdownView` it reads its own result from the batch map (no per-diagram call); standalone it calls `bridge.render_mermaid_editorial(chart, theme)`. On `supported: true` it renders the returned SVG in the shared card, otherwise it falls back to the bundled `mermaid` package unchanged |
 | `components/FlowchartDiagram.tsx` | Dedicated `yt-flowchart-json` viewer via `bridge.render_flowchart` |
-| `components/FlowchartCard.tsx` | Shared editorial card: `isSafeSvg` guard, Fit / 100 % zoom, theme-aware frame |
+| `components/FlowchartCard.tsx` | Shared editorial card: `isSafeSvg` guard, Fit / 100 % zoom, theme-aware frame, and a hover toolbar with Copy SVG / Save .svg / View Source |
 
 Both viewers ask Python for the SVG (no pre-rendered assets), so Light/Dark theme swaps re-render
 with the correct editorial tokens.
@@ -56,4 +56,4 @@ Example: `http://127.0.0.1:4173/?view=document&theme=light`.
 
 - The WebView2 profile is pinned to `<app_root>/data/webview` by `src/web_app.py`; nothing is written to `%APPDATA%` or `%LOCALAPPDATA%`.
 - `frontend/dist` is built with `npm run build` and bundled by `YTTranscript.spec`; rebuild it before every release (see the mandatory release chain in [`../ROADMAP.md`](../ROADMAP.md)).
-- v1.5.0 will add a single-file HTML export (`src/html_exporter.py`, `bridge.export_markdown_to_html`) and a batched diagram render call; see [`../ROADMAP.md`](../ROADMAP.md) Phases 1–2.
+- v1.5.0 shipped the single-file HTML export (`src/html_exporter.py`, `bridge.export_markdown_to_html`), the batched diagram render call, the unified Export menu and the Bundle export; see [`../CHANGELOG.md`](../CHANGELOG.md) and [`../ROADMAP.md`](../ROADMAP.md).

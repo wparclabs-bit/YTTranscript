@@ -228,7 +228,7 @@ writing.
 
 ---
 
-## 8. v1.5.0 additions (on `feat/v1.5-html-export`)
+## 8. v1.5.0 additions (released)
 
 - **`src/html_exporter.py`** shares the same seam (`diagram_dispatcher.render_mermaid_editorial_svg`)
   and output-root validation as the PDF exporter, producing a **single self-contained `.html`**:

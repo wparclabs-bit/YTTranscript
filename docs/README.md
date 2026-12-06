@@ -7,7 +7,7 @@ Deliverable folder name: **`YTTranscript`**
 
 1. [`HANDOFF.md`](HANDOFF.md) — **new-session entry point**: what to read, current git/test state, the `v1.5.0` mission, branch protocol, traps and the first-session checklist.
 2. [`../AGENTS.md`](../AGENTS.md) — current PyWebView architecture, removed legacy policy, invariants and commands.
-3. [`../ROADMAP.md`](../ROADMAP.md) — **canonical roadmap**: the shipped `v1.4.0` baseline, the `v1.5.0` plan (HTML export, Studio speed, diagram polish), the deferred backlog and the mandatory release chain.
+3. [`../ROADMAP.md`](../ROADMAP.md) - **canonical roadmap**: the shipped `v1.5.0` milestone (HTML export, Studio speed, diagram polish), the `v1.4.0` baseline, the deferred backlog and the mandatory release chain.
 4. [`ARCHITECTURE.md`](ARCHITECTURE.md) — shipped module map, end-to-end data flow, the diagram render seam, the vector-native PDF pipeline and the bridge surface.
 5. [`PROGRESS.md`](PROGRESS.md) — authoritative stage status, verification detail and "Resume here" (its top section only; the rest is archival).
 6. [`adr/`](adr/) — **8** architectural decision records. `0006` records the two-rule summary language policy, `0007` the validated Flowchart JSON engine, and `0008` the 18-skill diagram suite and the vector-native PDF pipeline.

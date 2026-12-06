@@ -575,6 +575,23 @@ class UiBridge:
                     )
                     if not getattr(pdf, "ok", False):
                         self._log("WARN", "pdf", getattr(pdf, "message", "PDF export failed"))
+                if (
+                    config.get("ai_export_html")
+                    and getattr(result, "status", "") == "success"
+                    and summary_path
+                ):
+                    self._stage("summary", "exporting_html", total=len(results),
+                                active_index=index, current_title=Path(summary_path).name,
+                                progress=index / max(1, len(results)), counts=counts)
+                    exported = html_exporter.export_markdown_to_html(
+                        Path(summary_path),
+                        output_root=resolve_output_dir(config),
+                    )
+                    if not getattr(exported, "ok", False):
+                        self._log(
+                            "WARN", "html",
+                            getattr(exported, "message", "HTML export failed"),
+                        )
             final = "cancelled" if self._ai_cancel_event.is_set() else "done"
             extra = self._result_location(produced) if final == "done" else {}
             self._stage("summary", final, status=final, total=len(results),

@@ -61,6 +61,7 @@ const DOWNLOAD_STAGE_INDEX: Record<string, number> = {
   done: 1,
   summarizing: 2,
   exporting_pdf: 3,
+  exporting_html: 3,
   error: 0,
 };
 
@@ -68,6 +69,7 @@ const SUMMARY_STAGE_INDEX: Record<string, number> = {
   resolving: 0,
   summarizing: 1,
   exporting_pdf: 2,
+  exporting_html: 2,
   done: 1,
   error: 0,
 };

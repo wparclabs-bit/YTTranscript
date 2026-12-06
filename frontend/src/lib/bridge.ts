@@ -61,6 +61,9 @@ class RealBridge implements Bridge {
     );
   }
   export_single_pdf(mdPath: string) { return this.call("export_single_pdf", mdPath); }
+  export_markdown_to_html(mdPath: string, theme: "light" | "dark" = "light") {
+    return this.call("export_markdown_to_html", mdPath, theme);
+  }
   render_flowchart(text: string, theme: "light" | "dark" = "light") {
     return this.call("render_flowchart", text, theme);
   }

@@ -347,13 +347,23 @@ export function SettingsModal({
                   </Button>
                   {connection ? <Badge tone="muted">{connection}</Badge> : null}
                 </div>
-                <div className="rounded-lg border border-subtle bg-input p-3">
-                  <Toggle
-                    checked={draft.ai_export_pdf}
-                    onChange={(value) => setDraft((current) => ({ ...current, ai_export_pdf: value }))}
-                    label="Also export PDF"
-                    hint="Applies to summaries produced from any view."
-                  />
+                <div className="space-y-2">
+                  <div className="rounded-lg border border-subtle bg-input p-3">
+                    <Toggle
+                      checked={draft.ai_export_pdf}
+                      onChange={(value) => setDraft((current) => ({ ...current, ai_export_pdf: value }))}
+                      label="Also export PDF"
+                      hint="Applies to summaries produced from any view."
+                    />
+                  </div>
+                  <div className="rounded-lg border border-subtle bg-input p-3">
+                    <Toggle
+                      checked={draft.ai_export_html}
+                      onChange={(value) => setDraft((current) => ({ ...current, ai_export_html: value }))}
+                      label="Also export HTML"
+                      hint="One self-contained offline reader file next to the summary."
+                    />
+                  </div>
                 </div>
               </div>
             ) : null}

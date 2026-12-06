@@ -155,7 +155,7 @@ class BridgeBootstrapTests(unittest.TestCase):
         self.save_mock = self.patcher.start()
         self.addCleanup(self.patcher.stop)
 
-    def test_bridge_bootstrap_and_settings_clamp_all_16_keys(self):
+    def test_bridge_bootstrap_and_settings_clamp_all_17_keys(self):
         bridge = ui_bridge.UiBridge(config=self.config)
         bootstrap = bridge.get_bootstrap()
         self.assertTrue(bootstrap["ok"], bootstrap)
@@ -178,7 +178,7 @@ class BridgeBootstrapTests(unittest.TestCase):
         self.assertTrue(result["ok"], result)
         saved = result["data"]["config"]
         self.assertEqual(set(saved), CONFIG_KEYS)
-        self.assertEqual(len(saved), 16)
+        self.assertEqual(len(saved), 17)
         self.assertGreaterEqual(saved["cooldown_min_sec"], 1)
         self.assertGreaterEqual(saved["cooldown_max_sec"], saved["cooldown_min_sec"])
         self.assertGreaterEqual(saved["paragraph_pause_sec"], 0)

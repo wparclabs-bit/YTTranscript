@@ -101,6 +101,7 @@ export function DocumentStudio({
   const canSummarize = Boolean(item.transcript_path);
   const pdfPath = selectedSummary?.pdf_path ?? null;
   const pdfRunning = job?.job === "summary" && job.stage === "exporting_pdf";
+  const htmlRunning = job?.job === "summary" && job.stage === "exporting_html";
 
   const copyMarkdown = async () => {
     if (!markdown) return;
@@ -132,6 +133,18 @@ export function DocumentStudio({
       onToast("PDF export started");
     } else {
       onToast(result.error ?? "PDF export failed");
+    }
+  };
+
+  const exportHtml = async () => {
+    if (!selectedSummary) return;
+    setBusyAction("reader");
+    const result = await bridge.export_markdown_to_html(selectedSummary.md_path, theme);
+    setBusyAction(null);
+    if (result.ok) {
+      onToast("HTML reader export started");
+    } else {
+      onToast(result.error ?? "HTML export failed");
     }
   };
 
@@ -247,6 +260,15 @@ export function DocumentStudio({
                   {pdfRunning ? "Exporting…" : "Export PDF"}
                 </Button>
               )}
+              <Button
+                size="sm"
+                icon={<FileText className="h-3.5 w-3.5" />}
+                busy={busyAction === "reader" || htmlRunning}
+                disabled={!selectedSummary || htmlRunning}
+                onClick={exportHtml}
+              >
+                {htmlRunning ? "Exporting…" : "Export HTML"}
+              </Button>
               {isFlowchart ? (
                 <>
                   <Button
@@ -265,7 +287,7 @@ export function DocumentStudio({
                     disabled={!selectedSummary}
                     onClick={() => exportDiagram("html")}
                   >
-                    Export HTML
+                    Diagram HTML
                   </Button>
                 </>
               ) : null}

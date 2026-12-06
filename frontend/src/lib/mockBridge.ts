@@ -399,6 +399,17 @@ export class MockBridge implements Bridge {
     return ok({ pdf_path: pdfPath });
   }
 
+  async export_markdown_to_html(
+    _mdPath: string,
+    theme: "light" | "dark" = "light",
+  ): Promise<Envelope<{ started: boolean }>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    await delay(360);
+    this.log("OK", "html", `Self-contained HTML reader exported (${theme} theme).`);
+    this.emit("library_updated", { reason: "html" });
+    return ok({ started: true });
+  }
+
   async render_flowchart(
     text: string,
     theme: "light" | "dark" = "light",

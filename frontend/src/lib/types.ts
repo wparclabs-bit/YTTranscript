@@ -14,6 +14,7 @@ export type Config = {
   ai_selected_preset: string;
   ai_chunk_char_limit: number;
   ai_export_pdf: boolean;
+  ai_export_html: boolean;
   ai_overwrite_existing: boolean;
 };
 
@@ -132,6 +133,10 @@ export type FlowchartRender = {
   malformed: boolean;
 };
 
+export type ExportHtmlResult = {
+  started: boolean;
+};
+
 export type MermaidEditorialRender = {
   supported: boolean;
   skill: string | null;
@@ -166,6 +171,10 @@ export type Bridge = {
     exportPdf?: boolean,
   ): Promise<Envelope<{ started: boolean; total: number }>>;
   export_single_pdf(mdPath: string): Promise<Envelope<{ pdf_path: string }>>;
+  export_markdown_to_html(
+    mdPath: string,
+    theme?: "light" | "dark",
+  ): Promise<Envelope<ExportHtmlResult>>;
   render_flowchart(
     text: string,
     theme?: "light" | "dark",

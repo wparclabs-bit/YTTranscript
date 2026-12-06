@@ -19,6 +19,8 @@ for _path in (SRC, TESTS):
 import config_manager  # noqa: E402
 import flowchart_spec  # noqa: E402
 import html_exporter  # noqa: E402
+import orchestration  # noqa: E402
+import summarizer  # noqa: E402
 import ui_bridge  # noqa: E402
 from test_diagram_suite_p3 import GALLERY  # noqa: E402
 
@@ -237,6 +239,69 @@ class HtmlExporterTests(unittest.TestCase):
         self.assertIn('<html lang="en" data-theme="dark">', html)
 
 
+class HtmlAutoExportTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.output = self.root / "Output"
+        self.summary = self.output / "ChannelA" / "Summary" / "2026-12-07 - Alpha [Exhaustive].md"
+        self.summary.parent.mkdir(parents=True)
+        self.summary.write_text("# Summary\n\nBody\n", encoding="utf-8")
+        self.transcript = self.output / "ChannelA" / "Transcript" / "2026-12-07 - Alpha.md"
+        self.transcript.parent.mkdir(parents=True)
+        self.transcript.write_text("# Transcript\n", encoding="utf-8")
+        self.result = summarizer.SummaryResult(
+            "success", self.transcript, self.summary, "exhaustive", "Exhaustive", 1, "ok"
+        )
+
+    def test_ai_export_html_defaults_off_and_coerces_booleans(self):
+        self.assertIs(config_manager.DEFAULT_CONFIG["ai_export_html"], False)
+        self.assertIs(config_manager.normalize_config({})[0]["ai_export_html"], False)
+        self.assertIs(
+            config_manager.normalize_config({"ai_export_html": "true"})[0]["ai_export_html"],
+            True,
+        )
+        self.assertIs(
+            config_manager.normalize_config({"ai_export_html": 0})[0]["ai_export_html"],
+            False,
+        )
+
+    def test_post_download_ai_exports_html_when_enabled(self):
+        calls: list[dict] = []
+
+        def fake_html(*args, **kwargs):
+            calls.append({"args": args, "kwargs": kwargs})
+            return html_exporter.HtmlExportResult(True, self.summary.with_suffix(".html"), "ok")
+
+        config = {
+            "ai_export_html": True,
+            "ai_export_pdf": False,
+            "output_dir": str(self.output),
+        }
+        produced = orchestration.run_post_download_ai(
+            self.transcript,
+            config,
+            summarize_fn=lambda *args, **kwargs: self.result,
+            html_fn=fake_html,
+        )
+        self.assertTrue(produced)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(Path(calls[0]["args"][0]), self.summary)
+        self.assertEqual(Path(calls[0]["kwargs"]["output_root"]), self.output.resolve())
+
+    def test_post_download_ai_skips_html_when_disabled(self):
+        calls: list[object] = []
+        produced = orchestration.run_post_download_ai(
+            self.transcript,
+            {"ai_export_html": False, "ai_export_pdf": False, "output_dir": str(self.output)},
+            summarize_fn=lambda *args, **kwargs: self.result,
+            html_fn=lambda *args, **kwargs: calls.append(args),
+        )
+        self.assertTrue(produced)
+        self.assertEqual(calls, [])
+
+
 def wait_until(predicate, timeout: float = 4.0, interval: float = 0.02) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -306,6 +371,25 @@ class HtmlBridgeExportTests(unittest.TestCase):
         response = self.bridge.export_markdown_to_html(str(outside))
         self.assertFalse(response["ok"], response)
         self.assertIsNone(self.bridge.job_controller.active_job)
+
+    def test_summary_batch_auto_exports_html_when_enabled(self):
+        self.bridge.config = {**self.bridge.config, "ai_export_html": True}
+        result = summarizer.SummaryResult(
+            "success", self.md, self.md, "exhaustive", "Exhaustive", 1, "ok"
+        )
+        exported = html_exporter.HtmlExportResult(True, self.md.with_suffix(".html"), "ok")
+        with patch.object(ui_bridge, "save_config", side_effect=lambda cfg: cfg), patch.object(
+            ui_bridge.summarizer, "summarize_paths", return_value=[result]
+        ), patch.object(
+            ui_bridge.html_exporter, "export_markdown_to_html", return_value=exported
+        ) as export:
+            response = self.bridge.start_summary_batch(
+                [str(self.md)], "exhaustive", None, False, False
+            )
+            self.assertTrue(response["ok"], response)
+            self.assertTrue(wait_until(self._done, timeout=3.0), self.events)
+        export.assert_called_once()
+        self.assertIn("exporting_html", self._stages())
 
     def test_export_markdown_to_html_releases_lock_on_failure(self):
         failure = html_exporter.HtmlExportResult(False, None, "HTML failed")

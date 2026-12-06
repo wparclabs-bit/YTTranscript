@@ -35,6 +35,7 @@ EXPECTED_TS_METHODS = {
     "discover_transcripts_from_paths",
     "start_summary_batch",
     "export_single_pdf",
+    "export_markdown_to_html",
     "list_presets",
     "save_preset",
     "reset_preset",

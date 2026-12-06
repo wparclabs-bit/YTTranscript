@@ -223,7 +223,7 @@ def start(
 
 
 def run(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="YTTranscript v1.3 PyWebView shell")
+    parser = argparse.ArgumentParser(description="YTTranscript PyWebView shell")
     parser.add_argument("--dev-url", default=None, help="e.g. http://localhost:5173")
     parser.add_argument("--smoke", type=float, default=None, help="probe and exit after N seconds")
     parser.add_argument("--smoke-out", default=None, help="write smoke probe JSON to this path")

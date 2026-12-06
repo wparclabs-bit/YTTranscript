@@ -38,10 +38,15 @@ FLOWCHART_PREVIEW_RE = re.compile(
 DETAILS_LINE_RE = re.compile(r"(?m)^(?:<details>.*|</details>.*|<summary>.*)\s*$")
 SLOT_RE = re.compile(r"<p>\s*@@YT-DIAGRAM-(\d+)@@\s*</p>|@@YT-DIAGRAM-(\d+)@@")
 CODE_BLOCK_RE = re.compile(r"(<pre>.*?</pre>)", re.DOTALL)
-SCRIPT_TAG_RE = re.compile(r"(?i)<(/?)(script|iframe|object|embed)\b")
+#: Any `<` that starts a tag-like run is escaped outside code fences.
+RAW_TAG_RE = re.compile(r"<(?=[A-Za-z/!?])")
+IMG_TAG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+IMG_ALT_RE = re.compile(r'alt="([^"]*)"', re.IGNORECASE)
+DANGEROUS_HREF_RE = re.compile(
+    r'(href=")\s*(?:javascript|vbscript|data):[^"]*(")', re.IGNORECASE
+)
+HTTP_URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 PRESET_TAG_RE = re.compile(r"\[([^\[\]]+)\]\s*$")
-
-_ACTIVE_TAGS = {"script", "iframe", "object", "embed"}
 
 MARKDOWN_EXTENSIONS = ["fenced_code", "tables", "sane_lists", "attr_list", "toc"]
 MARKDOWN_EXTENSION_CONFIG = {"toc": {"toc_depth": "2-3", "anchorlink": False}}
@@ -174,8 +179,13 @@ def _strip_summary_header(text: str) -> str:
     return "\n".join(lines[index:])
 
 
-def _neutralise_active_html(text: str) -> str:
-    """Neutralise script-like raw HTML outside code fences (summaries are LLM output)."""
+def _escape_raw_html(text: str) -> str:
+    """Escape every raw HTML tag outside code fences.
+
+    Summaries are LLM output and the exported reader is opened in the user's
+    browser, so model-authored markup must never become live DOM. Fenced code
+    is left alone: Markdown escapes its contents anyway.
+    """
     result: list[str] = []
     in_fence = False
     for line in text.splitlines():
@@ -184,9 +194,26 @@ def _neutralise_active_html(text: str) -> str:
             result.append(line)
             continue
         if not in_fence:
-            line = SCRIPT_TAG_RE.sub(lambda m: f"&lt;{m.group(1)}{m.group(2)}", line)
+            line = RAW_TAG_RE.sub("&lt;", line)
         result.append(line)
     return "\n".join(result)
+
+
+def _sanitise_rendered_body(body: str) -> str:
+    """Drop remote images and dangerous link schemes from rendered Markdown.
+
+    Images are the zero-click exfiltration channel of an LLM summary, and the
+    reader is supposed to be self-contained, so every ``<img>`` becomes its alt
+    text. ``javascript:``/``vbscript:``/``data:`` link targets are defused.
+    """
+
+    def drop_image(match: re.Match[str]) -> str:
+        alt = IMG_ALT_RE.search(match.group(0))
+        label = alt.group(1).strip() if alt else ""
+        return f'<span class="image-note">[image: {label}]</span>' if label else ""
+
+    body = IMG_TAG_RE.sub(drop_image, body)
+    return DANGEROUS_HREF_RE.sub(r"\1#\2", body)
 
 
 def _toc_items(tokens: list[dict[str, Any]]) -> list[tuple[int, str, str]]:
@@ -250,6 +277,7 @@ def _render_body(text: str, theme: str) -> tuple[str, list[tuple[int, str, str]]
     )
     body = converter.convert(text)
     toc = _toc_items(getattr(converter, "toc_tokens", []))
+    body = _sanitise_rendered_body(body)
     body = SLOT_RE.sub(
         lambda match: blocks[int(match.group(1) or match.group(2))], body
     )
@@ -410,6 +438,7 @@ a:hover { text-decoration: underline; }
 [data-theme="dark"] .diagram-light { display: none; }
 [data-theme="dark"] .diagram-dark { display: block; }
 .mermaid-source { white-space: pre-wrap; }
+.image-note { color: var(--muted); font-family: var(--mono); font-size: 12px; }
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; gap: 24px; padding: 24px 18px 48px; }
   .toc { position: static; max-height: none; }
@@ -503,9 +532,13 @@ def _header_html(meta: dict[str, str]) -> str:
         f'<span class="chip">Exported {_esc(datetime.now().strftime("%Y-%m-%d %H:%M"))}</span>'
     )
     source = ""
-    if meta.get("url"):
-        url = _esc(meta["url"])
-        source = f'<p class="source"><a href="{url}" rel="noreferrer noopener">{url}</a></p>'
+    url = str(meta.get("url") or "").strip()
+    if HTTP_URL_RE.match(url):
+        safe_url = _esc(url)
+        source = (
+            f'<p class="source"><a href="{safe_url}" rel="noreferrer noopener">'
+            f"{safe_url}</a></p>"
+        )
     return (
         '<header class="doc-header">'
         '<button type="button" id="theme-toggle" class="theme-toggle" '
@@ -526,7 +559,7 @@ def render_markdown_html(md_text: str, md_path: Path | str, theme: str = "light"
     if flowchart_spec.is_flowchart_payload(md_text):
         body_text = FLOWCHART_PREVIEW_RE.sub("", body_text)
         body_text = DETAILS_LINE_RE.sub("", body_text)
-    body_text = _neutralise_active_html(body_text)
+    body_text = _escape_raw_html(body_text)
     body, toc = _render_body(body_text, theme_name)
     title = meta.get("title") or "Summary"
     return (

@@ -6,7 +6,7 @@
 |---|---|
 | Current release | **v1.4.0** (release commit `4540189`, annotated tag `v1.4.0` on `6cd6034`, pushed) |
 | Next milestone | **v1.5.0 — Editorial HTML Export, Studio Speed & Diagram Polish** |
-| Test baseline | **348/348** (`py -3.12 -m unittest discover -s tests -p "test*.py"`) |
+| Test baseline | **366/366** on `feat/v1.5-html-export` (v1.4.0 shipped 348/348) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser, ffmpeg or network dependency for rendering or export |
 | Tag rule | `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
@@ -87,14 +87,14 @@ references in the output, ever.
 
 **Checklist**
 
-- [ ] `src/html_exporter.py` exposes `export_markdown_to_html(md_path, theme, destination=None)` returning a result object mirroring `PdfExportResult` (`ok`, `path`, `message`).
-- [ ] Output is one file with inline `<style>` and inline `<script>` only; zero `http://` or `https://` substrings except the video's own source URL, which is rendered as display text with a `rel="noreferrer noopener"` link.
-- [ ] Every ```` ```mermaid ```` fence is rendered through `src/diagram_dispatcher.render_mermaid_editorial_svg()`; unsupported types fall back to a styled `<pre>` of the source (never raw Mermaid text in the body).
-- [ ] Theme support: `:root` light tokens plus `[data-theme="dark"]` overrides, `prefers-color-scheme` default, `localStorage` persistence, and a toggle button. Diagram SVGs are theme-aware (regenerated per theme or paired light/dark slots — **no CSS `filter: invert()`**).
-- [ ] `@media print`: force the light editorial palette, hide the toggle/TOC/copy chrome, and apply `break-inside: avoid` to headings and diagram `<figure>` wrappers.
-- [ ] Reader ergonomics: collapsible TOC sidebar built from `##`/`###`, smooth anchor scrolling, metadata header (title, channel, date, source URL, export timestamp, preset), and one-click copy on every code block.
-- [ ] All writes go through `exporters._fitted_path()` + `config_manager.atomic_write_text()`, stay inside the configured `Output/` root, and never touch the source `.md`.
-- [ ] Bridge method validates the source path with `library_index.read_document()` and returns the standard `{"ok", "data"}` envelope.
+- [x] `src/html_exporter.py` exposes `export_markdown_to_html(md_path, theme, destination=None)` returning a result object mirroring `PdfExportResult` (`ok`, `path`, `message`).
+- [x] Output is one file with inline `<style>` and inline `<script>` only; zero `http://` or `https://` substrings except the video's own source URL, which is rendered as display text with a `rel="noreferrer noopener"` link.
+- [x] Every ```` ```mermaid ```` fence is rendered through `src/diagram_dispatcher.render_mermaid_editorial_svg()`; unsupported types fall back to a styled `<pre>` of the source (never raw Mermaid text in the body).
+- [x] Theme support: `:root` light tokens plus `[data-theme="dark"]` overrides, `prefers-color-scheme` default, `localStorage` persistence, and a toggle button. Diagram SVGs are theme-aware (regenerated per theme or paired light/dark slots — **no CSS `filter: invert()`**).
+- [x] `@media print`: force the light editorial palette, hide the toggle/TOC/copy chrome, and apply `break-inside: avoid` to headings and diagram `<figure>` wrappers.
+- [x] Reader ergonomics: collapsible TOC sidebar built from `##`/`###`, smooth anchor scrolling, metadata header (title, channel, date, source URL, export timestamp, preset), and one-click copy on every code block.
+- [x] All writes go through `exporters._fitted_path()` + `config_manager.atomic_write_text()`, stay inside the configured `Output/` root, and never touch the source `.md`.
+- [x] Bridge method validates the source path with `library_index.read_document()` and returns the standard `{"ok", "data"}` envelope.
 
 **Exit gate**
 

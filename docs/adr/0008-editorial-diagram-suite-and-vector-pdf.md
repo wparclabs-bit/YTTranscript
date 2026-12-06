@@ -1,6 +1,6 @@
 # Editorial diagram suite: 18 skills, portable Mermaid, and vector-native PDF
 
-Status: accepted — **2026-12-05** (released in `v1.4.0`, `main` @ `4540189`, tag `v1.4.0`).
+Status: accepted - **2026-12-05** (released in `v1.4.0`, release commit `4540189`, tag `v1.4.0`).
 Extends and supersedes [`0007-editorial-flowchart-engine.md`](0007-editorial-flowchart-engine.md)
 for suite-level scope; 0007 remains normative for the dedicated Flowchart JSON v1 preset.
 

@@ -1,0 +1,392 @@
+# HANDOFF — new session, v1.4.0 → v1.5.0
+
+**Audience:** a fresh agent with no memory of the previous sessions.
+**Purpose:** get you from zero to a correct first commit on the v1.5.0 milestone without
+re-litigating v1.4.0 or repeating work.
+**Written:** 2026-12-05, immediately after the documentation-alignment pass (`main` @ `403d71c`).
+
+> Read this file top to bottom once. It is deliberately explicit: it tells you what to read, in what
+> order, what is already done, what is next, which files you will touch, how to verify, and which
+> mistakes have already cost time.
+
+---
+
+## 0. 60-second orientation
+
+- **Product:** portable Windows 11 YouTube transcript + AI summary desktop app. PyWebView 6.2.1
+  (`edgechromium`) shell + React 18 / TypeScript / Tailwind Studio in `frontend/`.
+- **Shipped:** **v1.4.0** — 18 offline editorial diagram skills across 6 families, rendered as
+  deterministic pure-Python vector SVG in the Studio and as true vector art in the PDF.
+- **Next:** **v1.5.0 — Editorial HTML Export, Studio Speed & Diagram Polish**, four phases.
+- **Your branch:** `feat/v1.5-html-export` (or a per-phase name), cut from `main`. Never commit
+  feature work directly to `main`, never move a release tag.
+- **Hard rule:** runtime is 100% pure Python. No Node, Deno, browser, ffmpeg, CDN or network
+  dependency for rendering or export. Node/npm is build tooling only.
+
+---
+
+## 1. Read these, in this order
+
+| # | File | Why you need it |
+|---|---|---|
+| 1 | [`../AGENTS.md`](../AGENTS.md) | The contract: architecture, removed legacy, invariants, commands, workflow. Shortest path to "don't break it". |
+| 2 | [`../ROADMAP.md`](../ROADMAP.md) | **Canonical plan.** v1.4.0 baseline, the four v1.5.0 phases with file paths and exit gates, deferred backlog, mandatory release chain. |
+| 3 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Shipped module map, end-to-end data flow, the render seam, the vector PDF pipeline, the full `UiBridge` surface. |
+| 4 | [`PROGRESS.md`](PROGRESS.md) — **only the first ~10 lines** | The authoritative "Resume here" and the most recent stage entries. The rest is archival history; do not rewrite it. |
+| 5 | [`adr/0008-editorial-diagram-suite-and-vector-pdf.md`](adr/0008-editorial-diagram-suite-and-vector-pdf.md) | Why the suite is shaped this way, why `Story` is never given an SVG, what is frozen for compatibility. |
+| 6 | [`adr/0007-editorial-flowchart-engine.md`](adr/0007-editorial-flowchart-engine.md) | The `yt-flowchart-json` preset contract (`MAX_NODES = 9`, `MAX_DIAGRAMS = 2`). Still normative for that preset. |
+| 7 | [`plans/editorial-flowchart-engine.md`](plans/editorial-flowchart-engine.md) | Working handoff for the diagram engine: commit map, layout decisions, the five visual-debt items now scheduled in ROADMAP Phase 3. |
+| 8 | [`../README.md`](../README.md) §6 + §9, [`../CHANGELOG.md`](../CHANGELOG.md) v1.4.0 | User-facing behaviour and the release/checksum record. |
+
+Read the code with **codegraph**, not by grepping: this repo has a local `.codegraph/` index
+(gitignored, never commit it). `codegraph explore "<symbols or question>"` returns the verbatim
+source plus callers in one call. Use it before editing any module.
+
+**Do not read** the archival bodies of `PROGRESS.md`, the v1.0/v1.1 PRDs, or
+`IMPLEMENTATION_PLAN.md` unless a task explicitly depends on them. They describe superseded designs
+(Tkinter UI, Edge-headless PDF, three-format output) and will mislead you.
+
+---
+
+## 2. Where the project stands (verified)
+
+| Item | Value |
+|---|---|
+| Branch | `main` == `origin/main` @ **`403d71c`** (docs pass) |
+| Release commit | `4540189` (`chore(release): record v1.4.0 portable build checksum`) |
+| Tag | annotated **`v1.4.0`** on `6cd6034` — **immutable** |
+| Older tags | `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2`, `v1.1` — all immutable, ZIPs must stay reproducible |
+| Test baseline | **348/348** (`py -3.12 -m unittest discover -s tests -p "test*.py"`, ~7 s) |
+| Frontend | `npm run typecheck` + `npm run build` PASS |
+| Artifact | `dist/YTTranscript-v1.4.0-Portable-win64.zip` — 76,929,795 B, SHA-256 `4fa7b20e4b8e4036632241c5c8236bb099e8ecc933e3ccbc85b0340a023d8d6c` |
+| Remote | `https://github.com/wparclabs-bit/YTTranscript.git` — push **only with the user's explicit approval** |
+| Working tree | clean; `.codegraph/`, `Output/`, `dist/`, `frontend/dist/` are gitignored |
+
+The v1.4.0 release chain was completed and smoke-tested in a clean room:
+`mode:"real"`, `ready:true`, `version:"1.4.0"`, `errors:[]`, portable `data/webview/`, no `error.log`.
+
+---
+
+## 3. Your mission — v1.5.0 in four phases
+
+Full checklists and exit gates are in [`../ROADMAP.md`](../ROADMAP.md) §v1.5.0. This is the working
+summary; the roadmap wins if they ever disagree.
+
+### Phase 1 — Standalone editorial HTML exporter (headline)
+
+Create `src/html_exporter.py` and `UiBridge.export_markdown_to_html(md_path, theme="light")`.
+One summary `.md` becomes **one self-contained `.html`**: inline `<style>`, minimal inline vanilla
+JS, inline vector `<svg>` diagrams, collapsible TOC, copy buttons, metadata header, light/dark tokens
+with `localStorage`, and a print stylesheet. **Zero** `http://`/`https://` substrings except the
+video's own source URL as display text.
+
+- Diagrams go through the **existing seam**: `diagram_dispatcher.render_mermaid_editorial_svg()`.
+  Unsupported types (`gantt`, `gitGraph`, `journey`, `pie`, `classDiagram`) become a styled `<pre>`
+  of the source — never raw Mermaid text in the body.
+- Writes use `exporters._fitted_path()` + `config_manager.atomic_write_text()`, stay inside the
+  configured `Output/` root, and never modify the source `.md`.
+- Result object mirrors `PdfExportResult` (`ok`, `path`, `message`); bridge returns the standard
+  `{"ok", "data"}` envelope.
+- Optional `ai_export_html` config key (default **off**) plus an auto-export hook in
+  `summarizer`/`orchestration`, and a Settings toggle.
+- First test file: `tests/test_html_export.py`.
+
+**Exit gate:** all 18 skills **and** legacy flowcharts render into `.html` with zero raw Mermaid
+fallback text and zero external network URLs (asserted by scanning the generated file).
+
+### Phase 2 — Studio performance & unified export
+
+One bridge call per document instead of one per diagram: `render_mermaid_editorial_batch(items,
+theme)` → `{results: [{id, supported, skill, svg, width, height}]}`, order-preserving, never raising
+on one bad fence. `MarkdownView` issues exactly one batch request and distributes results. Add a
+unified **Export** menu (PDF / HTML / Markdown / Bundle) in `DocumentStudio`, quick actions in
+`Rail`, and a `FlowchartCard` hover toolbar (Copy SVG / Save `.svg` / View Source). Bundle writer
+lives in `src/exporters.py`; tests in `tests/test_diagram_suite_p4.py`.
+
+**Exit gate:** a 10-diagram document resolves in 1 bridge call; Export Bundle writes consistent
+`.md` + `.html` + `.pdf` into one folder with atomic writes.
+
+### Phase 3 — Diagram craft polish (the five v1.4.0 visual-debt items)
+
+1. **Quadrant labels** (`src/diagram_family_quant.py`): leader lines into open margin slots instead
+   of dropping a label.
+2. **State-machine back-edges** (`src/diagram_family_interaction.py`): route multi-rank returns
+   through outer left/right gutters so no connector crosses an intermediate card.
+3. **Dark-mode gridlines** (`src/diagram_family_quant.py`): ~35% → ~50–55% of `hairline`.
+4. **Density fallbacks** (`src/diagram_family_interaction.py`, `src/diagram_family_flow.py`):
+   compact/wrapped layouts for 6+ participant sequences and wide grouped pipelines, natural width
+   ≤ 840 px.
+5. **ER polish** (`src/diagram_family_schema.py`): wrap long relationship verbs inside the 64 px
+   gutter; deterministic `+N more` above the 8-row cap.
+
+Every change must preserve the SVG invariants (below) and pass `tests/test_diagram_polish_v15.py`
+(new, all five cases, Light + Dark).
+
+**Exit gate:** the regression suite covers all five edge cases in Light and Dark across Studio,
+HTML and PDF.
+
+### Phase 4 — Cross-format parity & release
+
+New `tests/test_release_parity.py` renders one golden corpus (18 skills + legacy flowchart + plain
+prose) through the Studio bridge, `src/html_exporter.py` and `src/pdf_exporter.py`; assert identical
+diagram counts, **0** raster images in the PDF, **0** external assets in the HTML. Then bump
+`1.4.0` → `1.5.0` in every version-bearing file and run the mandatory release chain.
+
+Version-bearing files (all of them):
+
+| File | Symbol / line |
+|---|---|
+| `src/ui_bridge.py` | `UiBridge.VERSION` |
+| `frontend/package.json` | `"version"` |
+| `frontend/package-lock.json` | root + package version |
+| `frontend/src/lib/mockBridge.ts` | bootstrap `version` |
+| `scripts/package_portable.py` | `VERSION`, `ARCHIVE`, docstring |
+| `tests/test_stage_v12_bridge.py` | asserted bootstrap version |
+| `tests/test_stage_v12_packaging.py` | `UiBridge.VERSION` + ZIP name assertions |
+
+**Exit gate:** golden corpus passes on all three renderers, release chain is green, tagged artifact
+published with its SHA-256 in `CHANGELOG.md`.
+
+---
+
+## 4. Branch, commit and progress protocol
+
+```powershell
+cd D:\WingAI\Projects\YT-Transcript
+git checkout main
+git pull                      # only if the user approves network use
+git checkout -b feat/v1.5-html-export
+```
+
+- **One stage per commit.** Conventional prefixes are already used in history: `feat:`, `feat(diagrams):`,
+  `fix:`, `docs:`, `chore(release):`, `test:`.
+- **Strict TDD:** write the failing test first (red), implement the minimum (green), then refactor.
+  A stage is not done until `py_compile`, imports, the full backend suite, `npm run typecheck` and
+  `npm run build` pass.
+- **Before coding:** run the baseline suite and record the count in `docs/PROGRESS.md` with a
+  "Resume here" line (the top section is authoritative).
+- **At the end of every stage:** update `docs/PROGRESS.md`; keep `ROADMAP.md` checkboxes current.
+  On any interruption, write the exact next command into "Resume here".
+- **Merge:** `git merge --no-ff feat/v1.5-...` into `main` only after the exit gate is green and the
+  user approves. **Push and tag only with explicit approval.**
+- Do not rewrite history, force-push, or touch `.codegraph/`, `Output/`, `dist/` or `frontend/dist/`.
+
+---
+
+## 5. Code map you will actually touch
+
+### The render seam (use it, never bypass it)
+
+```python
+detect_editorial_skill(source, *, infer=True)   # directive `%% editorial: <skill>` first, then inference
+can_render_editorial(source, *, infer=True)     # implemented skills only
+parse_mermaid_for_skill(source)
+render_mermaid_editorial_svg(source, theme, title)
+    → {"skill", "title", "direction", "svg", "width", "height"} | None
+```
+
+All in `src/diagram_dispatcher.py`. The Studio (`UiBridge.render_mermaid_editorial`) and the PDF
+(`pdf_exporter`) already call it with `infer=True`, so an old saved `.md` upgrades to editorial
+vector on load/export. Your HTML exporter must do the same. `build_html()` keeps the strict opt-in
+(`editorial_mermaid=False`) for the legacy Mermaid-PNG path — do not change that default.
+
+### `UiBridge` conventions (`src/ui_bridge.py`)
+
+- Every public method returns `{"ok": bool, "data"?: …, "error"?: str}` via `_ok` / `_err`.
+- Long work: acquire the single job lock with `job_controller.try_acquire("summary")`, `_spawn(...)`
+  a worker, emit `_stage(...)`, release in `finally`, and `emit("library_updated", ...)` on success.
+  Follow `export_single_pdf` → `_run_export_pdf` (lines ~587–628) as the template.
+- Paths: validate against the configured `Output/` root (`library_index.read_document`,
+  `_ensure_within_root`); writes go through `_write_export` + `exporters._fitted_path`.
+- Themes: `_theme_name(theme)` normalises to `"light"` / `"dark"`.
+- Errors: `_scrub(exc)` before logging or emitting — secrets must never surface.
+- Result locations: `_result_location([...])` feeds the existing "open result folder" UI.
+
+### PDF pipeline (`src/pdf_exporter.py`)
+
+`export_markdown_to_pdf()` → `build_html_document()` reserves a single-cell table slot per editorial
+fence → `pymupdf.Story` renders prose → `_place_editorial_slots()` redacts the marker and overlays
+the SVG-derived PDF with `show_pdf_page` → `_finalise_slots()` subsets fonts. **Never hand an SVG to
+`Story`**: it rasterizes it. Your HTML exporter is a separate, simpler path — no Story, no PDF.
+
+### Frontend contract (`frontend/src/lib`)
+
+- `types.ts` holds the `Bridge` type and every result shape; add `ExportHtmlResult` and the new
+  method signature there first.
+- `bridge.ts` is a thin `this.call("method_name", ...)` wrapper over `window.pywebview.api`.
+- `mockBridge.ts` must stay in parity: seeded documents, mocked results, realistic delays. The
+  browser-only dev experience and the headless visual audit depend on it.
+- `MarkdownView.tsx` routes `language-yt-flowchart-json` to `FlowchartDiagram` and
+  `language-mermaid` to `MermaidDiagram`; both use `FlowchartCard` for chrome. Phase 2 changes how
+  these fetch SVGs (batch), not what they render.
+- All UI copy is English; the design system is the "warm editorial" one already in `index.css`.
+
+### Config (`src/config_manager.py`)
+
+`DEFAULT_CONFIG` is the schema; `normalize_config()` migrates and clamps. Add `ai_export_html: False`
+next to `ai_export_pdf`, then mirror it in `types.ts` (`Config`), `mockBridge.ts` (16 keys today →
+17), and the Settings modal. `tests/test_stage_a*.py` / `test_stage_v12_*` assert key counts and
+defaults — update them deliberately.
+
+---
+
+## 6. Invariants that will get a change rejected
+
+- **Offline frontend:** zero CDN fonts/scripts/styles. Mermaid, fonts, icons are bundled in
+  `frontend/dist`.
+- **Portable storage:** every writable path from `config_manager.app_root()`; WebView2 profile at
+  `data/webview/`. Never `%APPDATA%`, `LocalAppData`, `ProgramData` or the registry.
+- **Frozen assets:** resolve bundled files from `sys._MEIPASS`, with `_internal/frontend/dist` as the
+  frozen fallback.
+- **Secret safety:** API keys / bearer tokens / Notion tokens never appear in `error.log`,
+  `job_state`, `log` events, console output or fixtures.
+- **Single job:** one `JobController` lock shared by downloads, summaries, PDF **and HTML** export,
+  meta-summary, transcription, sync and `yt-dlp` updates.
+- **Anti-429:** sequential videos, 10-new-video cap per run, archive skip,
+  `--sleep-requests 1.5 --sleep-subtitles 5`, randomized 45–75 s cooldown, native/original captions
+  (manual first, then original automatic), halt-and-notify on 429. Never tight-loop retry.
+- **Zero heavy runtime deps:** no ffmpeg, Node, Deno, Playwright or browser. Pillow handles `.webp`.
+- **Pure-Python export:** PyMuPDF in-process; never invoke `msedge.exe`, `--headless`,
+  `--user-data-dir`, or `assets/js/mermaid.min.js`.
+- **Editorial SVG invariants:** no `<script>`, `<foreignObject>`, `<marker>` or
+  `dominant-baseline`; explicit `<polygon>` arrowheads; numeric baselines; at most two accents;
+  valid XML; **0 raster images** through MuPDF; natural width ≤ 840 px.
+- **PDF placement:** atomic single-cell table slot + `show_pdf_page` overlay; heading and diagram
+  share one row. `Story` never receives a diagram.
+- **Frozen preset:** `Editorial Flowchart` keeps `yt-flowchart-json`, `MAX_NODES = 9`,
+  `MAX_DIAGRAMS = 2`, its repair rules and the zero-plugin Obsidian hybrid `.md`.
+- **`error.log`:** portable root, lazy creation, sanitized, single-warning dedup.
+- **Tags are immutable:** never move, overwrite or rebuild `v1.4.0` or any older tag/ZIP.
+
+---
+
+## 7. Verification playbook (Windows 11)
+
+Python is 3.12 via `py -3.12` (bare `python` is not on PATH). Run from the repo root.
+
+```powershell
+# 1. Compile every backend module
+py -3.12 -c "import glob, py_compile; [py_compile.compile(f, doraise=True) for f in glob.glob('src/*.py')]"
+
+# 2. Full backend suite — expect 348 tests, OK (baseline before your first change)
+py -3.12 -m unittest discover -s tests -p "test*.py"
+
+# 3. Frontend
+cd frontend
+npm run typecheck
+npm run build
+cd ..
+
+# 4. Live smoke with the real bridge (opens a window briefly)
+py -3.12 src/web_app.py --smoke 3.5
+
+# 5. Release chain (Phase 4 only, on the release commit)
+py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec
+py -3.12 scripts/package_portable.py
+```
+
+Clean-room frozen smoke (release gate): extract the ZIP **outside** the repo, run
+`YTTranscript.exe --smoke 4.5 --smoke-out smoke.json`, require exit `0`, `mode:"real"`,
+`ready:true`, the release `version`, `errors:[]`, portable `data/webview/`, no `error.log`; then
+delete `smoke.json` and record the ZIP size + SHA-256 in `CHANGELOG.md`.
+
+**PowerShell gotcha:** `py … 2>&1` makes PowerShell wrap unittest's stderr output in a
+`NativeCommandError` and can leave `$LASTEXITCODE = 1` even when the run says `OK`. Judge the run by
+`Ran N tests … OK`, or run without `2>&1`. Do not "fix" a passing suite because of the red text.
+
+---
+
+## 8. Known traps (learned the hard way)
+
+1. **`pymupdf.Story` rasterizes SVG.** It also ignores `<marker>` and `dominant-baseline`. That is
+   why diagrams bypass Story entirely. Any "simplification" that puts a diagram back into Story
+   regresses the PDF to multi-megabyte bitmaps.
+2. **Theme re-render, not CSS invert.** Diagram SVGs are generated per theme from
+   `editorial_svg.ThemeTokens`. Never apply `filter: invert()` in HTML or CSS.
+3. **Path validation is mandatory.** Every bridge method that reads/writes a path validates it
+   against the configured output root; path traversal tests exist and will fail if you skip it.
+4. **`mockBridge.ts` drift breaks the browser audit.** Any new bridge method needs a mock with the
+   same envelope shape and realistic latency, or the headless visual audit fails.
+5. **Config key count is asserted.** Adding `ai_export_html` changes `configKeys` from 16 to 17 in
+   smoke output and tests; update them together.
+6. **Do not add runtime dependencies.** New Python packages need an ADR and must survive
+   PyInstaller; the answer is usually "use PyMuPDF / stdlib".
+7. **Encoding.** UTF-8 on every file and pipe; sanitize `\ / : * ? " < > |`; stay under
+   `MAX_PATH` (260).
+8. **Line endings.** The repo is CRLF on Windows; `git add` prints LF→CRLF warnings. Harmless. Do
+   not "normalize" whole files.
+9. **Never commit** `.codegraph/`, `Output/`, `dist/`, `frontend/dist/`, `data/config.json`,
+   `data/prompts.json`, `smoke.json` or `error.log`.
+10. **Docs and code must agree.** If you change a count, a version, a module list or a phase, update
+    `ROADMAP.md`, `docs/ARCHITECTURE.md`, `AGENTS.md`, `docs/PROGRESS.md` and `CHANGELOG.md` in the
+    same commit — the previous pass existed precisely because they had drifted.
+
+---
+
+## 9. First-session checklist
+
+Do these before writing feature code:
+
+- [ ] `git status -sb` → clean, `main` == `origin/main` @ `403d71c`.
+- [ ] `git tag --list` → `v1.4.0` present; do not touch it.
+- [ ] Read §1 files in order (AGENTS, ROADMAP, ARCHITECTURE, PROGRESS top, ADR 0008/0007, plan).
+- [ ] Run `codegraph explore "diagram_dispatcher render_mermaid_editorial_svg"` and
+      `codegraph explore "export_single_pdf _run_export_pdf build_html_document"`.
+- [ ] Run the 348-test baseline and the frontend checks; record both in `docs/PROGRESS.md`.
+- [ ] Create `feat/v1.5-html-export` from `main`.
+- [ ] Write the Phase 1 stage breakdown + "Resume here" in `docs/PROGRESS.md`.
+- [ ] Write the first failing test in `tests/test_html_export.py`.
+- [ ] Confirm with the user before any `git push`, tag creation, or version bump.
+
+---
+
+## 10. Definition of done for v1.5.0
+
+1. Phase 1–4 exit gates in `ROADMAP.md` all satisfied, checkboxes ticked.
+2. `py_compile` clean; full suite green (≥ 348 + new tests); `npm run typecheck` + `npm run build`
+   pass.
+3. HTML export is one self-contained file per summary: no CDN, no external URL except the source
+   video link, all 18 skills + legacy flowcharts inline as vector SVG.
+4. Studio, HTML and PDF agree on diagram counts for the golden corpus; PDF still has 0 raster images.
+5. Version `1.5.0` in every version-bearing file; `CHANGELOG.md` has the artifact size + SHA-256.
+6. Mandatory release chain green in a clean room; `v1.5.0` annotated tag created and pushed **with
+   approval**; prior tags and ZIPs untouched.
+7. `ROADMAP.md`, `docs/ARCHITECTURE.md`, `AGENTS.md`, `docs/PROGRESS.md`, `README.md` and the plan
+   doc all describe v1.5.0 consistently.
+
+---
+
+## 11. Where to write things down
+
+| Question | File |
+|---|---|
+| What are we building next, and is it done? | [`../ROADMAP.md`](../ROADMAP.md) |
+| Where exactly did the last session stop? | [`PROGRESS.md`](PROGRESS.md) top section |
+| How does the shipped system work? | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
+| Why was a non-obvious choice made? | [`adr/`](adr/) — add `0009-…` before deviating |
+| What shipped in which release, with checksums? | [`../CHANGELOG.md`](../CHANGELOG.md) |
+| What must an agent never do? | [`../AGENTS.md`](../AGENTS.md) §3 |
+
+---
+
+## 12. If you get stuck
+
+- Re-read the exit gate for the phase you are in; if the gate is ambiguous, tighten it in
+  `ROADMAP.md` **before** coding.
+- Prefer the smallest change that satisfies the gate. v1.5.0 is a polish + export milestone, not a
+  rewrite.
+- If a diagram looks wrong, inspect the SVG string from
+  `render_mermaid_editorial_svg()` before touching layout code — most bugs are geometry or theme
+  tokens, not rendering.
+- If the PDF regresses, check that no SVG reached `Story` and that `_finalise_slots()` still runs.
+- When in doubt, ask the user. They would rather answer one question than review a wrong branch.
+
+---
+
+**Paste-ready kickoff prompt for the new session:**
+
+> Read `docs/HANDOFF.md` first, then follow its §1 reading order (`AGENTS.md`, `ROADMAP.md`,
+> `docs/ARCHITECTURE.md`, the top of `docs/PROGRESS.md`, ADR 0008/0007, and the diagram-engine plan).
+> Confirm the 348/348 baseline, create `feat/v1.5-html-export` from `main`, and start **v1.5.0 Phase 1
+> — `src/html_exporter.py` + `UiBridge.export_markdown_to_html`** test-first. Do not push, tag or bump
+> the version without my approval.

@@ -1,6 +1,6 @@
 # ARCHITECTURE — YTTranscript v1.4.0
 
-**Status:** current shipped architecture (`main` @ `4540189`, tag `v1.4.0`). Forward plan lives in
+**Status:** current shipped architecture (release commit `4540189`, tag `v1.4.0`). Forward plan lives in
 [`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage history in
 [`PROGRESS.md`](PROGRESS.md).
 

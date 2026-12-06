@@ -4,7 +4,7 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.4.0** (`main` @ `4540189`, annotated tag `v1.4.0` on `6cd6034`) |
+| Current release | **v1.4.0** (release commit `4540189`, annotated tag `v1.4.0` on `6cd6034`, pushed) |
 | Next milestone | **v1.5.0 — Editorial HTML Export, Studio Speed & Diagram Polish** |
 | Test baseline | **348/348** (`py -3.12 -m unittest discover -s tests -p "test*.py"`) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser, ffmpeg or network dependency for rendering or export |

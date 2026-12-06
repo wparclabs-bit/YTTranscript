@@ -71,6 +71,7 @@ py -3.12 scripts/package_portable.py
 
 ## 5. Documentation map
 
+- [`docs/HANDOFF.md`](docs/HANDOFF.md) — **start here in a new session**: reading order, current git/test state, the v1.5.0 mission, branch protocol, traps and the first-session checklist.
 - [`ROADMAP.md`](ROADMAP.md) — **canonical** forward plan: v1.4.0 baseline, the v1.5.0 phases, the deferred backlog and the mandatory release chain. `docs/ROADMAP.md` is a historical pointer.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — shipped module map, data flow, render seam, PDF pipeline, bridge surface.
 - `docs/PROGRESS.md` — authoritative stage history + "Resume here"; update at the end of every stage and on interruption.

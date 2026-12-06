@@ -5,19 +5,20 @@ Deliverable folder name: **`YTTranscript`**
 
 ## Read in this order
 
-1. [`../AGENTS.md`](../AGENTS.md) — current PyWebView architecture, removed legacy policy, invariants and commands.
-2. [`../ROADMAP.md`](../ROADMAP.md) — **canonical roadmap**: the shipped `v1.4.0` baseline, the `v1.5.0` plan (HTML export, Studio speed, diagram polish), the deferred backlog and the mandatory release chain.
-3. [`ARCHITECTURE.md`](ARCHITECTURE.md) — shipped module map, end-to-end data flow, the diagram render seam, the vector-native PDF pipeline and the bridge surface.
-4. [`portable_windows_11_youtube_transcript_downloader_prd.md`](portable_windows_11_youtube_transcript_downloader_prd.md) — original PRD (v1.0-era normative text; header notes which parts are superseded).
-5. [`PRD_v1.1_AI_Summary.md`](PRD_v1.1_AI_Summary.md) — normative v1.1 spec: AI summary, pure-Python PDF, schemas, UI and stage scope (delivered/closed).
-6. [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) — decisions resolved after the original PRD was frozen (Rounds 1–8 plus the v1.1 pivot, closure and v1.2 direction).
-7. [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) — original build plan, v1.1 stage summary and v1.2 phases (historical).
-8. [`adr/`](adr/) — **8** architectural decision records. `0006` records the two-rule summary language policy, `0007` the validated Flowchart JSON engine, and `0008` the 18-skill diagram suite and the vector-native PDF pipeline.
-9. [`PROGRESS.md`](PROGRESS.md) — authoritative stage status, verification detail and "Resume here".
-10. [`plans/editorial-flowchart-engine.md`](plans/editorial-flowchart-engine.md) — working handoff for the diagram engine (v1.3 M1 → v1.4.0), including the layout notes carried into v1.5.0.
-11. [`V1_2_UI_INVENTORY.md`](V1_2_UI_INVENTORY.md) — zero-feature-loss contract for the PyWebView + React Studio.
-12. [`../CHANGELOG.md`](../CHANGELOG.md) — release records and checksums.
-13. [`../frontend/README.md`](../frontend/README.md) — frontend commands, bridge modes and audit URL parameters.
+1. [`HANDOFF.md`](HANDOFF.md) — **new-session entry point**: what to read, current git/test state, the `v1.5.0` mission, branch protocol, traps and the first-session checklist.
+2. [`../AGENTS.md`](../AGENTS.md) — current PyWebView architecture, removed legacy policy, invariants and commands.
+3. [`../ROADMAP.md`](../ROADMAP.md) — **canonical roadmap**: the shipped `v1.4.0` baseline, the `v1.5.0` plan (HTML export, Studio speed, diagram polish), the deferred backlog and the mandatory release chain.
+4. [`ARCHITECTURE.md`](ARCHITECTURE.md) — shipped module map, end-to-end data flow, the diagram render seam, the vector-native PDF pipeline and the bridge surface.
+5. [`PROGRESS.md`](PROGRESS.md) — authoritative stage status, verification detail and "Resume here" (its top section only; the rest is archival).
+6. [`adr/`](adr/) — **8** architectural decision records. `0006` records the two-rule summary language policy, `0007` the validated Flowchart JSON engine, and `0008` the 18-skill diagram suite and the vector-native PDF pipeline.
+7. [`plans/editorial-flowchart-engine.md`](plans/editorial-flowchart-engine.md) — working handoff for the diagram engine (v1.3 M1 → v1.4.0), including the layout notes carried into v1.5.0.
+8. [`portable_windows_11_youtube_transcript_downloader_prd.md`](portable_windows_11_youtube_transcript_downloader_prd.md) — original PRD (v1.0-era normative text; header notes which parts are superseded).
+9. [`PRD_v1.1_AI_Summary.md`](PRD_v1.1_AI_Summary.md) — normative v1.1 spec: AI summary, pure-Python PDF, schemas, UI and stage scope (delivered/closed).
+10. [`IMPLEMENTATION_DECISIONS.md`](IMPLEMENTATION_DECISIONS.md) — decisions resolved after the original PRD was frozen (Rounds 1–8 plus the v1.1 pivot, closure and v1.2 direction).
+11. [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) — original build plan, v1.1 stage summary and v1.2 phases (historical).
+12. [`V1_2_UI_INVENTORY.md`](V1_2_UI_INVENTORY.md) — zero-feature-loss contract for the PyWebView + React Studio.
+13. [`../CHANGELOG.md`](../CHANGELOG.md) — release records and checksums.
+14. [`../frontend/README.md`](../frontend/README.md) — frontend commands, bridge modes and audit URL parameters.
 
 ## Current status (2026-12-05)
 

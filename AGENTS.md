@@ -1,4 +1,4 @@
-# AGENTS.md — YTTranscript (v1.4.0)
+# AGENTS.md — YTTranscript (v1.5.0)
 
 Portable Windows 11 YouTube transcript + AI summary desktop app. This file is the first thing an agent should read; [`ROADMAP.md`](ROADMAP.md) is the canonical forward plan.
 
@@ -10,7 +10,7 @@ Portable Windows 11 YouTube transcript + AI summary desktop app. This file is th
 - **Serving:** PyWebView's built-in local HTTP server (`http_server=True`) serves the bundled `frontend/dist`; keep this path unless you re-verify frozen mode.
 - **Backend modules:** `config_manager`, `ytdlp_engine`, `caption_parser`, `exporters`, `summarizer`, `pdf_exporter`, `orchestration`, `library_index`, `prompt_manager`, `updater`, `error_log`, `secret_safety`.
 - **Diagram engine (v1.4.0):** `diagram_skills`, `diagram_dispatcher`, `mermaid_to_flowchart`, `editorial_svg`, `flowchart_spec`, `flowchart_render`, and `diagram_family_{flow,hierarchy,structural,interaction,schema,quant}`.
-- **Artifacts:** v1.4.0 is released on `main` (`tag v1.4.0`); `v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` are immutable.
+- **Artifacts:** v1.5.0 is built on `feat/v1.5-html-export` (merge/tag/push pending approval); v1.4.0 is the latest release on `main` (`tag v1.4.0`); `v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` are immutable.
 - **Full module map and data flow:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## 2. Removed legacy code
@@ -52,7 +52,7 @@ py -3.12 src/web_app.py --dev-url http://localhost:5173
 # Live smoke (real bridge, React probe)
 py -3.12 src/web_app.py --smoke 3.5
 
-# Compile + full backend suite (v1.4.0 baseline: 348 tests)
+# Compile + full backend suite (v1.5.0 baseline: 384 tests)
 py -3.12 -c "import glob, py_compile; [py_compile.compile(f, doraise=True) for f in glob.glob('src/*.py')]"
 py -3.12 -m unittest discover -s tests -p "test*.py"
 

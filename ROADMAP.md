@@ -4,8 +4,8 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.4.0** (release commit `4540189`, annotated tag `v1.4.0` on `6cd6034`, pushed) |
-| Next milestone | **v1.5.0 — Editorial HTML Export, Studio Speed & Diagram Polish** |
+| Current release | **v1.4.0** on `main` (annotated tag `v1.4.0`); **v1.5.0 built on `feat/v1.5-html-export`**, merge/tag/push pending approval |
+| Next milestone | **v1.5.0 — Editorial HTML Export, Studio Speed & Diagram Polish** (branch complete, 384/384) |
 | Test baseline | **381/381** on `feat/v1.5-html-export` (v1.4.0 shipped 348/348) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser, ffmpeg or network dependency for rendering or export |
 | Tag rule | `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
@@ -181,12 +181,12 @@ and quick exports from the library rail.
 
 **Checklist**
 
-- [ ] A shared golden Markdown corpus (all 18 skills + legacy flowchart + plain prose) is rendered through the Studio bridge, `src/html_exporter.py` and `src/pdf_exporter.py`; assert identical diagram counts, **0** raster images in the PDF, and **0** external assets in the HTML.
-- [ ] `py_compile`, the full unit suite, `npm run typecheck` and `npm run build` pass on the release commit.
-- [ ] Version bumped to `1.5.0` in every version-bearing file, and `CHANGELOG.md` records the release.
-- [ ] Mandatory local release chain (below) completes and the SHA-256 is recorded in `CHANGELOG.md`.
-- [ ] `README.md` "Release status", "Where is v1.5.0?" and the ZIP names are updated; `docs/PROGRESS.md` gets the release row.
-- [ ] Merge `--no-ff` into `main`, create the annotated tag, push `main` + tag, and publish the artifact to the GitHub Release.
+- [x] A shared golden Markdown corpus (all 18 skills + legacy flowchart + plain prose) is rendered through the Studio bridge, `src/html_exporter.py` and `src/pdf_exporter.py`; assert identical diagram counts, **0** raster images in the PDF, and **0** external assets in the HTML.
+- [x] `py_compile`, the full unit suite, `npm run typecheck` and `npm run build` pass on the release commit.
+- [x] Version bumped to `1.5.0` in every version-bearing file, and `CHANGELOG.md` records the release.
+- [x] Mandatory local release chain (below) completes and the SHA-256 is recorded in `CHANGELOG.md`.
+- [x] `README.md` "Release status", "Where is v1.5.0?" and the ZIP names are updated; `docs/PROGRESS.md` gets the release row.
+- [ ] Merge `--no-ff` into `main`, create the annotated tag, push `main` + tag, and publish the artifact to the GitHub Release. **Pending the user's explicit approval.**
 
 **Exit gate**
 

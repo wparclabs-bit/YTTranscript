@@ -1,10 +1,10 @@
-# YTTranscript v1.4 — Portable YouTube Transcript & AI Summary Studio
+# YTTranscript v1.5 — Portable YouTube Transcript & AI Summary Studio
 
-A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with an optional PDF export. v1.4 completes the **Editorial Diagram Suite**: 18 diagram skills across six families, rendered as deterministic offline vector SVG in the Studio and as vector-native PDFs (0 raster images, selectable text), while the saved `.md` stays portable Mermaid. The dedicated Editorial Flowchart preset keeps its validated `yt-flowchart-json` path and zero-plugin Obsidian hybrid `.md`. The PyWebView + React Studio (warm editorial Dark/Light themes) and the portable backend are unchanged. Everything stays inside one folder you can copy, move, or share.
+A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with optional PDF and HTML exports. v1.5 adds the **Editorial HTML Reader** (one self-contained, offline `.html` per summary with inline vector diagrams, a collapsible TOC, copy buttons and a light/dark toggle), **one-call batch diagram rendering** in the Studio, a unified Export menu with a `.md` + `.html` + `.pdf` bundle, and the five v1.4.0 diagram polish fixes. v1.4 completed the **Editorial Diagram Suite**: 18 diagram skills across six families, rendered as deterministic offline vector SVG in the Studio and as vector-native PDFs (0 raster images, selectable text), while the saved `.md` stays portable Mermaid. The dedicated Editorial Flowchart preset keeps its validated `yt-flowchart-json` path and zero-plugin Obsidian hybrid `.md`. The PyWebView + React Studio (warm editorial Dark/Light themes) and the portable backend are unchanged. Everything stays inside one folder you can copy, move, or share.
 
-> **Release status — v1.4.0 released on `main` (merge `9ce31ef`, annotated tag `v1.4.0`).** v1.3.2, v1.3.1 and v1.3.0 shipped earlier; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
+> **Release status — v1.5.0 is built on `feat/v1.5-html-export`** (portable ZIP + checksum recorded in [`CHANGELOG.md`](CHANGELOG.md)); merge, tag and push are pending approval. v1.4.0 is released on `main` (merge `9ce31ef`, annotated tag `v1.4.0`); v1.3.2, v1.3.1 and v1.3.0 shipped earlier; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
-> **Roadmap:** v1.5.0 — Editorial HTML Export, Studio Speed & Diagram Polish — is planned in [`ROADMAP.md`](ROADMAP.md). The shipped module map and data flow are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); decisions are in [`docs/adr/`](docs/adr/).
+> **Roadmap:** the v1.5.0 plan and the deferred backlog are in [`ROADMAP.md`](ROADMAP.md). The shipped module map and data flow are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); decisions are in [`docs/adr/`](docs/adr/).
 
 ### v1.3 highlights
 
@@ -12,6 +12,13 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 - **Document Studio upgrades:** live theme-synced SVG cards, **Fit / 100%** zoom, **Copy JSON**, **Export SVG**, and self-contained **Export HTML** alongside the existing PDF export.
 - **Direct vector PDF:** SVG → PDF without rasterization, automatic A4 Portrait/Landscape sizing, one page per diagram (≈200 KB for a 9-node diagram, text selectable).
 - **Obsidian without plugins:** each summary is one hybrid `.md` with a deterministic Mermaid preview above a collapsed `yt-flowchart-json` source; the Studio shows only the live vector viewer.
+
+### v1.5 highlights
+
+- **Editorial HTML Reader:** one summary `.md` becomes one self-contained `.html`: inline CSS/JS, paired light/dark vector SVG diagrams, collapsible TOC, copy buttons, metadata header and a print stylesheet. No CDN, no fonts, no images, no external URL except the video's own source link.
+- **One batch call per document:** the Studio resolves every Mermaid fence with a single `render_mermaid_editorial_batch` bridge call instead of one round-trip per diagram.
+- **Unified Export menu** in the Document Studio (PDF / HTML / Markdown / Bundle), Rail quick exports, and a `FlowchartCard` hover toolbar (Copy SVG / Save .svg / View Source). A Bundle writes consistent `.md` + `.html` + `.pdf` into one validated folder.
+- **Diagram polish:** quadrant label leaders, state-machine outer-gutter return edges, higher-contrast dark gridlines, compact 6+ participant sequences and wrapped wide pipelines, and ER verb wrapping.
 
 ### v1.4 highlights
 
@@ -33,7 +40,7 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 
 ## 1. Quick start
 
-1. Extract **`YTTranscript-v1.4.0-Portable-win64.zip`** anywhere (local disk or USB drive).
+1. Extract **`YTTranscript-v1.5.0-Portable-win64.zip`** anywhere (local disk or USB drive).
 2. Use the folder containing `_internal\`, `bin\`, `data\`, `Output\`, `assets\`, and `README.md`. Do **not** run the `.exe` from a `build\` folder — that is a PyInstaller intermediate and will fail with `python312.dll` errors.
 3. Double-click **`YTTranscript.exe`**. On first launch, `data/config.json`, `data/prompts.json`, and `data/archive.txt` are created from safe defaults; `data/webview/` holds the portable WebView2 profile. No API key is ever shipped.
 4. Windows SmartScreen may warn about an unsigned portable executable: **More info → Run anyway**.
@@ -135,6 +142,8 @@ When enabled, each successful `.md` summary is rendered **in-process** with PyMu
 
 **Editorial diagram summaries** (v1.4.0) take a dedicated vector path. Both the dedicated `yt-flowchart-json` preset and every diagram-enabled prose preset (`exhaustive`, `study`, or any saved `.md` whose Mermaid parses as one of the 18 skills) are rendered by the deterministic Python engine and converted SVG → PDF without rasterization: text is selectable, there are **zero embedded images**, and a multi-diagram summary is roughly 100–115 KB. Diagrams are placed inline in their section; the section heading and the diagram share one atomic row so a heading can never be stranded above a diagram on the next page. Pages switch to **A4 Landscape** for compact horizontal flows (aspect > 1.35) and stay portrait for tall `TD` diagrams. Any prose outside a diagram fence still renders through `Story`.
 
+**Editorial HTML Reader export** (v1.5.0) writes one self-contained `.html` beside the summary (or into a Bundle folder). It reuses the same render seam as the Studio and the PDF: every ```` ```mermaid ```` fence becomes an inline vector `<svg>` with paired Light/Dark slots, unsupported types become a styled source block, and the page carries inline CSS/JS only - a collapsible TOC, copy buttons, a `localStorage` theme toggle and a print stylesheet that forces the light palette. Zero external assets; the only URL is the video's own source link.
+
 Only genuinely unsupported Mermaid types (`gantt`, `gitGraph`, `journey`, `pie`, `classDiagram`) or an unparseable block fall back to the legacy path: Mermaid is requested as **PNG** from `mermaid.ink`, with `kroki.io` as fallback; on timeout, HTTP error, or invalid syntax a cleanly styled code block is embedded instead and one `[WARN]` is recorded. Each legacy diagram title and its PNG are composited into a **single full-width 480 pt card** (white-border auto-trim, `scale=2`, title banner burned in), so a caption can never split across pages. A PDF failure never changes the `.md` summary. Warnings and errors are written lazily to `error.log` beside `YTTranscript.exe`, with API keys scrubbed.
 
 ---
@@ -160,11 +169,11 @@ py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec
 py -3.12 scripts/package_portable.py
 ```
 
-The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.4.0-Portable-win64.zip`** without touching the v1.3.2/v1.3.1/v1.3.0/v1.2.1/v1.2/v1.1 ZIPs.
+The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.5.0-Portable-win64.zip`** without touching the v1.4.0/v1.3.2/v1.3.1/v1.3.0/v1.2.1/v1.2/v1.1 ZIPs.
 
-Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.4.0: **348/348 PASS**). Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. The GitHub Actions `release.yml` workflow builds and publishes the portable ZIP from each `v*` tag.
+Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.5.0: **384/384 PASS**). Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. The GitHub Actions `release.yml` workflow builds and publishes the portable ZIP from each `v*` tag.
 
-**Where is v1.4.0?** Released on `main` and tagged `v1.4.0`; the tag-triggered workflow produces `YTTranscript-v1.4.0-Portable-win64.zip`. The v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 tags and their ZIPs remain untouched.
+**Where is v1.5.0?** Built on `feat/v1.5-html-export` as `YTTranscript-v1.5.0-Portable-win64.zip` (checksum in [`CHANGELOG.md`](CHANGELOG.md)); it is not merged or tagged yet. v1.4.0 remains the latest release on `main` (tag `v1.4.0`), and the v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 tags and their ZIPs remain untouched.
 
 ---
 

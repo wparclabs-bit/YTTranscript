@@ -1,5 +1,44 @@
 # Changelog
 
+## v1.5.0 - 2026-12-07 (Built on `feat/v1.5-html-export`; merge/tag pending approval)
+
+Minor release: **Editorial HTML Export, Studio Speed & Diagram Polish**. One
+summary now becomes one self-contained offline `.html` reader, the Studio
+resolves every diagram with a single batch call, exports are unified in one menu
+(with a `.md` + `.html` + `.pdf` bundle), and the five v1.4.0 diagram visual-debt
+items are fixed.
+
+### Added
+- `src/html_exporter.py`: `export_markdown_to_html(md_path, theme, destination=None, *, output_root=None)` returns an `HtmlExportResult` (`ok`, `path`, `message`). Output is one file with inline `<style>`/`<script>` only: `:root` + `[data-theme="dark"]` tokens, `prefers-color-scheme` default with `localStorage` persistence and a toggle, collapsible TOC from `##`/`###`, copy buttons, metadata header (title, channel, date, source URL, preset, export timestamp), and a print stylesheet that forces the light palette. Every Mermaid fence goes through `diagram_dispatcher.render_mermaid_editorial_svg` with paired Light/Dark inline SVG slots; unsupported types become a styled `<pre>`; `yt-flowchart-json` payloads render as vector diagrams with the preview/details chrome stripped. Zero external URLs except the video's own source link.
+- `UiBridge.export_markdown_to_html(md_path, theme)` - validates through `library_index.read_document`, holds the single-job lock, emits `exporting_html` then `done`/`error`, and `library_updated`.
+- `UiBridge.render_mermaid_editorial_batch(items, theme)` - order-preserving `{results: [{id, supported, skill, svg, width, height}]}`; one bad fence never fails the batch. `MarkdownView` issues exactly one batch call per document.
+- `exporters.write_summary_bundle()` + `UiBridge.export_document_bundle(md_path, folder)` - writes `.md` + `.html` + `.pdf` into one validated folder and reports it through `result_dir`.
+- `ai_export_html` config key (default **off**), auto-export hooks in `orchestration.run_post_download_ai` and `UiBridge._run_summary`, a Settings toggle, and a Studio **Export** menu (PDF / HTML / Markdown / Bundle), Rail quick exports and a `FlowchartCard` hover toolbar (Copy SVG / Save .svg / View Source).
+- New suites: `tests/test_html_export.py`, `tests/test_diagram_suite_p4.py`, `tests/test_diagram_polish_v15.py`, `tests/test_release_parity.py`.
+
+### Fixed
+- **Quadrant labels** now fall back to nearest-first margin slots with hairline leaders instead of being dropped.
+- **State-machine return edges** spanning multiple ranks route through outer gutters, so no connector crosses a state card.
+- **Dark-theme gridlines** use 0.52 opacity instead of 0.35.
+- **Density fallbacks:** sequences support up to 10 participants with a compact 6+ layout, and wide grouped `dp_integration` columns wrap into stacked rows within the editorial width budget.
+- **ER polish:** long relationship verbs wrap/ellipsize inside the 64 px gutter; `+N more` reports the exact remainder.
+
+### Changed
+- App version bumped `1.4.0 -> 1.5.0` in `src/ui_bridge.py`, `frontend/package.json`, `frontend/package-lock.json`, `frontend/src/lib/mockBridge.ts`, `scripts/package_portable.py` and the bridge/packaging tests. Config schema is now **17 keys**.
+
+### Portable artifact
+- Release artifact: `dist/YTTranscript-v1.5.0-Portable-win64.zip` - **76,953,778 bytes** (73.4 MiB), `testzip()` clean, 287 entries, zero user state/dev files, `bin/yt-dlp.exe` included, `README.md` present (v1.5.0).
+- SHA-256: `1a55a18841b05e90961a8be4cddcc6a558468c6cfaca3116219202e85b253191`
+- Clean-room frozen smoke from the extracted ZIP: exit `0`, `mode:"real"`, `ready:true`, `version:"1.5.0"`, `presets:6`, `configKeys:17`, `errors:[]`, portable `data/webview/`, no `error.log`.
+- Prior artifacts untouched: the v1.4.0, v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 ZIPs.
+
+### Verification
+- `py_compile` on all `src/*.py`: OK.
+- `py -3.12 -m unittest discover -s tests -p "test*.py"`: **384/384 PASS**.
+- Frontend `npm run typecheck` and `npm run build` PASS.
+- Real WebView2 smoke: `mode:"real"`, `ready:true`, `version:"1.5.0"`, `configKeys:17`, `errors:[]`.
+- Golden corpus (18 skills + legacy flowchart + prose): identical diagram counts across the Studio batch, HTML (19 Light + 19 Dark slots, no fallback, no external assets) and PDF (19 editorial slots, 0 raster images).
+
 ## v1.4.0 - 2026-12-05 (Released)
 
 Minor release: the offline editorial diagram suite is complete. Every summary

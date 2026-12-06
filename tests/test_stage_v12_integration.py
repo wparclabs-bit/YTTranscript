@@ -377,5 +377,42 @@ class OpenResultFolderTests(unittest.TestCase):
             startfile.assert_not_called()
 
 
+class ShellPathValidationTests(unittest.TestCase):
+    """Native shell helpers must enforce the same output-root allowlist."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.output = self.root / "Output"
+        self.summary_dir = self.output / "ChannelA" / "Summary"
+        self.summary_dir.mkdir(parents=True)
+        self.summary_md = self.summary_dir / "2026-12-07 - Alpha [Exhaustive].md"
+        self.summary_md.write_text("# Summary\n", encoding="utf-8")
+        self.external = self.root / "external"
+        self.external.mkdir()
+        self.evil = self.external / "evil.exe"
+        self.evil.write_bytes(b"MZ")
+        self.bridge = ui_bridge.UiBridge(config={"output_dir": str(self.output)})
+
+    def test_open_path_stays_inside_the_output_root(self):
+        with patch.object(ui_bridge.os, "startfile") as startfile:
+            allowed = self.bridge.open_path(str(self.summary_md))
+            self.assertTrue(allowed["ok"], allowed)
+            startfile.assert_called_once_with(str(self.summary_md.resolve()))
+            denied = self.bridge.open_path(str(self.evil))
+            self.assertFalse(denied["ok"], denied)
+            startfile.assert_called_once()
+
+    def test_reveal_in_explorer_stays_inside_the_output_root(self):
+        with patch.object(ui_bridge.subprocess, "Popen") as popen:
+            allowed = self.bridge.reveal_in_explorer(str(self.summary_md))
+            self.assertTrue(allowed["ok"], allowed)
+            popen.assert_called_once()
+            denied = self.bridge.reveal_in_explorer(str(self.evil))
+            self.assertFalse(denied["ok"], denied)
+            popen.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

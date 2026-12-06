@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.5.1 - 2026-12-07 (Released)
+
+Security patch on top of v1.5.0, from a source-first review that applied the
+Claude-BugHunter `hunt-llm-ai`/`hunt-xss` checklists and the security-audit
+discipline to this repo's trust boundaries.
+
+### Fixed
+- **HTML Reader treated LLM output as trusted markup** (`src/html_exporter.py`). Raw HTML outside code fences is now escaped, so `<img onerror>`, `<svg onload>`, `<style>` and similar payloads render as inert text; rendered Markdown images are replaced by their alt text (`[image: …]`), removing the zero-click external beacon; `javascript:`/`vbscript:`/`data:` link targets are defused; and only `http(s)` source URLs become header links. (ASI09 / hunt-xss markdown-renderer class.)
+- **`open_path` / `reveal_in_explorer` bypassed the output-root allowlist** (`src/ui_bridge.py`). Both now validate through `_validated_shell_path()` against `_allowed_shell_roots()`, matching `open_result_folder`; library files still open, arbitrary local executables do not.
+- `web_app.py` argparse description no longer hard-codes an old version string.
+
+### Portable artifact
+- Release artifact: `dist/YTTranscript-v1.5.1-Portable-win64.zip` - **76,954,335 bytes** (73.4 MiB), `testzip()` clean, 287 entries, zero user state/dev files, `bin/yt-dlp.exe` included, `README.md` present (v1.5.1).
+- SHA-256: `f034f639898280f470e8b36fd1d6528430478a13f0eb69c5a9536ce1b9879774`
+- Clean-room frozen smoke from the extracted ZIP: exit `0`, `mode:"real"`, `ready:true`, `version:"1.5.1"`, `presets:6`, `configKeys:17`, `errors:[]`, portable `data/webview/`, no `error.log`.
+- Prior artifacts untouched: the v1.5.0, v1.4.0, v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 ZIPs.
+
+### Verification
+- `py_compile` on all `src/*.py`: OK.
+- `py -3.12 -m unittest discover -s tests -p "test*.py"`: **388/388 PASS** (4 new regression tests: hostile HTML payloads and shell path allowlist).
+- Frontend `npm run typecheck` and `npm run build` PASS.
+- Real WebView2 smoke: `mode:"real"`, `ready:true`, `version:"1.5.1"`, `configKeys:17`, `errors:[]`.
+
 ## v1.5.0 - 2026-12-07 (Released)
 
 Minor release: **Editorial HTML Export, Studio Speed & Diagram Polish**. One

@@ -79,7 +79,7 @@ SVG_ROOT_SIZE_RE = re.compile(r'<svg\b[^>]*\bwidth="([0-9.]+)"[^>]*\bheight="([0
 class UiBridge:
     """JS-facing API object passed to ``webview.create_window(js_api=...)``."""
 
-    VERSION = "1.5.0"
+    VERSION = "1.5.1"
 
     def __init__(
         self,
@@ -1142,16 +1142,27 @@ class UiBridge:
         except Exception as exc:
             return self._err(exc)
 
+    def _validated_shell_path(self, path: str) -> Path:
+        """Resolve a JS-supplied path and require it under an allowed root."""
+        candidate = Path(str(path or "")).resolve()
+        roots = self._allowed_shell_roots()
+        if not any(candidate == root or root in candidate.parents for root in roots):
+            raise PermissionError(
+                f"Refusing to open a path outside the allowed output roots: {candidate}"
+            )
+        return candidate
+
     def open_path(self, path: str) -> dict[str, Any]:
         try:
-            os.startfile(str(path))
-            return self._ok({"path": str(path)})
+            target = self._validated_shell_path(path)
+            os.startfile(str(target))
+            return self._ok({"path": str(target)})
         except Exception as exc:
             return self._err(exc)
 
     def reveal_in_explorer(self, path: str) -> dict[str, Any]:
         try:
-            target = str(Path(path).resolve())
+            target = str(self._validated_shell_path(path))
             if os.name == "nt":
                 subprocess.Popen(
                     ["explorer", f"/select,{target}"],

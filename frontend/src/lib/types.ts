@@ -493,7 +493,7 @@ export type Bridge = {
     Envelope<{ ok: boolean; models: string[]; message: string; status_code: number | null; profile_id?: string }>
   >;
   upsert_ai_profile(
-    payload: Partial<AiProfile>,
+    payload: Partial<AiProfile> & { transient_api_key?: string },
   ): Promise<Envelope<{ profile: AiProfile; profiles: AiProfile[]; config: Config }>>;
   delete_ai_profile(
     profileId: string,

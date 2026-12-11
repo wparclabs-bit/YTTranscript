@@ -173,6 +173,22 @@ class ProfileCrudTests(BridgeProfileBase):
         self.assertEqual(reloaded["ai_active_profile_id"], "openai-default")
         self.assertEqual(reloaded["ai_active_model"], "gpt-4o-mini")
 
+    def test_upsert_with_transient_key_unifies_model_and_saves_key(self):
+        result = self.bridge.upsert_ai_profile({
+            "id": "openai-default",
+            "label": "OpenAI Work",
+            "kind": "openai_compatible",
+            "base_url": "https://api.openai.com/v1",
+            "default_model": "gpt-4.1",
+            "requires_key": True,
+            "transient_api_key": SENTINEL,
+        })
+        self.assertTrue(result["ok"], result)
+        self.assertNotIn(SENTINEL, json.dumps(result))
+        self.assertEqual(result["data"]["profile"]["default_model"], "gpt-4.1")
+        self.assertEqual(result["data"]["profile"]["api_key_status"], "configured")
+        self.assertEqual(secret_vault.get_secret("openai-default")[0], SENTINEL)
+
     def test_cannot_delete_last_profile(self):
         result = self.bridge.delete_ai_profile("openai-default")
         self.assertFalse(result["ok"])
@@ -227,6 +243,27 @@ class TestConnectionBridgeTests(BridgeProfileBase):
             result = self.bridge.fetch_ai_models({"profile_id": "openai-default"})
         self.assertTrue(result["data"]["ok"], result)
         self.assertEqual(seen["headers"]["Authorization"], f"Bearer {SENTINEL}")
+
+    def test_fetch_models_uses_draft_url_and_transient_key(self):
+        seen = {}
+
+        def fake_get(url, **kwargs):
+            seen["url"] = url
+            seen["headers"] = kwargs["headers"]
+            return FakeResponse(200, {"data": [{"id": "draft-model"}]})
+
+        with patch.object(ai_providers.requests, "get", side_effect=fake_get):
+            result = self.bridge.fetch_ai_models({
+                "profile_id": "openai-default",
+                "kind": "openai_compatible",
+                "base_url": "https://draft.example/v1",
+                "model": "draft-model",
+                "transient_api_key": SENTINEL,
+            })
+        self.assertTrue(result["data"]["ok"], result)
+        self.assertTrue(seen["url"].startswith("https://draft.example/v1/"), seen["url"])
+        self.assertEqual(seen["headers"]["Authorization"], f"Bearer {SENTINEL}")
+        self.assertNotIn(SENTINEL, json.dumps(result))
         self.assertNotIn(SENTINEL, json.dumps(result))
 
     def test_legacy_positional_signature_still_works(self):

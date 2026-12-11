@@ -36,6 +36,7 @@
   --bg-app: #191817;
   --bg-rail: #141312;
   --bg-surface: #22201e;
+  --bg-card: #262320;
   --bg-input: #1b1917;
   --bg-hover: #2b2825;
   --border-subtle: rgba(255, 248, 238, 0.08);
@@ -65,6 +66,7 @@
   --bg-app: #faf9f5;
   --bg-rail: #f3f1ea;
   --bg-surface: #ffffff;
+  --bg-card: #fbfaf6;
   --bg-input: #f7f5ee;
   --bg-hover: #ece9df;
   --border-subtle: rgba(28, 25, 23, 0.09);

@@ -726,7 +726,7 @@ export class MockBridge implements Bridge {
   }
 
   async upsert_ai_profile(
-    payload: Partial<AiProfile>,
+    payload: Partial<AiProfile> & { transient_api_key?: string },
   ): Promise<Envelope<{ profile: AiProfile; profiles: AiProfile[]; config: Config }>> {
     await delay(60);
     const kind = payload.kind ?? "openai_compatible";
@@ -763,6 +763,14 @@ export class MockBridge implements Bridge {
         api_key_hint: "",
       };
       this.config.ai_profiles = [...this.config.ai_profiles, profile];
+    }
+    const stagedKey = payload.transient_api_key?.trim() ?? "";
+    if (stagedKey) {
+      profile.api_key_status = "configured";
+      profile.api_key_hint = this.mockHint(stagedKey);
+      this.config.ai_profiles = this.config.ai_profiles.map((p) =>
+        p.id === profile.id ? profile : p,
+      );
     }
     this.syncAiMirrors();
     return ok({ profile: clone(profile), profiles: clone(this.config.ai_profiles), config: clone(this.config) });

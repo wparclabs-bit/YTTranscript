@@ -1,4 +1,13 @@
-import type { Config, LibraryItem, Preset, TranscriptItem, WatchItem, WatchVideo } from "./types";
+import type { Config, FfmpegStatus, LibraryItem, Preset, TranscriptItem, WatchItem, WatchVideo } from "./types";
+
+/** Demo-mode audio engine: installed so the Settings card renders its happy path. */
+export const MOCK_FFMPEG_STATUS: FfmpegStatus = {
+  available: true,
+  source: "bundled_sidecar",
+  path: "bin/ffmpeg.exe",
+  version: "7.1-full_build",
+  can_install: true,
+};
 
 export const DEFAULT_CONFIG: Config = {
   cooldown_min_sec: 45,

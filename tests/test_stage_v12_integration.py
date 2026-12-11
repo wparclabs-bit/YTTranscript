@@ -69,6 +69,8 @@ EXPECTED_TS_METHODS = {
     "dismiss_watch_videos",
     "sync_watchlist",
     "update_ytdlp",
+    "get_ffmpeg_status",
+    "install_ffmpeg",
     "clear_archive",
     "open_output_folder",
     "open_result_folder",
@@ -133,6 +135,8 @@ class BridgeContractTests(unittest.TestCase):
         self.assertEqual(params("export_summary_to_notion"), ["self", "summary_path"])
         self.assertEqual(params("clear_notion_token"), ["self"])
         self.assertEqual(params("set_notion_token"), ["self", "args", "kwargs"])
+        self.assertEqual(params("get_ffmpeg_status"), ["self"])
+        self.assertEqual(params("install_ffmpeg"), ["self"])
         self.assertEqual(params("test_notion_connection"), ["self", "args", "kwargs"])
         self.assertEqual(params("list_watchlist"), ["self"])
         self.assertEqual(params("add_watch_item"), ["self", "payload"])

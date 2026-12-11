@@ -5,6 +5,7 @@ import {
   DEMO_PLAYLIST_VIDEOS,
   DOCUMENTS,
   LIBRARY_ITEMS,
+  MOCK_FFMPEG_STATUS,
   MOCK_TRANSCRIPTS,
   PRESETS,
   thumbnailDataUrl,
@@ -19,6 +20,7 @@ import type {
   Config,
   DocumentResponse,
   Envelope,
+  FfmpegStatus,
   FlowchartRender,
   JobCounts,
   JobState,
@@ -133,6 +135,7 @@ export class MockBridge implements Bridge {
   private cancelled = false;
   private paused = false;
   private ytdlpVersion = "2026.11.28";
+  private ffmpegStatus: FfmpegStatus = clone(MOCK_FFMPEG_STATUS);
   private jobToken = 0;
 
   subscribe(listener: (event: YtEvent) => void): () => void {
@@ -178,6 +181,7 @@ export class MockBridge implements Bridge {
     return ok({
       version: "1.7.0",
       ytdlp_version: this.ytdlpVersion,
+      ffmpeg_status: clone(this.ffmpegStatus),
       config: clone(this.config),
       presets: clone(this.presets),
       archive_count: this.archiveCount,
@@ -1182,6 +1186,47 @@ export class MockBridge implements Bridge {
         counts: { success: 1, skipped: 0, failed: 0, cancelled: 0 },
       });
       this.log("OK", "update", `yt-dlp updated to ${this.ytdlpVersion}.`);
+      this.activeJob = null;
+    })();
+    return ok({ started: true });
+  }
+
+  async get_ffmpeg_status(): Promise<Envelope<FfmpegStatus>> {
+    await delay(80);
+    return ok(clone(this.ffmpegStatus));
+  }
+
+  async install_ffmpeg(): Promise<Envelope<{ started: boolean }>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    this.activeJob = "audio-engine";
+    const token = ++this.jobToken;
+    void (async () => {
+      this.jobState({
+        job: "audio-engine", status: "running", total: 1, active_index: 0,
+        stage: "installing_ffmpeg", stage_label: "Installing audio engine", progress: 0.1,
+      });
+      this.log("INFO", "audio-engine", "Downloading audio engine (ffmpeg)…");
+      await delay(600);
+      if (token !== this.jobToken) return;
+      this.jobState({
+        job: "audio-engine", status: "running", total: 1, active_index: 0,
+        stage: "installing_ffmpeg", stage_label: "Installing audio engine", progress: 0.6,
+      });
+      this.log("INFO", "audio-engine", "Verifying audio engine archive…");
+      await delay(700);
+      if (token !== this.jobToken) return;
+      this.ffmpegStatus = {
+        available: true,
+        source: "bundled_sidecar",
+        path: "bin/ffmpeg.exe",
+        version: "7.1-full_build",
+        can_install: true,
+      };
+      this.log("OK", "audio-engine", `Audio engine installed (ffmpeg ${this.ffmpegStatus.version}).`);
+      this.jobState({
+        job: "audio-engine", status: "done", total: 1, active_index: 1,
+        stage: "done", stage_label: "Done", progress: 1,
+      });
       this.activeJob = null;
     })();
     return ok({ started: true });

@@ -1,0 +1,230 @@
+# V1_8_IMPLEMENTATION_PLAN — YTTranscript v1.8.0 audio & meeting engine (Phase A)
+
+**Branch:** `feat/v1.8.0-audio-meeting-suite` (from clean `main` @ `04c74d5`, v1.7.0).
+**Decision record:** [`adr/0011-v18-audio-stt-meeting-engine.md`](adr/0011-v18-audio-stt-meeting-engine.md).
+**GitHub:** milestone *v1.8.0 — Audio & Meeting Engine (Phase A)*;
+stages → issues **#2** (Stage 1), **#3** (Stage 2), **#4** (Stage 3), **#5** (Stage 4);
+Phase B → **#6**, Phase C → **#7**. Project board:
+*YTTranscript Super App Roadmap* (`https://github.com/users/wparclabs-bit/projects/3`).
+**Baseline:** 531/531 at branch cut; **571/571** after Stage 1; `npm run typecheck` + `npm run build` PASS.
+
+Status markers: `[ ]` todo · `[IN PROGRESS]` · `[DONE]`.
+One stage per session; update this file, `docs/PROGRESS.md`, `docs/HANDOFF.md`
+and `docs/ARCHITECTURE.md` at every checkpoint. **No version bump, tag or push
+in any stage of this plan until Stage 4 receives explicit approval.**
+
+---
+
+## Stage 1 — ADR 0011 + on-demand ffmpeg sidecar & voice audio preprocessor — `[DONE]`
+
+Architecture: ADR 0011 §1. The portable ZIP never contains `ffmpeg.exe`; users
+install it on demand through Settings → Engine, exactly like `yt-dlp.exe`
+(ADR 0002). No Cloud STT, no meeting UI, no config-schema changes in this stage.
+
+### Backend
+
+- [x] `src/audio_engine.py` (new, stdlib + `requests` only):
+  - [x] `FfmpegStatus` (`available`, `source` ∈ `bundled_sidecar | system_path | missing`,
+        `path`, `version`, `can_install`) + `to_dict()`.
+  - [x] `locate_ffmpeg(portable_path=None, path_env=None)` — portable `bin/ffmpeg.exe`
+        first, then `shutil.which("ffmpeg")`; source reporting.
+  - [x] `parse_ffmpeg_version(text)` / `parse_duration(text)` pure parsers.
+  - [x] `get_ffmpeg_status()` — structured status, never raises.
+  - [x] `install_ffmpeg_sidecar(progress_cb=None)` — gyan.dev essentials ZIP,
+        HTTP status handling (403/429), size cap, `ZipFile.testzip()`, ZipSlip
+        guard (absolute/`..`/drive/NUL/symlink), extract **only** `ffmpeg.exe`,
+        PE (`MZ`) check, `bin/ffmpeg.exe.tmp` → `os.replace`, temp cleanup.
+  - [x] `probe_audio_duration(input_path, ffmpeg_path=None)` — parse `Duration:`
+        from `ffmpeg -i` stderr (no `ffprobe.exe`).
+  - [x] `extract_voice_audio(input_path, output_dir, *, bitrate_kbps=32,
+        sample_rate=16000)` — any supported audio/video → mono 16 kHz MP3
+        (`-vn -ac 1 -ar 16000 -b:a 32k`), returns `AudioAsset`.
+  - [x] `split_audio_chunks(audio_path, output_dir, *, max_chunk_sec=1500,
+        max_chunk_mb=18.0)` — segment muxer with stream-copy → re-encode
+        fallback; ordered `AudioChunk(index, path, start_sec, duration_sec,
+        size_bytes)` with cumulative probed offsets; short files return one
+        chunk; stale `chunk_*.mp3` cleared.
+  - [x] `cleanup_audio_workdir(path)` — guarded recursive delete.
+
+### Bridge
+
+- [x] `src/ui_bridge.py`: `ffmpeg_status` in `get_bootstrap()` (failure-safe);
+      `get_ffmpeg_status()`; `install_ffmpeg()` under the existing engine/update
+      job lock (`"update"`), spawned like `update_ytdlp`, emitting
+      `audio-engine` log/job events and a final `ffmpeg_status` payload.
+- [x] `STAGE_LABELS["installing_ffmpeg"]`.
+
+### Frontend
+
+- [x] `frontend/src/lib/types.ts`: `FfmpegSource`, `FfmpegStatus`, optional
+      `Bootstrap.ffmpeg_status`, `Bridge.get_ffmpeg_status` / `install_ffmpeg`.
+- [x] `frontend/src/lib/bridge.ts`: real calls.
+- [x] `frontend/src/lib/mockData.ts` + `mockBridge.ts`: default status, status
+      getter, simulated install (events + installed status), demo parity.
+- [x] `frontend/src/views/SettingsModal.tsx` (Engine): **Audio Engine (ffmpeg)**
+      card aligned with yt-dlp/App Updates — status badge
+      (`Installed` / `System PATH` / `Not Installed`), version + source/path,
+      **Download Audio Engine** / **Reinstall** button with `h-3.5 w-3.5`
+      spinner/icon tokens, progress/log feedback, busy state cleared by the
+      `audio-engine` job event.
+
+### Packaging & Git safety
+
+- [x] `.gitignore`: `bin/ffmpeg.exe`, `bin/ffprobe.exe`, `data/stt_checkpoints/`,
+      `data/audio_tmp/`.
+- [x] `scripts/package_portable.py`: `ffmpeg.exe`/`ffprobe.exe` in
+      `FORBIDDEN_FILES`; `stt_checkpoints`/`audio_tmp` in `FORBIDDEN_DIRS`;
+      explicit `audit()` + `audit_zip()` assertions.
+
+### Tests & verification
+
+- [x] `tests/test_audio_engine.py`: portable-over-PATH precedence, system
+      fallback, missing, version parsing, duration parsing across containers,
+      ZipSlip rejection, atomic install (mocked HTTP + ZIP), extraction command
+      construction, short vs 2-hour chunk offsets, cleanup guard, bridge
+      status/install locking, packaging exclusion audit.
+- [x] Update `tests/test_stage_v12_integration.py` expected bridge-method set.
+- [x] Gates: `py_compile` all `src/*.py`; full unittest suite;
+      `cd frontend && npm run typecheck && npm run build`; real smoke
+      (`mode:"real"`, `ready:true`, `errors:[]`, no `error.log`).
+
+**Stage 1 completion notes (2026-12-12):**
+
+- Files created: `src/audio_engine.py`, `tests/test_audio_engine.py`,
+  `docs/adr/0011-v18-audio-stt-meeting-engine.md`, this plan.
+- Files modified: `src/ui_bridge.py` (bootstrap + status/install under the
+  `"update"` lock + `installing_ffmpeg` stage label),
+  `frontend/src/lib/{types,bridge,mockBridge,mockData}.ts`,
+  `frontend/src/views/SettingsModal.tsx`, `.gitignore`,
+  `scripts/package_portable.py`, `tests/test_stage_v12_integration.py`,
+  `docs/{PROGRESS,HANDOFF,ARCHITECTURE}.md`, `ROADMAP.md`, `AGENTS.md`.
+- Installer uses official BtbN (primary) + gyan.dev essentials (mirror)
+  static Windows builds; both are verified, ZipSlip-guarded and atomic.
+- Tests: **571/571** PASS (531 baseline + 40 new). `py_compile` OK;
+  `npm run typecheck` + `npm run build` PASS; real smoke
+  `mode:"real", ready:true, version:"1.7.0", configKeys:32, errors:[]`,
+  no `error.log`.
+- Real end-to-end: BtbN install → `ffmpeg N-129876-gaf226e2171-20261211`
+  in `bin/ffmpeg.exe`; 150 s MP4 → 600,561 B voice MP3 → 3 chunks at
+  `0.0 / 59.98 / 119.99` s (durations sum 150.0) → cleanup true.
+- Visual audit (`?demo=engine`, Dark + Light, 1280×820) verified the card
+  alignment and also surfaced a pre-existing Settings TDZ crash (`profiles`
+  referenced before declaration); `profiles`/`selectedProfile` now initialize
+  before `savedRecentRows`.
+- No Cloud STT, meeting UI, config-schema change, version bump, tag or push.
+
+---
+
+## Stage 2 — Cloud STT engine + DPAPI STT vault + 429 checkpoint resilience — `[ ]`
+
+Issue **#3**. Architecture: ADR 0011 §2–§5.
+
+### Backend
+
+- [ ] `src/stt_engine.py` (new): provider seam + four pure-REST adapters:
+  - [ ] Gemini `gemini-3.8-flash` → `gemini-2.5-flash`; inline ≤10 MB,
+        Files API above; public YouTube `fileData.fileUri`.
+  - [ ] Speechmatics batch v2 `enhanced`, `diarization: speaker`, region
+        default `eu1`.
+  - [ ] Deepgram `nova-3`, `diarize`, `smart_format`, `utterances`; merge
+        consecutive same-speaker utterances.
+  - [ ] AssemblyAI `universal-2`, `speaker_labels`, submit/poll/fetch.
+- [ ] `src/config_manager.py`: non-secret STT settings (provider/model/region/
+      language/diarization/chunk limits) — schema stays v2, additive keys.
+- [ ] `src/secret_vault.py`: reserved `stt:<provider>` entries; safe status +
+      hint only; scrubbing integration.
+- [ ] `src/stt_checkpoints.py` (or inside `stt_engine`): per-chunk checkpoint
+      store at `data/stt_checkpoints/`, atomic writes, resume + cleanup.
+- [ ] `src/audio_engine.py`: timestamp stitching helper
+      (`stitch_transcript_segments(chunks, results)`).
+- [ ] 429 policy: sequential calls, min interval, exponential backoff with
+      jitter, bounded retries, pause/notify.
+
+### Bridge & frontend
+
+- [ ] `UiBridge`: `get_stt_settings`, `save_stt_settings`,
+      `set_stt_api_key`, `clear_stt_api_key`, `test_stt_connection`,
+      `transcribe_audio` (under the single-job lock; progress events).
+- [ ] Settings → Transcription: provider selector, write-only key control,
+      region/model/language/diarization, test button.
+- [ ] Mock parity for every new method and status field.
+
+### Tests & verification
+
+- [ ] Request-shape tests for all four providers; 429/backoff tests; checkpoint
+      resume (2-hour meeting never repeats completed chunks); timestamp
+      stitching; sentinel-key tests across config/log/events/error.log.
+- [ ] Gates: all four (py_compile, unittest, typecheck/build, real smoke).
+
+---
+
+## Stage 3 — YouTube no-caption fallback, meeting/local intake, `meeting_mom` — `[ ]`
+
+Issue **#4**. Architecture: ADR 0011 §5–§6.
+
+### Backend
+
+- [ ] `src/ytdlp_engine.py`: audio-only download path for no-caption videos
+      (anti-429 flags preserved; never bypass the queue policy).
+- [ ] `src/meeting_intake.py` (new): local media discovery/validation, title and
+      date resolution, output routing:
+      `Output/_Meetings/<YYYY-MM-DD_Title>/`, `Output/_LocalMedia/<Title>/`.
+- [ ] `src/prompt_manager.py`: built-in `meeting_mom` preset (versioned prompt
+      refresh), optional Participant List context, ADR 0006 language policy.
+- [ ] `src/exporters.py` / `src/summarizer.py`: meeting metadata frontmatter
+      (source type, participants, duration, speakers) compatible with Document
+      Studio, HTML/PDF, Obsidian and Notion.
+
+### Bridge & frontend
+
+- [ ] `UiBridge`: `pick_media_files`, `start_meeting_transcription`,
+      participant-context plumbing; `meeting` job events.
+- [ ] New intake surface/panel (meeting or local media), preset selection,
+      participant list, progress + result folder.
+- [ ] Mock parity (`?demo=meeting`).
+
+### Tests & verification
+
+- [ ] No-caption fallback, caption-path unchanged regression, routing,
+      `meeting_mom` structure/language, end-to-end two-hour fixture (mocked STT).
+- [ ] Gates: all four.
+
+---
+
+## Stage 4 — Windows QA, packaging audit & v1.8.0 portable release — `[ ]`
+
+Issue **#5**. Release only with explicit approval.
+
+- [ ] Manual Windows 11 QA checklist (Dark/Light; engine install/reinstall;
+      offline/missing/PATH cases; no-caption YouTube; 2-hour local meeting;
+      exports; error.log silent on expected failures).
+- [ ] Packaging audit: ZIP ~77 MB, no `ffmpeg.exe`/`ffprobe.exe`, no
+      `stt_checkpoints`/`audio_tmp`, no user state, no stray bytecode.
+- [ ] Version bump in every version-bearing file; CHANGELOG size + SHA-256.
+- [ ] Mandatory release chain: `npm run build` → PyInstaller →
+      `scripts/package_portable.py` → clean-room frozen smoke
+      (`--smoke 4.5 --smoke-out`, exit `0`, `mode:"real"`, `ready:true`,
+      release version, `errors:[]`, no `error.log`).
+- [ ] `--no-ff` merge + annotated tag `v1.8.0`; push only with explicit
+      approval. Older tags remain immutable.
+
+---
+
+## Security invariants (all stages)
+
+- `bin/ffmpeg.exe` / `bin/ffprobe.exe` are user state: gitignored, ZIP-excluded,
+  never required for a core run.
+- No STT key ever enters `config.json`, logs, events, `job_state`, `error.log`
+  or a test fixture; only DPAPI status + 4-character hint is exposed.
+- Meeting audio leaves the machine only on an explicit user action, through the
+  chosen provider, over HTTPS.
+- The single-job lock covers downloads, summaries, exports, sync, engine
+  updates and STT; never run them concurrently.
+- The frontend stays 100 % offline (no CDN/fonts/scripts).
+
+## Phase B / C (separate milestones)
+
+- **Phase B (issue #6, milestone v1.8.x):** local whisper.cpp CPU/GPU
+  auto-detect + NVIDIA NIM Riva gRPC STT.
+- **Phase C (issue #7, milestone v1.9.0):** Windows WASAPI loopback + mic
+  dual-track live recorder.

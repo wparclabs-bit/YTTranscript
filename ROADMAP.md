@@ -5,9 +5,9 @@
 | Item | Value |
 |---|---|
 | Current release | **v1.7.0** (merge `3eb5f7e`, annotated tag `v1.7.0`) |
-| Next milestone | **None scheduled** - pick from the [deferred backlog](#deferred-backlog) and write an ADR first |
-| Test baseline | **531/531** (`py -3.12 -m unittest discover -s tests -p "test*.py"`) |
-| Runtime rule | 100% pure Python at runtime — no Node, Deno, browser, ffmpeg or network dependency for rendering or export |
+| Next milestone | **v1.8.0 — Audio & Meeting Engine (Phase A)** — Stage 1 done, Stage 2 next (ADR 0011) |
+| Test baseline | **571/571** (`py -3.12 -m unittest discover -s tests -p "test*.py"`; 531 at v1.7.0 + 40 v1.8 Stage 1) |
+| Runtime rule | 100% pure Python at runtime — no Node, Deno, browser or network dependency for rendering/export; `ffmpeg.exe` is an **optional on-demand audio sidecar** (never bundled in the ZIP) |
 | Tag rule | `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
 ---
@@ -26,6 +26,41 @@ pipeline). Config schema v2 now has 30 keys (safe payload 32). Manual Windows QA
 passed before release; 531/531 tests; portable ZIP 77,058,977 bytes (see
 `CHANGELOG.md` for the SHA-256). v1.6.0 (multi-provider profiles + DPAPI vault,
 ADR 0009) remains the previous release.
+
+---
+
+## Milestone v1.8.0 — Audio & Meeting Engine (Phase A, in progress)
+
+**Theme:** meetings and local media become first-class inputs, on top of the
+YouTube pipeline. Decision record:
+[`docs/adr/0011-v18-audio-stt-meeting-engine.md`](docs/adr/0011-v18-audio-stt-meeting-engine.md);
+stage checklist: [`docs/V1_8_IMPLEMENTATION_PLAN.md`](docs/V1_8_IMPLEMENTATION_PLAN.md).
+GitHub milestone *v1.8.0 — Audio & Meeting Engine (Phase A)*; issues #2–#5.
+
+- **Stage 1 — ADR 0011 + on-demand ffmpeg sidecar + voice preprocessor: DONE
+  (2026-12-12).** The portable ZIP never bundles `ffmpeg.exe`; Settings →
+  Engine installs an official static Windows build into `bin/ffmpeg.exe`
+  (portable-first resolution, PATH fallback, ZipSlip-guarded atomic install).
+  Voice-only mono 16 kHz/32 kbps extraction (~14 MB/hr), `ffmpeg -i` duration
+  parsing without `ffprobe.exe`, and 25-min/18-MB chunking with exact offsets.
+  `bin/ffmpeg.exe`, `bin/ffprobe.exe`, `data/audio_tmp/` and
+  `data/stt_checkpoints/` are gitignored and ZIP-audited. **571/571** tests.
+- **Stage 2 — Cloud STT engine + DPAPI STT vault + 429 checkpoint resilience:
+  NEXT.** Gemini (`gemini-3.8-flash` → `gemini-2.5-flash`), Speechmatics
+  (`enhanced`, `eu1`), Deepgram (`nova-3`), AssemblyAI (`universal-2`), all
+  pure REST; separate STT settings; write-only keys in the DPAPI vault;
+  per-chunk checkpoints and backoff (issue #3).
+- **Stage 3 — YouTube no-caption fallback, meeting/local media intake,
+  `meeting_mom` preset:** audio-only download when no captions exist; outputs
+  to `Output/_Meetings/<YYYY-MM-DD_Title>/` and
+  `Output/_LocalMedia/<Title>/`; minute-style preset with PIC/deadline action
+  items (issue #4).
+- **Stage 4 — Windows QA, packaging audit, v1.8.0 portable release** (issue
+  #5; release only with explicit approval).
+
+**Deferred to later milestones:** local whisper.cpp (CPU/GPU auto-detect) +
+NVIDIA NIM Riva gRPC STT → **v1.8.x Phase B** (issue #6); Windows WASAPI
+loopback + mic dual-track live recorder → **v1.9.0 Phase C** (issue #7).
 
 ---
 
@@ -250,10 +285,11 @@ Carried forward from the pre-v1.4 plan (`docs/ROADMAP.md` history). **Not schedu
 only after v1.5.0 ships, and write an ADR before implementation.
 
 - **No-caption audio transcription.** When YouTube has no manual/original automatic captions,
-  optionally acquire audio and transcribe through an OpenAI-compatible Whisper endpoint (OpenAI,
-  Groq) using the configured key. Local Whisper only if it stays portable (ADR first; no CUDA).
+  optionally acquire audio and transcribe through a cloud STT provider. *(Scheduled for v1.8.0
+  Phase A per ADR 0011 — Stage 3. Local whisper.cpp moves to Phase B / issue #6.)*
 - **Local media drag-and-drop.** `.mp3`, `.mp4`, `.m4a`, `.wav` through the same
-  transcription → summary → PDF pipeline, without `ffmpeg` (decoder decision in an ADR).
+  transcription → summary → PDF pipeline. *(Scheduled for v1.8.0 per ADR 0011; the on-demand
+  ffmpeg sidecar and voice preprocessor landed in Stage 1.)*
 - **Multi-video meta-summary.** Select 2–10 library items or a playlist and synthesise one
   comparison or master guide with per-source citations under `Output/<Channel or Meta>/Summary/`.
 - **Obsidian / Notion export.** Vault-ready folder with frontmatter and backlinks; Notion pages via

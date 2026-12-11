@@ -48,7 +48,7 @@ Used by the headless visual audit and handy during development:
 | `view` | `batch` / `pipeline` / `document` / `manual` | Initial view |
 | `settings` | `ai` / `transcription` / `presets` / `engine` | Opens the Settings modal on that section |
 | `logs` | `1` | Expands the technical log |
-| `demo` | `job` / `summary` / `logs` | Starts a simulated mock job (mock mode only) |
+| `demo` | `job` / `summary` / `logs` / `watchlist` / `engine` | Starts a simulated mock job, opens Watchlist, or opens Settings → Engine (mock mode only) |
 
 Example: `http://127.0.0.1:4173/?view=document&theme=light`.
 

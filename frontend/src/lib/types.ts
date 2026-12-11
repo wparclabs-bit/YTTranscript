@@ -130,6 +130,17 @@ export type AppUpdateResult = {
   message: string;
 };
 
+export type FfmpegSource = "bundled_sidecar" | "system_path" | "missing";
+
+/** Structured audio-engine status (mirrors `audio_engine.FfmpegStatus`). */
+export type FfmpegStatus = {
+  available: boolean;
+  source: FfmpegSource;
+  path: string;
+  version: string;
+  can_install: boolean;
+};
+
 export type Preset = {
   id: string;
   name: string;
@@ -161,6 +172,7 @@ export type LibraryItem = {
 export type Bootstrap = {
   version: string;
   ytdlp_version: string;
+  ffmpeg_status?: FfmpegStatus;
   config: Config;
   presets: Preset[];
   archive_count: number;
@@ -474,6 +486,8 @@ export type Bridge = {
   ): Promise<Envelope<WatchItemPayload>>;
   sync_watchlist(itemId?: string | null): Promise<Envelope<WatchSyncResult>>;
   update_ytdlp(): Promise<Envelope<{ started: boolean }>>;
+  get_ffmpeg_status(): Promise<Envelope<FfmpegStatus>>;
+  install_ffmpeg(): Promise<Envelope<{ started: boolean }>>;
   clear_archive(): Promise<Envelope<{ archive_count: number }>>;
   open_output_folder(): Promise<Envelope<{ path: string }>>;
   open_result_folder(path?: string): Promise<Envelope<{ path: string }>>;

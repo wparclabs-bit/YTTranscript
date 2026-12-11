@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Bot,
   Database,
+  Download,
   KeyRound,
   MessageSquareText,
   Moon,
@@ -20,6 +21,7 @@ import type {
   AiProviderKind,
   AppUpdateResult,
   Config,
+  FfmpegStatus,
   NotionParentType,
   Preset,
   SettingsSection,
@@ -100,6 +102,13 @@ function keyStatusBadge(profile: AiProfile) {
   return <Badge tone="warning">Missing Key</Badge>;
 }
 
+function ffmpegBadge(status: FfmpegStatus | null) {
+  if (!status) return <Badge>Checking…</Badge>;
+  if (status.source === "bundled_sidecar") return <Badge tone="success">Installed</Badge>;
+  if (status.source === "system_path") return <Badge tone="accent">System PATH</Badge>;
+  return <Badge tone="warning">Not Installed</Badge>;
+}
+
 type Theme = "dark" | "light";
 
 type SettingsModalProps = {
@@ -170,6 +179,8 @@ export function SettingsModal({
   const [models, setModels] = useState<string[]>([]);
   const [clearConfirm, setClearConfirm] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
+  const [ffmpeg, setFfmpeg] = useState<FfmpegStatus | null>(null);
+  const [ffmpegMessage, setFfmpegMessage] = useState("");
   const [notionTokenInput, setNotionTokenInput] = useState("");
   const [enteringNotionToken, setEnteringNotionToken] = useState(false);
   const [notionClearConfirm, setNotionClearConfirm] = useState(false);
@@ -205,6 +216,29 @@ export function SettingsModal({
     if (open) setAppUpdateResult(appUpdate);
   }, [open, appUpdate?.checked_at]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Audio engine status: refresh on open and follow install progress/events.
+  useEffect(() => {
+    if (!open) return;
+    setFfmpegMessage("");
+    setBusy((current) => (current === "ffmpeg" ? null : current));
+    void bridge.get_ffmpeg_status().then((result) => {
+      if (result.ok && result.data) setFfmpeg(result.data);
+    });
+    return bridge.subscribe((event) => {
+      const payload = event.payload as Record<string, unknown>;
+      if (event.type === "log" && payload.scope === "audio-engine") {
+        setFfmpegMessage(String(payload.message ?? ""));
+      } else if (event.type === "job_state" && payload.job === "audio-engine") {
+        if (payload.status === "done" || payload.status === "error") {
+          setBusy((current) => (current === "ffmpeg" ? null : current));
+          void bridge.get_ffmpeg_status().then((result) => {
+            if (result.ok && result.data) setFfmpeg(result.data);
+          });
+        }
+      }
+    });
+  }, [open, bridge]);
+
   const selectedPreset = useMemo(
     () => presets.find((preset) => preset.id === presetId) ?? presets[0],
     [presets, presetId],
@@ -227,6 +261,10 @@ export function SettingsModal({
   }, [open, onClose]);
 
   if (!open) return null;
+
+  const profiles = draft.ai_profiles ?? [];
+  const selectedProfile =
+    profiles.find((profile) => profile.id === selectedProfileId) ?? profiles[0] ?? null;
 
   const savedRecentRows = (() => {
     const rows: Array<{
@@ -276,9 +314,6 @@ export function SettingsModal({
     }
   };
 
-  const profiles = draft.ai_profiles ?? [];
-  const selectedProfile =
-    profiles.find((profile) => profile.id === selectedProfileId) ?? profiles[0] ?? null;
   const isPinned = (profileId: string, model: string) =>
     (draft.ai_saved_models ?? []).some((saved) => saved.profile_id === profileId && saved.model === model);
 
@@ -649,6 +684,16 @@ export function SettingsModal({
     const result = await bridge.update_ytdlp();
     setBusy(null);
     setUpdateStatus(result.ok ? "Update requested — watch the live pipeline." : result.error ?? "Update failed");
+  };
+
+  const installFfmpeg = async () => {
+    setBusy("ffmpeg");
+    setFfmpegMessage("Requesting the audio engine download…");
+    const result = await bridge.install_ffmpeg();
+    if (!result.ok) {
+      setBusy(null);
+      setFfmpegMessage(result.error ?? "Could not start the audio engine download");
+    }
   };
 
   return (
@@ -1209,6 +1254,43 @@ export function SettingsModal({
                     </Button>
                   </div>
                   {updateStatus ? <div className="mt-2 text-[11.5px] text-muted">{updateStatus}</div> : null}
+                </div>
+                <div className="rounded-lg border border-subtle bg-input p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="text-[12px] font-medium text-secondary">Audio Engine (ffmpeg)</div>
+                        {ffmpegBadge(ffmpeg)}
+                      </div>
+                      <div className="mt-0.5 font-mono text-[13px] text-ink tabular-nums">
+                        {ffmpeg
+                          ? ffmpeg.available
+                            ? `ffmpeg ${ffmpeg.version || "unknown"}`
+                            : "ffmpeg not found"
+                          : "Checking…"}
+                      </div>
+                      <p className="mt-1 max-w-[430px] text-[11px] leading-relaxed text-muted">
+                        {ffmpeg?.available
+                          ? ffmpeg.path
+                          : "On-demand sidecar for meeting and local media transcription. Installs into bin/ and is never bundled in the portable ZIP."}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="shrink-0 whitespace-nowrap"
+                      busy={busy === "ffmpeg"}
+                      disabled={ffmpeg ? !ffmpeg.can_install : false}
+                      icon={<Download className="h-3.5 w-3.5 shrink-0" />}
+                      onClick={() => void installFfmpeg()}
+                    >
+                      {ffmpeg?.available ? "Reinstall" : "Download Audio Engine"}
+                    </Button>
+                  </div>
+                  {ffmpegMessage ? (
+                    <div role="status" aria-live="polite" className="mt-2 text-[11.5px] text-muted">
+                      {ffmpegMessage}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="rounded-lg border border-subtle bg-input p-3">
                   <div className="flex items-start justify-between gap-3">

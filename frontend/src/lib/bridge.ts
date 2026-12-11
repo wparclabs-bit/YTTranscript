@@ -158,6 +158,8 @@ class RealBridge implements Bridge {
     return this.call("sync_watchlist", itemId);
   }
   update_ytdlp() { return this.call("update_ytdlp"); }
+  get_ffmpeg_status() { return this.call("get_ffmpeg_status"); }
+  install_ffmpeg() { return this.call("install_ffmpeg"); }
   clear_archive() { return this.call("clear_archive"); }
   open_output_folder() { return this.call("open_output_folder"); }
   open_result_folder(path?: string) { return this.call("open_result_folder", path ?? ""); }

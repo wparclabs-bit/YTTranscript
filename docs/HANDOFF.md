@@ -81,6 +81,40 @@
 
 ---
 
+## v1.8.0 Stage 1 checkpoint — DONE (2026-12-12, current)
+
+- **Branch:** `feat/v1.8.0-audio-meeting-suite` from clean `main` @ `04c74d5`
+  (v1.7.0). **No version bump, tag or push.**
+- **Decision/plan:** [`adr/0011-v18-audio-stt-meeting-engine.md`](adr/0011-v18-audio-stt-meeting-engine.md) ·
+  [`V1_8_IMPLEMENTATION_PLAN.md`](V1_8_IMPLEMENTATION_PLAN.md) ·
+  [`ROADMAP.md`](../ROADMAP.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) §13.
+- **GitHub:** milestone *v1.8.0 — Audio & Meeting Engine (Phase A)* and
+  Phase B/C milestones; labels `v1.8.0`/`stt`/`audio`/`meeting`/`phase-a`/
+  `phase-b`/`phase-c`/`security`; issues **#2–#7**; project
+  *YTTranscript Super App Roadmap* (`https://github.com/users/wparclabs-bit/projects/3`)
+  with issue #2 moved to **In Progress**.
+- **Stage 1 shipped:** `src/audio_engine.py` (portable-first ffmpeg lookup,
+  system-PATH fallback, official BtbN/gyan.dev on-demand install with ZipSlip
+  guard + atomic replace, `ffmpeg -i` duration parsing without ffprobe,
+  voice-only mono 16 kHz 32 kbps extraction, 25-min/18-MB chunking with exact
+  offsets, guarded temp cleanup); bridge `ffmpeg_status`/`get_ffmpeg_status`/
+  `install_ffmpeg` under the `"update"` engine lock; Settings → Engine
+  **Audio Engine (ffmpeg)** card with status badge, version/path, download/
+  reinstall and live progress; `.gitignore` + `scripts/package_portable.py`
+  forbid/audit the sidecars and audio temp folders.
+- **Verification:** `py_compile` OK; **571/571** tests (531 + 40 new);
+  `npm run typecheck` + `npm run build` PASS; real smoke
+  `mode:"real", ready:true, version:"1.7.0", configKeys:32, errors:[]`, no
+  `error.log`; real BtbN install → `ffmpeg N-129876-gaf226e2171-20261211`;
+  150 s MP4 → 600,561 B voice MP3 → 3 chunks (`0.0 / 59.98 / 119.99` s,
+  sum 150.0) → cleanup.
+- **Next:** Stage 2 — Cloud STT engine (Gemini `gemini-3.8-flash` →
+  `gemini-2.5-flash`, Speechmatics `enhanced`/`eu1`, Deepgram `nova-3`,
+  AssemblyAI `universal-2`), separate STT settings + write-only DPAPI keys,
+  and 429/checkpoint resilience (issue #3).
+
+---
+
 **Audience:** a fresh agent with no memory of the previous sessions.
 **Purpose:** get you from zero to a correct first commit on the v1.5.0 milestone without
 re-litigating v1.4.0 or repeating work.

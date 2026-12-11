@@ -218,6 +218,9 @@ export default function App() {
       setLogsExpanded(true);
     } else if (demo === "watchlist") {
       setView("watchlist");
+    } else if (demo === "engine") {
+      setSettingsSection("engine");
+      setSettingsOpen(true);
     }
   }, [bootstrap, bridge]);
 

@@ -1,8 +1,9 @@
-# ARCHITECTURE — YTTranscript v1.7.0
+# ARCHITECTURE — YTTranscript (v1.7.0 released; v1.8.0 Phase A in progress)
 
-**Status:** v1.7.0 architecture, released on `main` (annotated tag `v1.7.0`). Forward plan lives in
-[`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage history in
-[`PROGRESS.md`](PROGRESS.md).
+**Status:** v1.7.0 architecture, released on `main` (annotated tag `v1.7.0`), plus
+v1.8.0 Stage 1 (on-demand audio engine) on `feat/v1.8.0-audio-meeting-suite`.
+Forward plan lives in [`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/);
+stage history in [`PROGRESS.md`](PROGRESS.md).
 
 ---
 
@@ -13,10 +14,11 @@ YTTranscript.exe (PyInstaller onedir)
 ├── src/main.py            entry point → web_app.run(argv)
 ├── src/web_app.py         PyWebView window, loopback static server, smoke probe
 ├── src/ui_bridge.py       UiBridge — every JS ↔ Python call
-├── src/*.py               pure-Python backend (no Node, no browser, no ffmpeg)
+├── src/*.py               pure-Python backend (no Node, no browser; ffmpeg is optional)
 ├── _internal/frontend/dist   built React Studio (offline, no CDN)
 ├── assets/fonts/*.ttf     Host Grotesk, Carlito ×4, JetBrains Mono
 ├── bin/yt-dlp.exe         external, swappable engine
+├── bin/ffmpeg.exe         OPTIONAL on-demand audio sidecar (ADR 0011, never bundled)
 └── data/ Output/          portable writable state (never %APPDATA%, never the registry)
 ```
 
@@ -46,6 +48,7 @@ YTTranscript.exe (PyInstaller onedir)
 | Module | Responsibility |
 |---|---|
 | `src/ytdlp_engine.py` | URL/playlist parsing, metadata, caption-track selection (manual → original automatic), `yt-dlp` invocation with anti-429 flags |
+| `src/audio_engine.py` | **v1.8.0 Stage 1 (ADR 0011):** on-demand `bin/ffmpeg.exe` sidecar (portable-first, PATH fallback, mirror download, ZipSlip guard, atomic replace), `ffmpeg -i` duration parsing (no ffprobe), voice-only mono 16 kHz extraction, long-meeting chunk splitting with exact offsets, temp-workspace cleanup |
 | `src/caption_parser.py` | json3/VTT parsing, non-speech stripping, chapter buckets, paragraph assembly, `[MM:SS]` helpers |
 | `src/exporters.py` | Transcript/summary path building (`_fitted_path`), Markdown rendering, thumbnail download, atomic `write_all`, `save_flowchart_svgs` |
 
@@ -215,6 +218,7 @@ fallback) only when the block is unsupported or malformed.
 | Exports (v1.7.0) | `pick_obsidian_vault_dir`, `export_summary_to_obsidian`, `set_notion_token`, `clear_notion_token`, `test_notion_connection`, `export_summary_to_notion` (exports synchronous under the `summary` job lock, returning the vault path / Notion page URL in `data`) |
 | Shell / OS | `open_output_folder`, `open_result_folder`, `open_archive_file`, `open_path`, `reveal_in_explorer`, `open_external_url`, `read_clipboard`, `pick_url_txt_file`, `pick_cookies_file`, `pick_transcript_files`, `pick_transcript_folder` |
 | Maintenance | `update_ytdlp`, `clear_archive`, `emit`, `set_window`, `shutdown` |
+| Audio engine (v1.8.0) | `get_ffmpeg_status`, `install_ffmpeg` (runs under the same `"update"` engine lock as `update_ytdlp`; status also rides `get_bootstrap()` as `ffmpeg_status`) |
 | App updates (v1.7.0) | `check_app_update`, `dismiss_app_update` (`open_external_url` is hardened: http(s) only, no embedded credentials/whitespace) |
 | Watchlist (v1.7.0) | `list_watchlist`, `add_watch_item`, `update_watch_item`, `delete_watch_item`, `dismiss_watch_videos`, `sync_watchlist(item_id?)` (sync synchronous under the `sync` job lock; state also rides `get_bootstrap()` as `watchlist`/`watchlist_new_count`) |
 
@@ -232,7 +236,7 @@ writing.
 - **Write-only credentials (ADR 0009):** keys live only in the DPAPI vault (`data/secrets.dat`, gitignored, excluded from the ZIP); `data/config.json` (schema v2) holds non-secret Provider Profiles (`ai_profiles`, `ai_active_profile_id`, `ai_active_model`) and Saved/Recent Models only. `get_bootstrap`/`save_settings` return `api_key_status` + `api_key_hint` (`sk-p••••`), never a raw key; there is no Show/Hide for a saved key. Moving the folder to another PC keeps all profiles/history and flags keys `locked_other_pc` for re-entry. The v1.7.0 Notion Integration Token follows the identical contract under the vault entry `integration:notion`: `config.json`/`save_config`/`save_settings` strip any stray token field, payloads carry only `notion_token_status`/`notion_token_hint` (blank hint unless `configured`), there is no Show/Hide, and `ntn_`/`secret_` shapes are scrubbed by `secret_safety.TOKEN_RE` plus the active-secret cache in `UiBridge._scrub` and `orchestration.scrub`.
 - **Single job:** one `JobController` lock across downloads, summaries, PDF/HTML export, transcription, sync and `yt-dlp` updates.
 - **Anti-429:** sequential processing, 10-video cap, archive skip, `--sleep-requests 1.5 --sleep-subtitles 5`, randomized 45–75 s cooldown, halt-and-notify on 429.
-- **Pure-Python export:** no `ffmpeg`, Node, Deno, Playwright or browser at runtime.
+- **Pure-Python export:** no Node, Deno, Playwright or browser at runtime; `ffmpeg.exe` is an **optional on-demand audio sidecar only** (ADR 0011), never used by HTML/PDF rendering and never bundled in the portable ZIP.
 - **Editorial SVG invariants:** no `<script>`, `<foreignObject>`, `<marker>` or `dominant-baseline`; explicit polygon arrowheads; numeric baselines; one accent per diagram; valid XML; 0 raster images through MuPDF; natural width ≤ 840 px.
 
 ---
@@ -412,3 +416,55 @@ writing.
   **Mark as Seen** dismisses without downloading. `get_bootstrap()` carries
   `watchlist` + `watchlist_new_count` so the Rail badge is correct at
   startup; the full mock bridge (`?demo=watchlist`) mirrors every method.
+
+---
+
+## 13. Audio engine: on-demand ffmpeg sidecar & voice preprocessor (ADR 0011, v1.8.0 Stage 1)
+
+Stage 1 is isolated from Cloud STT and meeting UI: it only guarantees that the
+app can acquire a portable ffmpeg and turn any supported media into compact
+voice audio for later transcription.
+
+- **Resolution:** `audio_engine.locate_ffmpeg()` checks the portable
+  `bin/ffmpeg.exe` **first** and only then falls back to `shutil.which("ffmpeg")`.
+  `get_ffmpeg_status()` returns
+  `{available, source: bundled_sidecar | system_path | missing, path, version,
+  can_install}`; the version is parsed from the `ffmpeg -version` banner.
+  `get_bootstrap()` carries the same payload as `ffmpeg_status`.
+- **On-demand install:** `install_ffmpeg_sidecar(progress_cb)` streams an
+  official static Windows build (BtbN GitHub release primary, gyan.dev
+  essentials mirror fallback), enforces HTTP/rate-limit and size limits,
+  `ZipFile.testzip()`-verifies the archive, rejects absolute/`..`/drive/NUL/
+  symlink entries (ZipSlip guard), accepts only `.../bin/ffmpeg.exe`, checks
+  the PE (`MZ`) magic, then writes `bin/ffmpeg.exe.tmp` and `os.replace()`s it
+  atomically. The staging ZIP/folder is always removed and a failed install
+  never replaces an existing binary.
+- **Voice preprocessing:** `extract_voice_audio()` runs
+  `-vn -map_metadata -1 -ac 1 -ar 16000 -b:a 32k` to a mono 16 kHz MP3
+  (~14 MB/hour) and returns `AudioAsset(path, duration_sec, size_bytes,
+  mime_type)`. Duration comes from parsing the `Duration:` line on
+  `ffmpeg -i` stderr, so **`ffprobe.exe` is not needed**.
+- **Long meetings:** `split_audio_chunks()` returns one chunk for short audio
+  and otherwise uses the `segment` muxer (stream-copy first, re-encode
+  fallback), clearing stale `chunk_*.mp3` files first. Chunk limits are
+  25 min / 18 MB (whichever binds first, floor 60 s). Offsets are cumulative
+  measured chunk durations, giving Stage 2 the exact `start_sec` needed for
+  timestamp stitching. `create_audio_workdir()`/`cleanup_audio_workdir()` keep
+  temporary audio under `data/audio_tmp` (or the system temp root) and refuse
+  to delete anything outside those roots.
+- **Bridge/UI:** `get_ffmpeg_status()` and `install_ffmpeg()`; the installer
+  runs on a worker thread under the existing `"update"` engine lock (so it can
+  never collide with downloads, summaries, sync or a yt-dlp update), emits
+  `audio-engine` log/job events, and finishes with `ffmpeg_status`. Settings →
+  Engine renders an **Audio Engine (ffmpeg)** card beside yt-dlp/App Updates
+  with an `Installed | System PATH | Not Installed` badge, version/path, a
+  download/reinstall button and live progress; the full mock bridge mirrors it.
+- **Packaging/git safety:** `bin/ffmpeg.exe`, `bin/ffprobe.exe`,
+  `data/audio_tmp/` and `data/stt_checkpoints/` are gitignored and explicitly
+  forbidden/audited by `scripts/package_portable.py`, so the portable ZIP stays
+  at the v1.7.0 ~77 MB size.
+- **Verification:** 571/571 backend tests (531 + 40 new), `py_compile` OK,
+  frontend typecheck/build PASS, real smoke `mode:"real", ready:true,
+  errors:[]`, no `error.log`. A real BtbN install followed by a 150 s
+  video → 600,561 B voice MP3 → 3 chunks (`0.0 / 59.98 / 119.99`, durations
+  summing to 150.0) was verified locally. No version bump, tag or push.

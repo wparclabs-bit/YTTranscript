@@ -21,6 +21,7 @@ from typing import Any, Callable
 from urllib.parse import urlparse
 
 import ai_providers
+import audio_engine
 import config_manager
 import diagram_dispatcher
 import exporters
@@ -79,6 +80,7 @@ STAGE_LABELS = {
     "exporting_obsidian": "Exporting to Obsidian",
     "exporting_notion": "Exporting to Notion",
     "syncing_watchlist": "Checking watched sources",
+    "installing_ffmpeg": "Installing audio engine",
     "cooldown": "Anti-429 cooldown",
     "done": "Done",
     "cancelled": "Cancelled",
@@ -353,9 +355,17 @@ class UiBridge:
             watchlist_items = watchlist_manager.load_watchlist()["items"]
         except Exception:
             watchlist_items = []
+        try:
+            ffmpeg_status = audio_engine.get_ffmpeg_status().to_dict()
+        except Exception:
+            ffmpeg_status = {
+                "available": False, "source": "missing", "path": "",
+                "version": "", "can_install": True,
+            }
         return self._ok({
             "version": self.VERSION,
             "ytdlp_version": version,
+            "ffmpeg_status": ffmpeg_status,
             "config": self._safe_config(),
             "presets": prompt_manager.load_presets(),
             "archive_count": len(read_archive()),
@@ -1813,6 +1823,40 @@ class UiBridge:
         except Exception as exc:
             self._log("ERROR", "update", self._scrub(exc))
             self._stage("update", "error", status="error")
+        finally:
+            self.job_controller.release("update")
+
+    def get_ffmpeg_status(self) -> dict[str, Any]:
+        try:
+            return self._ok(audio_engine.get_ffmpeg_status().to_dict())
+        except Exception as exc:
+            return self._err(exc)
+
+    def install_ffmpeg(self) -> dict[str, Any]:
+        if not self.job_controller.try_acquire("update"):
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        self._stage("audio-engine", "installing_ffmpeg", status="running")
+        self._spawn(self._run_ffmpeg_install)
+        return self._ok({"started": True})
+
+    def _run_ffmpeg_install(self) -> None:
+        try:
+            def status(message: str) -> None:
+                self._log("INFO", "audio-engine", message)
+
+            result = audio_engine.install_ffmpeg_sidecar(progress_cb=status)
+            message = f"Audio engine installed (ffmpeg {result.version or 'unknown'})."
+            self._log("OK", "audio-engine", message)
+            self._stage("audio-engine", "done", status="done", progress=1.0)
+            self.emit("job_state", {
+                "job": "audio-engine", "status": "done", "active_index": 0, "total": 1,
+                "current_title": "", "stage": "done", "stage_label": STAGE_LABELS["done"],
+                "progress": 1.0, "paused": False, "counts": {},
+                "message": message, "ffmpeg_status": result.to_dict(),
+            })
+        except Exception as exc:
+            self._log("ERROR", "audio-engine", self._scrub(exc))
+            self._stage("audio-engine", "error", status="error")
         finally:
             self.job_controller.release("update")
 

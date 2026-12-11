@@ -138,9 +138,9 @@ export function Rail({
               type="button"
               onClick={onOpenAppUpdate}
               aria-label={`Update available: version ${appUpdateVersion}. Open App Updates in Settings.`}
-              className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent transition-colors duration-150 hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+              className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent transition-colors duration-150 hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
             >
-              <Download className="h-3 w-3 shrink-0" />
+              <Download className="h-3.5 w-3.5 shrink-0" />
               v{appUpdateVersion} available
             </button>
           ) : null}

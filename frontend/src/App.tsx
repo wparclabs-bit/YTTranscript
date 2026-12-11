@@ -496,7 +496,7 @@ export default function App() {
               View release
             </Button>
             <IconButton label="Dismiss update notification" onClick={() => void dismissAppUpdate()}>
-              <X className="h-4 w-4" />
+              <X className="h-3.5 w-3.5 shrink-0" />
             </IconButton>
           </span>
         </div>

@@ -1137,8 +1137,9 @@ export function SettingsModal({
                     </div>
                     <Button
                       size="sm"
+                      className="shrink-0 whitespace-nowrap"
                       busy={busy === "app-update"}
-                      icon={<RefreshCw className="h-3.5 w-3.5" />}
+                      icon={<RefreshCw className="h-3.5 w-3.5 shrink-0" />}
                       onClick={() => void checkAppUpdate()}
                     >
                       Check for Updates

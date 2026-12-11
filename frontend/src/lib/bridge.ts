@@ -103,11 +103,32 @@ class RealBridge implements Bridge {
   get_library(query = "", channel = "") { return this.call("get_library", query, channel); }
   read_library_document(path: string) { return this.call("read_library_document", path); }
   get_thumbnail_data_url(path: string) { return this.call("get_thumbnail_data_url", path); }
-  test_ai_connection(baseUrl: string, apiKey: string, model: string) {
-    return this.call("test_ai_connection", baseUrl, apiKey, model);
+  test_ai_connection(payload: Record<string, unknown>) {
+    return this.call("test_ai_connection", payload);
   }
-  fetch_ai_models(baseUrl: string, apiKey: string) {
-    return this.call("fetch_ai_models", baseUrl, apiKey);
+  fetch_ai_models(payload: Record<string, unknown>) {
+    return this.call("fetch_ai_models", payload);
+  }
+  upsert_ai_profile(payload: Record<string, unknown>) {
+    return this.call("upsert_ai_profile", payload);
+  }
+  delete_ai_profile(profileId: string) {
+    return this.call("delete_ai_profile", profileId);
+  }
+  set_profile_api_key(profileId: string, apiKey: string) {
+    return this.call("set_profile_api_key", profileId, apiKey);
+  }
+  clear_profile_api_key(profileId: string) {
+    return this.call("clear_profile_api_key", profileId);
+  }
+  set_active_ai_selection(profileId: string, model = "") {
+    return this.call("set_active_ai_selection", profileId, model);
+  }
+  toggle_saved_model(profileId: string, model: string, label: string | null = null) {
+    return this.call("toggle_saved_model", profileId, model, label);
+  }
+  remove_recent_model(profileId: string, model: string) {
+    return this.call("remove_recent_model", profileId, model);
   }
   update_ytdlp() { return this.call("update_ytdlp"); }
   clear_archive() { return this.call("clear_archive"); }

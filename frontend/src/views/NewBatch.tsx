@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { ClipboardPaste, FileText, Play, Trash2, Upload } from "lucide-react";
 import type { Config, Preset } from "../lib/types";
+import { AiModelSwitcher } from "../components/AiModelSwitcher";
 import { Badge, Button, SectionHeading, Toggle } from "../components/ui";
 
 type NewBatchProps = {
@@ -20,6 +21,8 @@ type NewBatchProps = {
   onClear: () => void;
   onStart: () => void;
   onConfigure: () => void;
+  onConfigChanged: (config: Config) => void;
+  onOpenAiSettings: () => void;
 };
 
 export function NewBatch({
@@ -39,6 +42,8 @@ export function NewBatch({
   onClear,
   onStart,
   onConfigure,
+  onConfigChanged,
+  onOpenAiSettings,
 }: NewBatchProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const atCap = detected >= 10;
@@ -132,6 +137,11 @@ export function NewBatch({
                 ))}
               </select>
             </label>
+            <AiModelSwitcher
+              config={config}
+              onConfigChanged={onConfigChanged}
+              onOpenSettings={onOpenAiSettings}
+            />
             <Toggle
               checked={exportPdf}
               onChange={onExportPdf}

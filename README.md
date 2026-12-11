@@ -1,10 +1,10 @@
-# YTTranscript v1.5 — Portable YouTube Transcript & AI Summary Studio
+# YTTranscript v1.6 — Portable YouTube Transcript & AI Summary Studio
 
 A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with optional PDF and HTML exports. v1.5 adds the **Editorial HTML Reader** (one self-contained, offline `.html` per summary with inline vector diagrams, a collapsible TOC, copy buttons and a light/dark toggle), **one-call batch diagram rendering** in the Studio, a unified Export menu with a `.md` + `.html` + `.pdf` bundle, and the five v1.4.0 diagram polish fixes. v1.4 completed the **Editorial Diagram Suite**: 18 diagram skills across six families, rendered as deterministic offline vector SVG in the Studio and as vector-native PDFs (0 raster images, selectable text), while the saved `.md` stays portable Mermaid. The dedicated Editorial Flowchart preset keeps its validated `yt-flowchart-json` path and zero-plugin Obsidian hybrid `.md`. The PyWebView + React Studio (warm editorial Dark/Light themes) and the portable backend are unchanged. Everything stays inside one folder you can copy, move, or share.
 
-> **Release status - v1.5.1 (security patch).** v1.5.0 shipped on `main` (merge `24d6e08`, annotated tag `v1.5.0`); v1.4.0, v1.3.2, v1.3.1 and v1.3.0 shipped earlier; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
+> **Release status - v1.6.0.** Multi-provider AI profiles (OpenAI-compatible incl. NVIDIA NIM, Anthropic, Gemini), Saved & Recent Models with a one-click Quick Switcher, and API keys encrypted at rest in a Windows DPAPI vault (write-only; see §5). v1.5.1 shipped on `main` (merge `560cc89`, annotated tag `v1.5.1`); v1.5.0, v1.4.0, v1.3.2, v1.3.1 and v1.3.0 shipped earlier; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
-> **Roadmap:** the v1.5.0 plan and the deferred backlog are in [`ROADMAP.md`](ROADMAP.md). The shipped module map and data flow are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); decisions are in [`docs/adr/`](docs/adr/).
+> **Roadmap:** the deferred backlog is in [`ROADMAP.md`](ROADMAP.md). The shipped module map and data flow are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); decisions are in [`docs/adr/`](docs/adr/) (0009 covers multi-provider + DPAPI vault).
 
 ### v1.3 highlights
 
@@ -12,6 +12,13 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 - **Document Studio upgrades:** live theme-synced SVG cards, **Fit / 100%** zoom, **Copy JSON**, **Export SVG**, and self-contained **Export HTML** alongside the existing PDF export.
 - **Direct vector PDF:** SVG → PDF without rasterization, automatic A4 Portrait/Landscape sizing, one page per diagram (≈200 KB for a 9-node diagram, text selectable).
 - **Obsidian without plugins:** each summary is one hybrid `.md` with a deterministic Mermaid preview above a collapsed `yt-flowchart-json` source; the Studio shows only the live vector viewer.
+
+### v1.6.0 highlights
+
+- **Multi-provider AI:** named Provider Profiles for OpenAI-compatible endpoints (OpenAI, NVIDIA NIM, OpenRouter, Ollama/LM Studio, custom), Anthropic and Google Gemini (native header auth), with Fetch Models per profile.
+- **Saved & Recent Models:** pin favorite `(profile, model)` combos and reuse automatically recorded recent ones from Settings or the one-click AI switcher in New Batch / Manual Summarize.
+- **DPAPI vault:** API keys are encrypted in `data/secrets.dat`, write-only (Replace/Clear, 4-character hint), auto-migrated from legacy plaintext config; on another PC they show as locked and ask for re-entry while all settings stay intact.
+- **Blank model workflow:** templates ship with no preset model — save your key, Fetch Models, pick one; summaries fail fast with a clear message until a model is selected.
 
 ### v1.5.1 security patch
 
@@ -45,7 +52,7 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 
 ## 1. Quick start
 
-1. Extract **`YTTranscript-v1.5.1-Portable-win64.zip`** anywhere (local disk or USB drive).
+1. Extract **`YTTranscript-v1.6.0-Portable-win64.zip`** anywhere (local disk or USB drive).
 2. Use the folder containing `_internal\`, `bin\`, `data\`, `Output\`, `assets\`, and `README.md`. Do **not** run the `.exe` from a `build\` folder — that is a PyInstaller intermediate and will fail with `python312.dll` errors.
 3. Double-click **`YTTranscript.exe`**. On first launch, `data/config.json`, `data/prompts.json`, and `data/archive.txt` are created from safe defaults; `data/webview/` holds the portable WebView2 profile. No API key is ever shipped.
 4. Windows SmartScreen may warn about an unsigned portable executable: **More info → Run anyway**.
@@ -121,19 +128,23 @@ Use **Manual Summarize** for transcript **File(s)** or a **Folder** (including l
 
 The Settings modal groups four sections: **AI Provider**, **Transcription & Archive**, **Prompt Presets**, and **Engine & Appearance**. The right pane scrolls so every control is reachable at 1024×700.
 
-- **AI Provider** — API base URL, masked key with Show/Hide, editable model + **Fetch Models**, chunk limit, **Test Connection**, and **Also export PDF**.
+- **AI Provider** — multiple **Provider Profiles** (OpenAI-compatible, Anthropic, Gemini) with quick-add templates, a write-only encrypted API key per profile, editable model + **Fetch Models**, **Saved & Recent Models**, chunk limit, **Test Connection**, and **Also export PDF**.
 - **Transcription & Archive** — cooldown range, archive skip + **Open archive.txt** / clear (2-step), non-speech stripping, paragraph pause, cookies path, output folder.
 - **Prompt Presets** - master-detail editor for all six presets with `Customized` badges, Save/Reset Default/Reset All.
 - **Engine & Appearance** — `yt-dlp` version + SHA-256-verified update, Dark/Light theme, and the portable-storage note.
 
-- **API Base URL** — point at any OpenAI-compatible endpoint, e.g.:
+- **Provider Profiles** — add OpenAI, NVIDIA NIM, Anthropic Claude, Google Gemini, OpenRouter, Ollama (Local) or a Custom OpenAI-compatible profile, then set its base URL and protocol. Templates ship with a **blank default model** — save your key, then **Fetch Models** and pick one. Switch the active profile/model in the Settings list, or in one click from the **AI Provider / Model** switcher on the New Batch and Manual Summarize views.
+- **API Base URL** — point at any provider endpoint, e.g.:
   - OpenAI `https://api.openai.com/v1`
+  - NVIDIA NIM `https://integrate.api.nvidia.com/v1`
   - OpenRouter `https://openrouter.ai/api/v1`
-  - Gemini (OpenAI compatibility) `https://generativelanguage.googleapis.com/v1beta/openai`
+  - Anthropic `https://api.anthropic.com/v1` (native `x-api-key` protocol)
+  - Gemini `https://generativelanguage.googleapis.com/v1beta` (native `x-goog-api-key` header protocol)
   - Local Ollama `http://localhost:11434/v1` or LM Studio `http://localhost:1234/v1`
-- **API Key** — masked by default with a **Show/Hide** toggle. Local servers accept a blank key. Your key is never written to logs, status messages, or the distributed archive.
-- **Model** — any model id offered by the chosen provider (default `gpt-4o-mini`).
-- **Test Connection** — a tiny background probe that verifies URL, auth, and model together without freezing the UI.
+- **API Key** — **write-only and encrypted**: keys are stored in `data/secrets.dat` encrypted with Windows DPAPI and are never stored in `data/config.json`, never shown again (no Show/Hide — only a `Configured · sk-p••••` status with **Replace**/**Clear**), and never written to logs, status messages, or the distributed archive. Local servers accept no key. **USB portability note:** profiles and saved/recent models travel with the folder, but DPAPI keys are bound to the Windows user/PC that saved them; on another machine they show as *Locked to another PC* and simply need re-pasting (nothing else is lost).
+- **Saved & Recent Models** — pin favorite `(profile, model)` combos and reuse automatically recorded recent ones from Settings or the one-click switcher; Remove clears an entry without touching credentials.
+- **Model** — any model id offered by the chosen provider (default `gpt-4o-mini`), or pick from **Fetch Models**.
+- **Test Connection** — a tiny background probe that verifies URL, auth, and model together without freezing the UI; a successful test is recorded in Recent Models.
 - **Chunk Char Limit** — clamped to `8,000–120,000` on save; the clamped value is shown back in the field.
 - **`[x] Also export PDF`** — enabled by default.
 
@@ -157,7 +168,7 @@ Only genuinely unsupported Mermaid types (`gantt`, `gitGraph`, `journey`, `pie`,
 
 - Nothing is written to `%APPDATA%`, `LocalAppData`, `ProgramData`, or the Windows Registry.
 - Bundled fonts load from the bundle (and may be registered privately for native dialogs); no system font install occurs.
-- Settings, prompts, archive, WebView2 profile (`data/webview/`), logs, and outputs live beside `YTTranscript.exe`. The release ZIP contains **no** config, prompts, API keys, WebView2 profile, screenshots, or generated output.
+- Settings, prompts, archive, WebView2 profile (`data/webview/`), logs, and outputs live beside `YTTranscript.exe`. API keys live only in the DPAPI-encrypted `data/secrets.dat` (never in `data/config.json`). The release ZIP contains **no** config, prompts, `secrets.dat`, API keys, WebView2 profile, screenshots, or generated output.
 
 ---
 
@@ -174,11 +185,11 @@ py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec
 py -3.12 scripts/package_portable.py
 ```
 
-The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.5.1-Portable-win64.zip`** without touching the v1.5.0/v1.4.0/v1.3.2/v1.3.1/v1.3.0/v1.2.1/v1.2/v1.1 ZIPs.
+The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.6.0-Portable-win64.zip`** without touching the v1.5.1/v1.5.0/v1.4.0/v1.3.2/v1.3.1/v1.3.0/v1.2.1/v1.2/v1.1 ZIPs.
 
-Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.5.1: **388/388 PASS**). Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. The GitHub Actions `release.yml` workflow builds and publishes the portable ZIP from each `v*` tag.
+Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.6.0: **444/444 PASS**). Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. The GitHub Actions `release.yml` workflow builds and publishes the portable ZIP from each `v*` tag.
 
-**Where is v1.5.1?** The current release line (`v1.5` plus the security patch); the tag-triggered workflow produces `YTTranscript-v1.5.1-Portable-win64.zip`. The local artifact's checksum is in [`CHANGELOG.md`](CHANGELOG.md). The v1.5.0, v1.4.0, v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 tags and their ZIPs remain untouched.
+**Where is v1.6.0?** The current release line; the tag-triggered workflow produces `YTTranscript-v1.6.0-Portable-win64.zip`. The local artifact's checksum is in [`CHANGELOG.md`](CHANGELOG.md). The v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 tags and their ZIPs remain untouched.
 
 ---
 

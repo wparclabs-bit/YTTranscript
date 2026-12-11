@@ -1,5 +1,32 @@
 # Changelog
 
+## v1.6.0 - 2026-12-11 (Released)
+
+Minor release: **Multi-Provider AI Profiles, Saved/Recent Models & DPAPI Vault**
+(ADR 0009). One flat OpenAI-compatible endpoint becomes named Provider Profiles
+across three native protocols, with write-only encrypted credentials.
+
+### Added
+- **Multi-provider AI profiles** (`src/ai_providers.py`, `src/config_manager.py` schema v2): OpenAI-compatible (OpenAI, NVIDIA NIM, OpenRouter, Ollama/LM Studio, custom), Anthropic (`x-api-key` + `anthropic-version`, top-level `system`, 8192 default `max_tokens`) and Google Gemini (`x-goog-api-key` header only — never `?key=`; `models/` prefix normalized). Every LLM path (summaries, visual planner, CJK/flowchart retries, Mermaid repair, test connection, Fetch Models) routes through a once-per-job `ResolvedProviderConfig` snapshot.
+- **Saved & Recent Models**: pinned `(profile, model)` favorites plus a deduplicated newest-first history (max 20), recorded automatically on successful summaries and connection tests; one-click **AI Provider / Model Quick Switcher** (`AiModelSwitcher`) in New Batch and Manual Summarize, and a Saved & Recent list in Settings.
+- **DPAPI credential vault** (`src/secret_vault.py`): API keys encrypted at rest in `data/secrets.dat` via Windows `crypt32.CryptProtectData` (stdlib `ctypes`, zero new dependencies); write-only bridge contract — the frontend only ever receives `api_key_status` (`configured`/`missing`/`locked_other_pc`) and a 4-character `api_key_hint` (`sk-p••••`), with Replace/Clear only and no Show/Hide. Legacy v1 plaintext keys auto-migrate to the vault on first load and are stripped from `config.json` permanently; `secret_safety` scrubbing now covers OpenRouter/Anthropic/Gemini/Groq/xAI/NVIDIA (`nvapi-`) shapes plus every stored/transient secret.
+
+### Changed
+- Config schema is now **22 keys** (`config_schema_version: 2`, `ai_profiles`, `ai_active_profile_id`, `ai_active_model`, `ai_saved_models`, `ai_recent_models`); templates and fresh installs ship a **blank default model** — Fetch Models populates the pick, and chat calls fail fast with an actionable message while no model is selected (model discovery works with `""`). Prompt Presets are unchanged.
+- Moving the portable folder to another PC keeps all profiles/history; DPAPI keys report `locked_other_pc` and prompt for re-entry without losing settings.
+
+### Portable artifact
+- Release artifact: `dist/YTTranscript-v1.6.0-Portable-win64.zip` - **76,994,119 bytes** (73.4 MiB), `testzip()` clean, 287 entries, zero user state/dev files (`secrets.dat` excluded), `bin/yt-dlp.exe` included, `README.md` present (v1.6.0).
+- SHA-256: `039b94153deb76a594ea025bf624c0d5e7ff4702980e9b03dafbf87c71520a78`
+- Clean-room frozen smoke from the extracted ZIP: exit `0`, `mode:"real"`, `ready:true`, `version:"1.6.0"`, `presets:6`, `configKeys:22`, `errors:[]`, portable `data/webview/`, no `error.log`.
+- Prior artifacts untouched: the v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 ZIPs.
+
+### Verification
+- `py_compile` on all `src/*.py`: OK.
+- `py -3.12 -m unittest discover -s tests -p "test*.py"`: **444/444 PASS** (56 new: DPAPI vault, schema-v2 migration, provider protocols/routing, bridge write-only contract, blank-model flows).
+- Frontend `npm run typecheck` and `npm run build` PASS.
+- Real WebView2 smoke: `mode:"real"`, `ready:true`, `version:"1.6.0"`, `configKeys:22`, `errors:[]`.
+
 ## v1.5.1 - 2026-12-07 (Released)
 
 Security patch on top of v1.5.0, from a source-first review that applied the

@@ -22,6 +22,8 @@ data/webview/
 # Local secrets: API keys, user-edited prompts and personal settings must never be committed
 data/config.json
 data/prompts.json
+data/secrets.dat
+secrets.dat
 
 # Dev-only design tooling and browser caches
 .taste-skill/

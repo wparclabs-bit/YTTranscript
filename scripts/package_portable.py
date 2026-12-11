@@ -4,8 +4,8 @@ Build first, then run: py -3.12 scripts/package_portable.py
 
 The script creates dist/YTTranscript/ from the PyInstaller output plus only
 the files a shipped app needs, audits exclusions, and writes
-dist/YTTranscript-v1.5.1-Portable-win64.zip with a top-level YTTranscript/ folder.
-The frozen v1.4.0/v1.3.2/v1.3.1/v1.3.0/v1.2.1/v1.2/v1.1 ZIPs are never touched.
+dist/YTTranscript-v1.6.0-Portable-win64.zip with a top-level YTTranscript/ folder.
+The frozen v1.5.1/v1.5.0/v1.4.0/v1.3.2/v1.3.1/v1.3.0/v1.2.1/v1.2/v1.1 ZIPs are never touched.
 
 No user state ships: data/ and Output/ are created empty for local use and are
 omitted from the ZIP (the app regenerates them on first launch).
@@ -20,14 +20,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-VERSION = "1.5.1"
+VERSION = "1.6.0"
 DIST = ROOT / "dist"
 PORTABLE = DIST / "YTTranscript"
-ARCHIVE = DIST / "YTTranscript-v1.5.1-Portable-win64.zip"
+ARCHIVE = DIST / "YTTranscript-v1.6.0-Portable-win64.zip"
 FORBIDDEN_DIRS = {
     "src", "docs", ".taste-skill", "build", "__pycache__", "tests", "temp", "node_modules",
 }
-FORBIDDEN_FILES = {"config.json", "prompts.json", "error.log", "archive.txt"}
+FORBIDDEN_FILES = {"config.json", "prompts.json", "error.log", "archive.txt", "secrets.dat"}
 
 
 def assemble() -> None:
@@ -115,7 +115,7 @@ def audit_zip() -> None:
         assert bundle.testzip() is None, "ZIP failed its integrity test"
     forbidden_parts = ("/node_modules/", "/data/webview/", "/data/temp/", "/Output/")
     assert not any(part in name for name in names for part in forbidden_parts), "forbidden path in ZIP"
-    forbidden_names = {"config.json", "prompts.json", "error.log", "archive.txt"}
+    forbidden_names = {"config.json", "prompts.json", "error.log", "archive.txt", "secrets.dat"}
     assert not any(name.rsplit("/", 1)[-1] in forbidden_names for name in names), "user state in ZIP"
     stray_pyc = [name for name in names if name.endswith(".pyc") and "/_internal/" not in name]
     assert not stray_pyc, f"bytecode outside bundle in ZIP: {stray_pyc[:5]}"

@@ -1,6 +1,6 @@
-# ARCHITECTURE — YTTranscript v1.5.0
+# ARCHITECTURE — YTTranscript v1.6.0
 
-**Status:** v1.5.0 architecture, released on `main` (merge `24d6e08`, tag `v1.5.0`). Forward plan lives in
+**Status:** v1.6.0 architecture, released on `main` (annotated tag `v1.6.0`). Forward plan lives in
 [`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage history in
 [`PROGRESS.md`](PROGRESS.md).
 
@@ -54,7 +54,9 @@ YTTranscript.exe (PyInstaller onedir)
 | Module | Responsibility |
 |---|---|
 | `src/prompt_manager.py` | Six built-in presets (`BUILTIN_PROMPTS_VERSION = 7`), edit/reset/persist `data/prompts.json`, `is_flowchart_preset` |
-| `src/summarizer.py` | OpenAI-compatible client, language retry, Map-Reduce, the **two-stage visual planner** (`plan_diagrams`), flowchart JSON retry, `summary_metadata` readers |
+| `src/summarizer.py` | AI summary engine (language retry, Map-Reduce, **two-stage visual planner**, flowchart JSON retry); routes every call through the provider seam |
+| `src/ai_providers.py` | **ADR 0009 multi-provider seam:** `ResolvedProviderConfig` snapshot + native HTTP for `openai_compatible`, `anthropic` (`x-api-key`, `anthropic-version`) and `gemini` (`x-goog-api-key` header, never `?key=`), with the legacy retry/timeout/scrub policy. `summarizer._chat_completion` is the choke point (tests patch it) and delegates here |
+| `src/secret_vault.py` | **ADR 0009 DPAPI vault:** `data/secrets.dat` (JSON wrapper, atomic write); `crypt32.CryptProtectData` via `ctypes` (`CRYPTPROTECT_UI_FORBIDDEN`); hint stored outside ciphertext; statuses `configured`/`missing`/`locked_other_pc`; injectable cipher backend for tests |
 | `src/library_index.py` | Read-only library scan, document reads with output-root validation, thumbnail data URLs |
 
 ### Editorial diagram engine (v1.4.0)
@@ -221,6 +223,7 @@ writing.
 - **Offline UI:** zero CDN fonts/scripts/styles; Mermaid, fonts and assets are bundled.
 - **Portable storage:** no `%APPDATA%`, `LocalAppData`, `ProgramData` or registry writes.
 - **Secret safety:** API keys and bearer tokens never reach logs, events, `job_state` or `error.log`.
+- **Write-only credentials (ADR 0009):** keys live only in the DPAPI vault (`data/secrets.dat`, gitignored, excluded from the ZIP); `data/config.json` (schema v2) holds non-secret Provider Profiles (`ai_profiles`, `ai_active_profile_id`, `ai_active_model`) and Saved/Recent Models only. `get_bootstrap`/`save_settings` return `api_key_status` + `api_key_hint` (`sk-p••••`), never a raw key; there is no Show/Hide for a saved key. Moving the folder to another PC keeps all profiles/history and flags keys `locked_other_pc` for re-entry.
 - **Single job:** one `JobController` lock across downloads, summaries, PDF/HTML export, transcription, sync and `yt-dlp` updates.
 - **Anti-429:** sequential processing, 10-video cap, archive skip, `--sleep-requests 1.5 --sleep-subtitles 5`, randomized 45–75 s cooldown, halt-and-notify on 429.
 - **Pure-Python export:** no `ffmpeg`, Node, Deno, Playwright or browser at runtime.
@@ -243,3 +246,26 @@ writing.
   lock and reports the folder through the existing `result_dir` event.
 - **Config:** `ai_export_html` (default off) auto-exports the HTML reader after a summary; the
   config schema now has 17 keys.
+
+---
+
+## 9. Multi-provider profiles + DPAPI vault (ADR 0009, v1.6.0)
+
+- **Config schema v2:** `config_schema_version: 2`, `ai_profiles` (Provider Profiles:
+  `id`, `label`, `kind`, `base_url`, `default_model`, `requires_key`), `ai_active_profile_id`,
+  `ai_active_model`, `ai_saved_models` (pinned), `ai_recent_models` (max 20, newest first).
+  Legacy v1 flat keys (`ai_api_base_url`/`ai_model`/`ai_api_key`) auto-migrate on first load:
+  the kind is inferred from the URL, a profile is created, the key moves into the vault and the
+  plaintext is stripped from `config.json` permanently. `save_config` strips any stray legacy key.
+- **Bridge:** profiles are enriched with `api_key_status`/`api_key_hint` (never raw keys).
+  New methods: `upsert_ai_profile`, `delete_ai_profile`, `set_profile_api_key`,
+  `clear_profile_api_key`, `set_active_ai_selection`, `toggle_saved_model`, `remove_recent_model`.
+  `test_ai_connection`/`fetch_ai_models` accept `{profile_id, kind?, base_url?, model?,
+  transient_api_key?}` (legacy positional form still works) and resolve the saved key in Python.
+  Successful summaries and connection tests record a Recent Model; the selection is snapshotted
+  per job so mid-job profile switches cannot affect a running job.
+- **UI:** the Settings AI tab lists Provider Profiles with protocol/key-status badges, quick-add
+  templates (OpenAI, Anthropic Claude, Google Gemini, OpenRouter, Ollama (Local), Custom),
+  a write-only key control (Replace/Clear, no Show/Hide), Fetch Models, Pin/Save Model and a
+  Saved & Recent Models list. `AiModelSwitcher` (NewBatch + ManualSummarize) switches the active
+  profile/model in one click, including a locked/missing-key warning.

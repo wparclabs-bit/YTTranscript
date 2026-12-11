@@ -6,11 +6,12 @@ working directory and never from a Windows user-profile location.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,72 @@ AI_PRESET_IDS = ("exhaustive", "brief", "study", "sop", "flowchart", "custom")
 AI_CHUNK_MIN = 8000
 AI_CHUNK_MAX = 120000
 
+CONFIG_SCHEMA_VERSION = 2
+PROVIDER_KINDS = ("openai_compatible", "anthropic", "gemini")
+AI_RECENT_MODELS_MAX = 20
+
+# Built-in Provider Profile quick-add templates (non-secret metadata only).
+# API keys for these profiles live in the DPAPI vault (data/secrets.dat),
+# never in config.json. See ADR 0009.
+PROVIDER_TEMPLATES: tuple[dict[str, Any], ...] = (
+    {
+        "id": "openai-default",
+        "label": "OpenAI",
+        "kind": "openai_compatible",
+        "base_url": "https://api.openai.com/v1",
+        "default_model": "",
+        "requires_key": True,
+    },
+    {
+        "id": "nvidia-default",
+        "label": "NVIDIA NIM",
+        "kind": "openai_compatible",
+        "base_url": "https://integrate.api.nvidia.com/v1",
+        "default_model": "",
+        "requires_key": True,
+    },
+    {
+        "id": "anthropic-default",
+        "label": "Anthropic Claude",
+        "kind": "anthropic",
+        "base_url": "https://api.anthropic.com/v1",
+        "default_model": "",
+        "requires_key": True,
+    },
+    {
+        "id": "gemini-default",
+        "label": "Google Gemini",
+        "kind": "gemini",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta",
+        "default_model": "",
+        "requires_key": True,
+    },
+    {
+        "id": "openrouter-default",
+        "label": "OpenRouter",
+        "kind": "openai_compatible",
+        "base_url": "https://openrouter.ai/api/v1",
+        "default_model": "",
+        "requires_key": True,
+    },
+    {
+        "id": "ollama-local",
+        "label": "Ollama (Local)",
+        "kind": "openai_compatible",
+        "base_url": "http://localhost:11434/v1",
+        "default_model": "",
+        "requires_key": False,
+    },
+    {
+        "id": "custom-openai-compatible",
+        "label": "Custom OpenAI-Compatible",
+        "kind": "openai_compatible",
+        "base_url": "https://api.example.com/v1",
+        "default_model": "",
+        "requires_key": True,
+    },
+)
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "cooldown_min_sec": 45,
     "cooldown_max_sec": 75,
@@ -36,15 +103,171 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # v1.1 AI summary settings. Old config.json files stay valid: missing keys
     # are defaulted here and legacy keys are migrated in normalize_config().
     "ai_auto_summarize": False,
+    # Schema v2 (ADR 0009): provider profiles + saved/recent models are
+    # non-secret config; API keys live ONLY in the DPAPI vault
+    # (data/secrets.dat) and are never stored here. ai_api_base_url /
+    # ai_model remain ONLY as mirrors synced from the active profile on
+    # every normalize_config() return (see below) for older in-memory
+    # config dicts; live execution paths resolve via ai_profiles /
+    # ai_active_model and never read the mirrors.
+    "config_schema_version": CONFIG_SCHEMA_VERSION,
+    "ai_profiles": [copy.deepcopy(PROVIDER_TEMPLATES[0])],
+    "ai_active_profile_id": "openai-default",
+    "ai_active_model": "",
+    "ai_saved_models": [],
+    "ai_recent_models": [],
     "ai_api_base_url": "https://api.openai.com/v1",
-    "ai_api_key": "",
-    "ai_model": "gpt-4o-mini",
+    "ai_model": "",
     "ai_selected_preset": "exhaustive",
     "ai_chunk_char_limit": 30000,
     "ai_export_pdf": True,
     "ai_export_html": False,
     "ai_overwrite_existing": False,
 }
+
+
+def builtin_provider_templates() -> list[dict[str, Any]]:
+    """Deep copies of the built-in Provider Profile quick-add templates."""
+    return copy.deepcopy(list(PROVIDER_TEMPLATES))
+
+
+# Alias kept for callers/tests that use the shorter name.
+provider_templates = builtin_provider_templates
+
+
+def infer_provider_kind(base_url: Any) -> str:
+    """Infer the protocol kind from a legacy/provider base URL."""
+    url = str(base_url or "").lower()
+    if "anthropic.com" in url:
+        return "anthropic"
+    if "generativelanguage.googleapis.com" in url:
+        return "gemini"
+    return "openai_compatible"
+
+
+def _template_for_kind(kind: str, base_url: str = "") -> dict[str, Any]:
+    lowered = str(base_url or "").lower()
+    if kind == "openai_compatible" and "openrouter.ai" in lowered:
+        for template in PROVIDER_TEMPLATES:
+            if template["id"] == "openrouter-default":
+                return copy.deepcopy(template)
+    for template in PROVIDER_TEMPLATES:
+        if template["kind"] == kind:
+            return copy.deepcopy(template)
+    return copy.deepcopy(PROVIDER_TEMPLATES[0])
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _slug(text: Any, fallback: str = "profile") -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", str(text or "").strip().lower()).strip("-")
+    return slug or fallback
+
+
+def unique_profile_id(label: Any, existing: Any) -> str:
+    taken = {str(item.get("id") or "") for item in (existing or []) if isinstance(item, dict)}
+    base = _slug(label)
+    candidate = base
+    counter = 2
+    while candidate in taken:
+        candidate = f"{base}-{counter}"
+        counter += 1
+    return candidate
+
+
+def get_active_profile(config: dict[str, Any] | None) -> dict[str, Any]:
+    """Return the active Provider Profile from a (possibly legacy) config."""
+    normalized, _ = normalize_config(config or {})
+    active_id = normalized.get("ai_active_profile_id")
+    for profile in normalized.get("ai_profiles") or []:
+        if profile.get("id") == active_id:
+            return dict(profile)
+    profiles = normalized.get("ai_profiles") or []
+    return dict(profiles[0]) if profiles else copy.deepcopy(PROVIDER_TEMPLATES[0])
+
+
+def profile_by_id(config: dict[str, Any] | None, profile_id: Any) -> dict[str, Any] | None:
+    wanted = str(profile_id or "").strip()
+    if not wanted or not isinstance(config, dict):
+        return None
+    for profile in config.get("ai_profiles") or []:
+        if isinstance(profile, dict) and profile.get("id") == wanted:
+            return profile
+    return None
+
+
+def record_recent_model(config: dict[str, Any], profile_id: Any, model: Any) -> dict[str, Any]:
+    """Record a used ``(profile_id, model)`` combo, newest first, capped at 20."""
+    profile_id = str(profile_id or "").strip()
+    model = str(model or "").strip()
+    if not profile_id or not model or not isinstance(config, dict):
+        return config
+    recent = [item for item in (config.get("ai_recent_models") or [])
+              if isinstance(item, dict)
+              and not (item.get("profile_id") == profile_id and item.get("model") == model)]
+    recent.insert(0, {
+        "profile_id": profile_id,
+        "model": model,
+        "last_used_at": _now_iso(),
+    })
+    config["ai_recent_models"] = recent[:AI_RECENT_MODELS_MAX]
+    return config
+
+
+def remove_recent_model(config: dict[str, Any], profile_id: Any, model: Any) -> dict[str, Any]:
+    profile_id = str(profile_id or "").strip()
+    model = str(model or "").strip()
+    if isinstance(config, dict):
+        config["ai_recent_models"] = [
+            item for item in (config.get("ai_recent_models") or [])
+            if not (isinstance(item, dict)
+                    and item.get("profile_id") == profile_id and item.get("model") == model)
+        ]
+    return config
+
+
+def toggle_saved_model(
+    config: dict[str, Any],
+    profile_id: Any,
+    model: Any,
+    label: Any = None,
+) -> bool:
+    """Pin/unpin a Saved Model combo. Returns True when it is now saved."""
+    profile_id = str(profile_id or "").strip()
+    model = str(model or "").strip()
+    if not isinstance(config, dict) or not profile_id or not model:
+        return False
+    saved = [item for item in (config.get("ai_saved_models") or []) if isinstance(item, dict)]
+    for index, item in enumerate(saved):
+        if item.get("profile_id") == profile_id and item.get("model") == model:
+            del saved[index]
+            config["ai_saved_models"] = saved
+            return False
+    profile = profile_by_id(config, profile_id) or {}
+    default_label = f"{profile.get('label') or profile_id} · {model}"
+    saved.append({
+        "id": f"{profile_id}::{model}",
+        "profile_id": profile_id,
+        "model": model,
+        "label": str(label or "").strip() or default_label,
+        "pinned_at": _now_iso(),
+    })
+    config["ai_saved_models"] = saved
+    return True
+
+
+def remove_saved_model(config: dict[str, Any], profile_id: Any, model: Any) -> dict[str, Any]:
+    profile_id = str(profile_id or "").strip()
+    model = str(model or "").strip()
+    if isinstance(config, dict):
+        config["ai_saved_models"] = [
+            item for item in (config.get("ai_saved_models") or [])
+            if not (isinstance(item, dict)
+                    and item.get("profile_id") == profile_id and item.get("model") == model)
+        ]
+    return config
 
 
 def is_frozen() -> bool:
@@ -100,7 +323,7 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
         raw = {}
 
     warnings: list[str] = []
-    config = dict(DEFAULT_CONFIG)
+    config = copy.deepcopy(DEFAULT_CONFIG)
 
     for key in DEFAULT_CONFIG:
         if key in raw:
@@ -167,12 +390,137 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
         config["paragraph_pause_sec"] = 0.0
         warnings.append("paragraph_pause_sec was negative; clamped to 0")
 
-    for key in ("ai_api_base_url", "ai_api_key", "ai_model"):
-        config[key] = str(config[key] or "").strip()
-    config["ai_api_base_url"] = config["ai_api_base_url"].rstrip("/") or DEFAULT_CONFIG["ai_api_base_url"]
-    config["ai_model"] = config["ai_model"] or DEFAULT_CONFIG["ai_model"]
-    # The API key may legitimately be empty (local Ollama / LM Studio). It is
-    # never included in a warning or log message.
+    # --- Schema v2 AI provider profiles (ADR 0009) -------------------------
+    # Legacy flat keys (ai_api_base_url / ai_model / ai_api_key) are folded
+    # into a Provider Profile. The legacy API key is never copied into the
+    # returned config (load_config/save_config move it into the DPAPI vault);
+    # its value is never included in a warning or log message.
+    legacy_base_url = str(config.get("ai_api_base_url") or "").strip().rstrip("/")
+    legacy_model = str(config.get("ai_model") or "").strip()
+    if "ai_api_key" in raw:
+        warnings.append("legacy ai_api_key was migrated to the DPAPI vault; remove it from config.json")
+
+    def _coerce_bool(value: Any, default: bool) -> bool:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            return value.strip().lower() in {"1", "true", "yes", "on"}
+        if value is None:
+            return default
+        return bool(value)
+
+    profiles: list[dict[str, Any]] = []
+    seen_profile_ids: set[str] = set()
+    # Legacy v1 dicts carry no ai_profiles: the flat keys below must win over
+    # the schema-v2 default profile copied in from DEFAULT_CONFIG.
+    raw_profiles = (
+        config.get("ai_profiles")
+        if "ai_profiles" in raw and isinstance(config.get("ai_profiles"), list)
+        else []
+    )
+    for item in raw_profiles:
+        if not isinstance(item, dict):
+            continue
+        kind = str(item.get("kind") or "openai_compatible").strip()
+        if kind not in PROVIDER_KINDS:
+            kind = "openai_compatible"
+        template = _template_for_kind(kind, str(item.get("base_url") or ""))
+        profile_id = str(item.get("id") or "").strip() or unique_profile_id(
+            item.get("label") or template["label"], profiles
+        )
+        if profile_id in seen_profile_ids:
+            continue
+        seen_profile_ids.add(profile_id)
+        base_url = str(item.get("base_url") or template["base_url"]).strip().rstrip("/")
+        base_url = base_url.removesuffix("/chat/completions").removesuffix("/messages").rstrip("/")
+        profiles.append({
+            "id": profile_id,
+            "label": str(item.get("label") or template["label"]).strip() or template["label"],
+            "kind": kind,
+            "base_url": base_url or template["base_url"],
+            "default_model": str(item.get("default_model") or template["default_model"]).strip()
+                               or template["default_model"],
+            "requires_key": _coerce_bool(item.get("requires_key"), bool(template["requires_key"])),
+        })
+
+    if not profiles:
+        kind = infer_provider_kind(legacy_base_url)
+        template = _template_for_kind(kind, legacy_base_url)
+        profiles = [{
+            "id": template["id"],
+            "label": template["label"],
+            "kind": kind,
+            "base_url": legacy_base_url or template["base_url"],
+            "default_model": legacy_model or template["default_model"],
+            "requires_key": bool(template["requires_key"]),
+        }]
+
+    profile_ids = {profile["id"] for profile in profiles}
+    active_id = str(config.get("ai_active_profile_id") or "").strip()
+    if active_id not in profile_ids:
+        active_id = profiles[0]["id"]
+    active_profile = next(p for p in profiles if p["id"] == active_id)
+    # Blank model is a valid v2 state (templates ship default_model ""):
+    # an explicitly present ai_active_model (even "") always wins; only a
+    # legacy v1 dict (no ai_profiles) folds its existing ai_model in, and
+    # otherwise the active profile's default_model (possibly "") applies.
+    if "ai_active_model" in raw:
+        active_model = str(raw.get("ai_active_model") or "").strip()
+    elif "ai_profiles" not in raw and legacy_model:
+        active_model = legacy_model
+    else:
+        active_model = str(active_profile.get("default_model") or "")
+
+    config["ai_profiles"] = profiles
+    config["ai_active_profile_id"] = active_id
+    config["ai_active_model"] = active_model
+    # Synced legacy mirrors keep older in-memory config dicts working.
+    config["ai_api_base_url"] = active_profile["base_url"]
+    config["ai_model"] = active_model
+    config["config_schema_version"] = CONFIG_SCHEMA_VERSION
+    config.pop("ai_api_key", None)
+
+    saved_models: list[dict[str, Any]] = []
+    seen_saved: set[tuple[str, str]] = set()
+    raw_saved = config.get("ai_saved_models") if isinstance(config.get("ai_saved_models"), list) else []
+    for item in raw_saved:
+        if not isinstance(item, dict):
+            continue
+        pid = str(item.get("profile_id") or "").strip()
+        model = str(item.get("model") or "").strip()
+        key = (pid, model)
+        if pid not in profile_ids or not model or key in seen_saved:
+            continue
+        seen_saved.add(key)
+        saved_models.append({
+            "id": str(item.get("id") or f"{pid}::{model}").strip() or f"{pid}::{model}",
+            "profile_id": pid,
+            "model": model,
+            "label": str(item.get("label") or f"{pid} · {model}").strip() or f"{pid} · {model}",
+            "pinned_at": str(item.get("pinned_at") or "").strip(),
+        })
+    config["ai_saved_models"] = saved_models
+
+    recent_models: list[dict[str, Any]] = []
+    seen_recent: set[tuple[str, str]] = set()
+    raw_recent = config.get("ai_recent_models") if isinstance(config.get("ai_recent_models"), list) else []
+    for item in raw_recent:
+        if not isinstance(item, dict):
+            continue
+        pid = str(item.get("profile_id") or "").strip()
+        model = str(item.get("model") or "").strip()
+        key = (pid, model)
+        if pid not in profile_ids or not model or key in seen_recent:
+            continue
+        seen_recent.add(key)
+        recent_models.append({
+            "profile_id": pid,
+            "model": model,
+            "last_used_at": str(item.get("last_used_at") or "").strip(),
+        })
+        if len(recent_models) >= AI_RECENT_MODELS_MAX:
+            break
+    config["ai_recent_models"] = recent_models
 
     preset = config["ai_selected_preset"].strip().lower() if isinstance(config["ai_selected_preset"], str) else ""
     if preset in AI_PRESET_IDS:
@@ -213,10 +561,24 @@ def load_config() -> tuple[dict[str, Any], list[str]]:
             warnings.append(f"config.json could not be read ({exc}); defaults restored")
             raw = {}
 
+    legacy_key = ""
+    if isinstance(raw, dict):
+        legacy_key = str(raw.get("ai_api_key") or "")
     config, config_warnings = normalize_config(raw)
     warnings.extend(config_warnings)
 
-    if not CONFIG_PATH.exists() or warnings:
+    # v1 -> v2 migration: move a legacy plaintext key into the DPAPI vault
+    # for the migrated active profile, then persist the key-free v2 config
+    # so the plaintext disappears from disk on first load.
+    if legacy_key.strip():
+        try:
+            import secret_vault
+
+            secret_vault.set_secret(str(config.get("ai_active_profile_id") or ""), legacy_key)
+        except Exception:
+            warnings.append("legacy API key could not be migrated to the secure vault")
+
+    if not CONFIG_PATH.exists() or warnings or legacy_key or (isinstance(raw, dict) and "ai_api_key" in raw):
         atomic_write_text(
             CONFIG_PATH,
             json.dumps(config, indent=2, ensure_ascii=False) + "\n",
@@ -225,9 +587,22 @@ def load_config() -> tuple[dict[str, Any], list[str]]:
 
 
 def save_config(config: dict[str, Any]) -> dict[str, Any]:
-    """Persist a normalized copy of the config and return what was written."""
+    """Persist a normalized copy of the config and return what was written.
+
+    Defense in depth: an accidental legacy ``ai_api_key`` in the input is
+    migrated into the DPAPI vault and stripped — it is never serialized.
+    """
     ensure_layout()
+    legacy_key = str((config or {}).get("ai_api_key") or "") if isinstance(config, dict) else ""
     normalized, _ = normalize_config(config)
+    normalized.pop("ai_api_key", None)
+    if legacy_key.strip():
+        try:
+            import secret_vault
+
+            secret_vault.set_secret(str(normalized.get("ai_active_profile_id") or ""), legacy_key)
+        except Exception:
+            pass  # key is still stripped; the caller surfaces vault errors
     atomic_write_text(
         CONFIG_PATH,
         json.dumps(normalized, indent=2, ensure_ascii=False) + "\n",

@@ -265,6 +265,29 @@ def stt_key_statuses(config: dict[str, Any] | None = None) -> dict[str, dict[str
     return statuses
 
 
+def stt_readiness(config: dict[str, Any] | None = None) -> dict[str, dict[str, bool]]:
+    """Boolean-only readiness map for the pre-flight UI.
+
+    Uses exactly the same resolver as ``transcribe_media_source`` /
+    ``start_media_job`` so a readiness badge can never disagree with a job.
+    It deliberately exposes no key, hint, prefix or length — only flags.
+    """
+    cfg = dict(config or {})
+    readiness: dict[str, dict[str, bool]] = {}
+    for provider in STT_PROVIDERS:
+        try:
+            key, status, reused = resolve_stt_key(provider, cfg)
+        except Exception:
+            key, status, reused = "", "missing", False
+        readiness[provider] = {
+            "ready": bool(str(key or "").strip()),
+            "configured": status == "configured",
+            "reused_from_ai": bool(reused),
+            "locked": status == "locked_other_pc",
+        }
+    return readiness
+
+
 # ---------------------------------------------------------------------------
 # Segment normalization / markdown
 # ---------------------------------------------------------------------------
@@ -1687,6 +1710,7 @@ __all__ = [
     "checkpoint_fingerprint", "format_timestamp", "normalize_provider",
     "normalize_speaker_label", "parse_labelled_transcript",
     "render_transcript_markdown", "resolve_stt_key", "stt_key_statuses",
+    "stt_readiness",
     "test_stt_connection", "transcribe_audio", "transcribe_chunk",
     "transcribe_chunks", "transcribe_youtube_url_gemini", "vault_key",
 ]

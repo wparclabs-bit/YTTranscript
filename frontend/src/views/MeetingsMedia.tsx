@@ -80,9 +80,22 @@ export function MeetingsMedia({
 
   const cfg = bootstrap.config;
   const sttProvider = cfg.stt_provider;
+  const sttReadiness = bootstrap.stt_readiness?.[sttProvider];
   const sttInfo = bootstrap.stt_key_statuses?.[sttProvider];
-  const sttState = sttBadge(sttInfo?.status);
-  const sttReady = sttInfo?.status === "configured" || sttInfo?.status === "reusing_ai_profile";
+  // Pre-flight consumes the boolean-only readiness payload (never a hint).
+  const sttReady = sttReadiness
+    ? sttReadiness.ready
+    : sttInfo?.status === "configured" || sttInfo?.status === "reusing_ai_profile";
+  const sttState = sttReadiness
+    ? sttReadiness.ready
+      ? {
+          label: sttReadiness.reused_from_ai ? "AI key reused" : "Key ready",
+          tone: "success" as const,
+        }
+      : sttReadiness.locked
+        ? { label: "Key locked", tone: "danger" as const }
+        : { label: "Key missing", tone: "warning" as const }
+    : sttBadge(sttInfo?.status);
   const ffmpegAvailable = Boolean(bootstrap.ffmpeg_status?.available);
   const ffmpegLabel = ffmpegAvailable
     ? bootstrap.ffmpeg_status?.source === "system_path"

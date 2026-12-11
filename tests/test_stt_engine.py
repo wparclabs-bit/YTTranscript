@@ -896,6 +896,64 @@ class VaultResolutionTests(unittest.TestCase):
         self.assertEqual(statuses["speechmatics"]["status"], "locked_other_pc")
         self.assertEqual(statuses["speechmatics"]["hint"], "")
 
+    def test_readiness_uses_the_job_resolver_for_all_providers(self):
+        secret_vault.set_secret("stt:gemini", SENTINEL)
+        secret_vault.set_secret("stt:deepgram", DEEPGRAM_SENTINEL)
+        config = self._config_with_gemini_ai()
+        secret_vault.set_secret("gemini-default", AI_SENTINEL)
+        readiness = stt_engine.stt_readiness(config)
+        self.assertEqual(set(readiness), set(config_manager.STT_PROVIDERS))
+        for provider in config_manager.STT_PROVIDERS:
+            key, status, reused = stt_engine.resolve_stt_key(provider, config)
+            entry = readiness[provider]
+            self.assertEqual(entry["ready"], bool(key), provider)
+            self.assertEqual(entry["configured"], status == "configured", provider)
+            self.assertEqual(entry["reused_from_ai"], reused, provider)
+            self.assertEqual(entry["locked"], status == "locked_other_pc", provider)
+            self.assertEqual(
+                set(entry),
+                {"ready", "configured", "reused_from_ai", "locked"},
+                provider,
+            )
+            self.assertTrue(
+                all(isinstance(value, bool) for value in entry.values()), provider
+            )
+        payload = json.dumps(readiness)
+        for secret in (SENTINEL, AI_SENTINEL, DEEPGRAM_SENTINEL):
+            self.assertNotIn(secret, payload)
+        self.assertNotIn("hint", payload)
+
+    def test_readiness_gemini_reuse_and_explicit_clear(self):
+        config = self._config_with_gemini_ai()
+        secret_vault.set_secret("gemini-default", AI_SENTINEL)
+        readiness = stt_engine.stt_readiness(config)["gemini"]
+        self.assertTrue(readiness["ready"])
+        self.assertFalse(readiness["configured"])
+        self.assertTrue(readiness["reused_from_ai"])
+        self.assertFalse(readiness["locked"])
+
+        secret_vault.clear_secret("gemini-default")
+        readiness = stt_engine.stt_readiness(config)["gemini"]
+        self.assertFalse(readiness["ready"])
+        self.assertFalse(readiness["reused_from_ai"])
+
+    def test_locked_key_never_reports_ai_reuse_readiness(self):
+        config = self._config_with_gemini_ai()
+        secret_vault.set_secret("gemini-default", AI_SENTINEL)
+
+        def fake_get(key):
+            if key == "stt:gemini":
+                return "", "locked_other_pc"
+            if key == "gemini-default":
+                return AI_SENTINEL, "configured"
+            return "", "missing"
+
+        with patch.object(secret_vault, "get_secret", side_effect=fake_get):
+            readiness = stt_engine.stt_readiness(config)["gemini"]
+        self.assertFalse(readiness["ready"])
+        self.assertFalse(readiness["reused_from_ai"])
+        self.assertTrue(readiness["locked"])
+
 
 class BridgeSttTests(unittest.TestCase):
     def setUp(self):
@@ -922,6 +980,47 @@ class BridgeSttTests(unittest.TestCase):
         self.assertEqual(
             cleared["data"]["stt_key_statuses"]["deepgram"]["status"], "missing"
         )
+
+    def test_bootstrap_and_key_payloads_expose_boolean_readiness_only(self):
+        result = self.bridge.set_stt_api_key("deepgram", DEEPGRAM_SENTINEL)
+        self.assertTrue(result["ok"], result)
+        readiness = result["data"]["stt_readiness"]
+        self.assertTrue(readiness["deepgram"]["ready"])
+        self.assertTrue(readiness["deepgram"]["configured"])
+        self.assertEqual(
+            set(readiness["deepgram"]),
+            {"ready", "configured", "reused_from_ai", "locked"},
+        )
+        self.assertNotIn(DEEPGRAM_SENTINEL, json.dumps(result))
+        self.assertNotIn("hint", json.dumps(readiness))
+
+        boot = self.bridge.get_bootstrap()["data"]
+        self.assertTrue(boot["stt_readiness"]["deepgram"]["ready"])
+        self.assertNotIn(DEEPGRAM_SENTINEL, json.dumps(boot))
+        self.assertNotIn("hint", json.dumps(boot["stt_readiness"]))
+
+        cleared = self.bridge.clear_stt_api_key("deepgram")
+        self.assertTrue(cleared["ok"], cleared)
+        self.assertFalse(cleared["data"]["stt_readiness"]["deepgram"]["ready"])
+        self.assertFalse(
+            self.bridge.get_bootstrap()["data"]["stt_readiness"]["deepgram"]["ready"]
+        )
+
+    def test_bootstrap_gemini_reuse_is_ready_and_boolean_only(self):
+        config = dict(config_manager.DEFAULT_CONFIG)
+        config["ai_profiles"] = [{
+            "id": "gemini-default", "label": "Google Gemini", "kind": "gemini",
+            "base_url": "https://generativelanguage.googleapis.com/v1beta",
+            "default_model": "", "requires_key": True,
+        }]
+        config["ai_active_profile_id"] = "gemini-default"
+        secret_vault.set_secret("gemini-default", AI_SENTINEL)
+        bridge = ui_bridge.UiBridge(config=config)
+        readiness = bridge.get_bootstrap()["data"]["stt_readiness"]["gemini"]
+        self.assertTrue(readiness["ready"])
+        self.assertFalse(readiness["configured"])
+        self.assertTrue(readiness["reused_from_ai"])
+        self.assertNotIn(AI_SENTINEL, json.dumps(readiness))
 
     def test_invalid_provider_is_rejected(self):
         result = self.bridge.set_stt_api_key("not-a-provider", "secret")

@@ -398,11 +398,22 @@ class UiBridge:
                 provider: {"status": "missing", "hint": "", "reused_from_ai": False}
                 for provider in config_manager.STT_PROVIDERS
             }
+        try:
+            stt_readiness = stt_engine.stt_readiness(self.config)
+        except Exception:
+            stt_readiness = {
+                provider: {
+                    "ready": False, "configured": False,
+                    "reused_from_ai": False, "locked": False,
+                }
+                for provider in config_manager.STT_PROVIDERS
+            }
         return self._ok({
             "version": self.VERSION,
             "ytdlp_version": version,
             "ffmpeg_status": ffmpeg_status,
             "stt_key_statuses": stt_key_statuses,
+            "stt_readiness": stt_readiness,
             "config": self._safe_config(),
             "presets": prompt_manager.load_presets(),
             "archive_count": len(read_archive()),
@@ -1694,6 +1705,7 @@ class UiBridge:
     def _stt_status_payload(self, provider: str = "") -> dict[str, Any]:
         payload: dict[str, Any] = {
             "stt_key_statuses": stt_engine.stt_key_statuses(self.config),
+            "stt_readiness": stt_engine.stt_readiness(self.config),
             "config": self._safe_config(),
         }
         if provider:

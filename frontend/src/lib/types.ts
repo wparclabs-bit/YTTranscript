@@ -98,9 +98,20 @@ export type SttKeyInfo = {
 
 export type SttKeyStatuses = Record<SttProvider, SttKeyInfo>;
 
+/** Boolean-only readiness for the pre-flight UI. Never a key, hint or length. */
+export type SttReadiness = {
+  ready: boolean;
+  configured: boolean;
+  reused_from_ai: boolean;
+  locked: boolean;
+};
+
+export type SttReadinessMap = Record<SttProvider, SttReadiness>;
+
 export type SttKeyResult = {
   provider: SttProvider;
   stt_key_statuses: SttKeyStatuses;
+  stt_readiness: SttReadinessMap;
   config: Config;
 };
 
@@ -242,6 +253,7 @@ export type Bootstrap = {
   ytdlp_version: string;
   ffmpeg_status?: FfmpegStatus;
   stt_key_statuses?: SttKeyStatuses;
+  stt_readiness?: SttReadinessMap;
   config: Config;
   presets: Preset[];
   archive_count: number;

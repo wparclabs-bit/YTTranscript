@@ -8,6 +8,7 @@ import {
   MOCK_FFMPEG_STATUS,
   MOCK_MEDIA_FILE,
   MOCK_STT_KEY_STATUSES,
+  MOCK_STT_READINESS,
   MOCK_TRANSCRIPTS,
   PRESETS,
   thumbnailDataUrl,
@@ -44,6 +45,7 @@ import type {
   SttKeyResult,
   SttKeyStatuses,
   SttProvider,
+  SttReadinessMap,
   TranscriptItem,
   WatchItem,
   WatchItemPayload,
@@ -146,6 +148,7 @@ export class MockBridge implements Bridge {
   private ytdlpVersion = "2026.11.28";
   private ffmpegStatus: FfmpegStatus = clone(MOCK_FFMPEG_STATUS);
   private sttKeyStatuses: SttKeyStatuses = clone(MOCK_STT_KEY_STATUSES);
+  private sttReadiness: SttReadinessMap = clone(MOCK_STT_READINESS);
   private jobToken = 0;
 
   subscribe(listener: (event: YtEvent) => void): () => void {
@@ -193,6 +196,7 @@ export class MockBridge implements Bridge {
       ytdlp_version: this.ytdlpVersion,
       ffmpeg_status: clone(this.ffmpegStatus),
       stt_key_statuses: clone(this.sttKeyStatuses),
+      stt_readiness: clone(this.sttReadiness),
       config: clone(this.config),
       presets: clone(this.presets),
       archive_count: this.archiveCount,
@@ -1329,18 +1333,31 @@ export class MockBridge implements Bridge {
 
   async set_stt_api_key(provider: SttProvider, apiKey: string): Promise<Envelope<SttKeyResult>> {
     await delay(80);
-    const hint = apiKey.trim() ? `${apiKey.trim().slice(0, 4)}••••` : "";
+    const configured = Boolean(apiKey.trim());
+    const hint = configured ? `${apiKey.trim().slice(0, 4)}••••` : "";
     this.sttKeyStatuses = {
       ...this.sttKeyStatuses,
       [provider]: {
-        status: apiKey.trim() ? "configured" : "missing",
+        status: configured ? "configured" : "missing",
         hint,
         reused_from_ai: false,
+      },
+    };
+    // Demo parity: clearing Gemini falls back to the seeded AI-profile reuse.
+    const reuseGemini = !configured && provider === "gemini";
+    this.sttReadiness = {
+      ...this.sttReadiness,
+      [provider]: {
+        ready: configured || reuseGemini,
+        configured,
+        reused_from_ai: reuseGemini,
+        locked: false,
       },
     };
     return ok({
       provider,
       stt_key_statuses: clone(this.sttKeyStatuses),
+      stt_readiness: clone(this.sttReadiness),
       config: clone(this.config),
     });
   }

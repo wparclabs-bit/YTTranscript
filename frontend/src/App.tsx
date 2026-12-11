@@ -10,6 +10,7 @@ import type {
   LibraryItem,
   LogEvent,
   SettingsSection,
+  SttReadinessMap,
   ViewId,
 } from "./lib/types";
 import { NewBatch } from "./views/NewBatch";
@@ -516,17 +517,23 @@ export default function App() {
         theme={theme}
         onSectionChange={setSettingsSection}
         onClose={() => setSettingsOpen(false)}
-        onSaved={(config) =>
+        onSaved={(config, readiness: SttReadinessMap | undefined) => {
           setBootstrap((current) =>
             current
               ? {
                   ...current,
                   config,
+                  ...(readiness ? { stt_readiness: readiness } : {}),
                   ...(config.ai_selected_preset ? { presets: current.presets } : {}),
                 }
               : current,
-          )
-        }
+          );
+          // Key save/clear and settings changes must refresh the shared
+          // readiness/status snapshot that Meetings & Media reads.
+          void bridge.get_bootstrap().then((boot) => {
+            if (boot.ok && boot.data) setBootstrap(boot.data);
+          });
+        }}
         onPresetsChanged={(presets) => setBootstrap((current) => (current ? { ...current, presets } : current))}
         onArchiveChanged={(count) =>
           setBootstrap((current) => (current ? { ...current, archive_count: count } : current))

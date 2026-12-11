@@ -30,6 +30,7 @@ import type {
   SttKeyStatuses,
   SttLanguage,
   SttProvider,
+  SttReadinessMap,
   SttRegion,
 } from "../lib/types";
 import { Badge, Button, IconButton, Select, Toggle, inputClass } from "../components/ui";
@@ -185,7 +186,7 @@ type SettingsModalProps = {
   theme: Theme;
   onSectionChange: (section: SettingsSection) => void;
   onClose: () => void;
-  onSaved: (config: Config) => void;
+  onSaved: (config: Config, readiness?: SttReadinessMap) => void;
   onPresetsChanged: (presets: Preset[]) => void;
   onArchiveChanged: (count: number) => void;
   onThemeChange: (theme: Theme) => void;
@@ -390,14 +391,34 @@ export function SettingsModal({
 
   const saveSettings = async () => {
     setBusy("save");
+    // A staged STT key must never be silently dropped by the main Save button.
+    let readiness: SttReadinessMap | undefined;
+    let keySaved = false;
+    if (sttKeyInput.trim()) {
+      const keyResult = await bridge.set_stt_api_key(draft.stt_provider, sttKeyInput);
+      if (!keyResult.ok || !keyResult.data) {
+        setBusy(null);
+        onToast(keyResult.error ?? "Could not save the STT API key");
+        return;
+      }
+      keySaved = true;
+      readiness = keyResult.data.stt_readiness;
+      setSttStatuses(keyResult.data.stt_key_statuses);
+    }
     const result = await bridge.save_settings(draft);
     setBusy(null);
     if (result.ok && result.data) {
-      onSaved(result.data.config);
-      onToast("Settings saved");
-      void bridge.get_bootstrap().then((boot) => {
-        if (boot.ok && boot.data?.stt_key_statuses) setSttStatuses(boot.data.stt_key_statuses);
-      });
+      if (keySaved) {
+        setSttKeyInput("");
+        setSttEnteringKey(false);
+      }
+      const boot = await bridge.get_bootstrap();
+      if (boot.ok && boot.data) {
+        if (boot.data.stt_key_statuses) setSttStatuses(boot.data.stt_key_statuses);
+        readiness = boot.data.stt_readiness ?? readiness;
+      }
+      onSaved(result.data.config, readiness);
+      onToast(keySaved ? "Settings and STT API key saved" : "Settings saved");
     } else {
       onToast(result.error ?? "Could not save settings");
     }
@@ -791,7 +812,7 @@ export function SettingsModal({
     setBusy(null);
     if (result.ok && result.data) {
       setSttStatuses(result.data.stt_key_statuses);
-      onSaved(result.data.config);
+      onSaved(result.data.config, result.data.stt_readiness);
       setSttKeyInput("");
       setSttEnteringKey(false);
       setSttClearConfirm(false);
@@ -813,7 +834,7 @@ export function SettingsModal({
     setSttClearConfirm(false);
     if (result.ok && result.data) {
       setSttStatuses(result.data.stt_key_statuses);
-      onSaved(result.data.config);
+      onSaved(result.data.config, result.data.stt_readiness);
       setSttTestResult(null);
       onToast("STT API key cleared");
     } else {

@@ -1,4 +1,4 @@
-import type { Config, FfmpegStatus, LibraryItem, MediaFileInfo, Preset, SttKeyStatuses, TranscriptItem, WatchItem, WatchVideo } from "./types";
+import type { Config, FfmpegStatus, LibraryItem, MediaFileInfo, Preset, SttKeyStatuses, SttReadinessMap, TranscriptItem, WatchItem, WatchVideo } from "./types";
 
 /** Demo-mode audio engine: installed so the Settings card renders its happy path. */
 export const MOCK_FFMPEG_STATUS: FfmpegStatus = {
@@ -15,6 +15,14 @@ export const MOCK_STT_KEY_STATUSES: SttKeyStatuses = {
   speechmatics: { status: "missing", hint: "", reused_from_ai: false },
   deepgram: { status: "missing", hint: "", reused_from_ai: false },
   assemblyai: { status: "missing", hint: "", reused_from_ai: false },
+};
+
+/** Demo-mode boolean readiness: same resolver result, no key metadata at all. */
+export const MOCK_STT_READINESS: SttReadinessMap = {
+  gemini: { ready: true, configured: false, reused_from_ai: true, locked: false },
+  speechmatics: { ready: false, configured: false, reused_from_ai: false, locked: false },
+  deepgram: { ready: false, configured: false, reused_from_ai: false, locked: false },
+  assemblyai: { ready: false, configured: false, reused_from_ai: false, locked: false },
 };
 
 /** Demo-mode media picker result (real mode uses the native OPEN_DIALOG). */

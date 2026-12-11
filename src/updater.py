@@ -31,7 +31,7 @@ CHECKSUM_RE = re.compile(r"^\s*([0-9a-fA-F]{64})\s+\*?(\S.*?)\s*$")
 # Independent of the yt-dlp updater above: read-only, never downloads or
 # executes anything, never logs. APP_VERSION mirrors UiBridge.VERSION
 # (the bridge passes its canonical version explicitly on every check).
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.7.0"
 APP_REPO = "wparclabs-bit/YTTranscript"
 APP_RELEASES_API_URL = f"https://api.github.com/repos/{APP_REPO}/releases/latest"
 APP_RELEASE_URL_PREFIX = f"https://github.com/{APP_REPO}/releases/"

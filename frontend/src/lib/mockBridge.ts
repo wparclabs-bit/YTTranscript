@@ -176,7 +176,7 @@ export class MockBridge implements Bridge {
   async get_bootstrap(): Promise<Envelope<Bootstrap>> {
     await delay(80);
     return ok({
-      version: "1.6.0",
+      version: "1.7.0",
       ytdlp_version: this.ytdlpVersion,
       config: clone(this.config),
       presets: clone(this.presets),
@@ -878,24 +878,24 @@ export class MockBridge implements Bridge {
       // browser audit default view stays clean.
       return ok({
         status: "update_available",
-        current_version: "1.6.0",
-        latest_version: "1.7.0",
-        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.7.0",
-        release_notes_excerpt: "Mock release notes: workflow suite preview.",
+        current_version: "1.7.0",
+        latest_version: "1.8.0",
+        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.8.0",
+        release_notes_excerpt: "Mock release notes: next workflow milestone preview.",
         published_at: "2026-12-11T10:00:00Z",
         checked_at,
-        message: "Update available: v1.7.0",
+        message: "Update available: v1.8.0",
       });
     }
     return ok({
       status: "up_to_date",
-      current_version: "1.6.0",
-      latest_version: "1.6.0",
-      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.6.0",
+      current_version: "1.7.0",
+      latest_version: "1.7.0",
+      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.7.0",
       release_notes_excerpt: "",
       published_at: "2026-12-11T10:00:00Z",
       checked_at,
-      message: "You are up to date (v1.6.0).",
+      message: "You are up to date (v1.7.0).",
     });
   }
 

@@ -91,7 +91,7 @@ SVG_ROOT_SIZE_RE = re.compile(r'<svg\b[^>]*\bwidth="([0-9.]+)"[^>]*\bheight="([0
 class UiBridge:
     """JS-facing API object passed to ``webview.create_window(js_api=...)``."""
 
-    VERSION = "1.6.0"
+    VERSION = "1.7.0"
 
     def __init__(
         self,

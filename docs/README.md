@@ -22,13 +22,14 @@ Deliverable folder name: **`YTTranscript`**
 
 ## Current status (2026-12-11)
 
-- **v1.6.0 released on `main`** (merge `b1a15d3`, annotated tag `v1.6.0`); push of `main` + tag pending approval. v1.5.1 shipped earlier.
+- **v1.7.0 released on `main`** (merge `3eb5f7e`, annotated tag `v1.7.0`); push of `main` + tag pending approval. v1.6.0 shipped earlier.
+- **Workflow suite (v1.7.0)** — in-app update checker (GitHub Releases, never auto-installs), Obsidian & Notion export (Notion token only in the DPAPI vault, write-only), and watched channels/playlists sync (metadata-only `--flat-playlist` checks, `data/watchlist.json`; ADR 0010).
 - **Multi-provider AI** — Provider Profiles for OpenAI-compatible (incl. NVIDIA NIM), Anthropic and Gemini, Saved & Recent Models with a Quick Switcher, and API keys encrypted in a Windows DPAPI vault (`data/secrets.dat`, write-only; ADR 0009). Templates ship blank models: Fetch Models first.
 - **Editorial HTML Reader** — one summary becomes one self-contained offline `.html` with inline vector diagrams, a collapsible TOC, copy buttons, a light/dark toggle and a print stylesheet.
 - **Studio speed** — one batch bridge call per document, a unified Export menu (PDF/HTML/Markdown/Bundle), Rail quick exports and a diagram hover toolbar.
 - **Diagram polish** — quadrant label leaders, state-machine outer-gutter return edges, higher-contrast dark gridlines, compact dense sequences/pipelines and ER verb wrapping.
-- **Verification:** `py_compile` OK, **444/444** unit tests, `npm run typecheck` + `npm run build` PASS, clean-room frozen smoke `mode:"real", ready:true, version:"1.6.0", configKeys:22, errors:[]`.
-- **Artifact:** `dist/YTTranscript-v1.6.0-Portable-win64.zip` — 76,994,119 bytes, SHA-256 `039b9415…0a78` (see [`../CHANGELOG.md`](../CHANGELOG.md)).
+- **Verification:** `py_compile` OK, **531/531** unit tests, `npm run typecheck` + `npm run build` PASS, clean-room frozen smoke `mode:"real", ready:true, version:"1.7.0", configKeys:32, errors:[]`.
+- **Artifact:** `dist/YTTranscript-v1.7.0-Portable-win64.zip` — 77,058,977 bytes, SHA-256 `8877c012…57f69f3` (see [`../CHANGELOG.md`](../CHANGELOG.md)).
 - **Next:** the deferred backlog in [`../ROADMAP.md`](../ROADMAP.md).
 
 ## Conventions

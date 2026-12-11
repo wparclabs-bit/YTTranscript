@@ -15,7 +15,7 @@
   (`47e7e84` watched channels/playlists sync), then the release chain:
   version bump to `1.7.0`, portable ZIP (77,058,977 B, SHA-256
   `8877c0124e17e655920f05d672e34ffc52cda595ca644fc1985f352bc57f69f3`),
-  `--no-ff` merge to `main`, annotated tag `v1.7.0` on the merge commit.
+  `--no-ff` merge `3eb5f7e` to `main`, annotated tag `v1.7.0` on the merge commit.
   **Push of `main` + tag pending explicit approval.** Manual Windows QA
   (checklist below) was approved before release.
 - **Plan/ADR:** [`V1_7_IMPLEMENTATION_PLAN.md`](V1_7_IMPLEMENTATION_PLAN.md) ·

@@ -1,4 +1,4 @@
-# AGENTS.md — YTTranscript (v1.6.0)
+# AGENTS.md — YTTranscript (v1.7.0)
 
 Portable Windows 11 YouTube transcript + AI summary desktop app. This file is the first thing an agent should read; [`ROADMAP.md`](ROADMAP.md) is the canonical forward plan.
 
@@ -8,9 +8,9 @@ Portable Windows 11 YouTube transcript + AI summary desktop app. This file is th
 - **Entry point:** `src/main.py` → `web_app.run(argv)` in `src/web_app.py`.
 - **Bridge:** `src/ui_bridge.py` exposes the JS API via `window.pywebview.api`; the native window is kept private as `_window`.
 - **Serving:** PyWebView's built-in local HTTP server (`http_server=True`) serves the bundled `frontend/dist`; keep this path unless you re-verify frozen mode.
-- **Backend modules:** `config_manager`, `ytdlp_engine`, `caption_parser`, `exporters`, `summarizer`, `ai_providers`, `secret_vault`, `pdf_exporter`, `orchestration`, `library_index`, `prompt_manager`, `updater`, `error_log`, `secret_safety`.
+- **Backend modules:** `config_manager`, `ytdlp_engine`, `caption_parser`, `exporters`, `summarizer`, `ai_providers`, `secret_vault`, `pdf_exporter`, `orchestration`, `library_index`, `prompt_manager`, `updater`, `error_log`, `secret_safety`, `obsidian_exporter`, `notion_exporter`, `watchlist_manager`.
 - **Diagram engine (v1.4.0):** `diagram_skills`, `diagram_dispatcher`, `mermaid_to_flowchart`, `editorial_svg`, `flowchart_spec`, `flowchart_render`, and `diagram_family_{flow,hierarchy,structural,interaction,schema,quant}`.
-- **Artifacts:** v1.6.0 is released on `main` (merge `b1a15d3`, annotated tag `v1.6.0`); `v1.5.1`/`v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` are immutable.
+- **Artifacts:** v1.7.0 is released on `main` (merge `3eb5f7e`, annotated tag `v1.7.0`); `v1.6.0`/`v1.5.1`/`v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` are immutable.
 - **Full module map and data flow:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## 2. Removed legacy code
@@ -35,7 +35,7 @@ Portable Windows 11 YouTube transcript + AI summary desktop app. This file is th
 - **PDF diagram placement:** editorial fences are placed by the atomic single-cell table slot + `show_pdf_page` overlay (the heading and diagram share one row). `pymupdf.Story` rasterizes inline SVG, so never hand a diagram to Story. Legacy Mermaid PNG (`mermaid.ink` → `kroki.io` → styled code fallback) is only for unsupported/malformed blocks: one concise `[WARN]`, never fail the PDF on a diagram error.
 - **The dedicated preset is frozen:** `Editorial Flowchart` keeps `yt-flowchart-json`, `MAX_NODES = 9`, `MAX_DIAGRAMS = 2`, its repair rules and the zero-plugin Obsidian hybrid `.md`.
 - **`error.log`:** resolve at the portable root (never `_internal/`), create lazily on the first `[WARN]`/`[ERROR]`, sanitize every line, keep single-warning dedup.
-- **Tags are immutable:** never move, overwrite, or rebuild the `v1.6.0`/`v1.5.1`/`v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` tags or their release ZIPs; checksums must stay reproducible.
+- **Tags are immutable:** never move, overwrite, or rebuild the `v1.7.0`/`v1.6.0`/`v1.5.1`/`v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` tags or their release ZIPs; checksums must stay reproducible.
 
 ## 4. Commands (Windows 11)
 
@@ -93,4 +93,4 @@ py -3.12 scripts/package_portable.py
 
 ## 7. Next tasks
 
-See [`ROADMAP.md`](ROADMAP.md) and [`docs/V1_7_IMPLEMENTATION_PLAN.md`](docs/V1_7_IMPLEMENTATION_PLAN.md). v1.7.0 implementation is complete on `feat/v1.7.0-workflow-suite` (ADR 0010): Stage 1 (In-App Update Checker), Stage 2 (Obsidian & Notion Export, DPAPI `integration:notion` token) and Stage 3 (Watched Channels & Playlists Sync — `src/watchlist_manager.py`, `data/watchlist.json` gitignored/ZIP-excluded) are all done at 531/531 tests. Next: manual Windows QA for v1.7.0 (see `docs/HANDOFF.md` checkpoint), then version bump & release. No version bump, tag or push without explicit approval.
+See [`ROADMAP.md`](ROADMAP.md). v1.7.0 is released on `main` (workflow suite, ADR 0010: in-app update checker, Obsidian & Notion export with DPAPI `integration:notion` token, watched channels/playlists sync via `src/watchlist_manager.py` + `data/watchlist.json`); no milestone is scheduled. Pick the next item from the **deferred backlog** and write an ADR before implementing it. No version bump, tag or push without explicit approval.

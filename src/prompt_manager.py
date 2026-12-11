@@ -8,6 +8,7 @@ personal edits never pollute the repository. No API keys belong in this file.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -15,11 +16,16 @@ from config_manager import AI_PRESET_IDS, PROMPTS_PATH, atomic_write_text
 
 # Increment whenever built-in prompt text changes. Unmodified built-ins are
 # refreshed to the latest defaults; explicitly customized ones are preserved.
-BUILTIN_PROMPTS_VERSION = 7
+BUILTIN_PROMPTS_VERSION = 8
 
 # The flowchart preset is the only preset whose model output is structured
 # Flowchart JSON v1 instead of Markdown prose.
 FLOWCHART_PRESET_ID = "flowchart"
+
+# Meeting preset: minutes of meeting with PIC/Deadline action items.
+MEETING_PRESET_ID = "meeting_mom"
+MAX_PARTICIPANTS = 12
+MAX_PARTICIPANT_LEN = 60
 
 OUTPUT_LANGUAGE_RULE = (
     "TWO-RULE OUTPUT LANGUAGE POLICY (this overrides every other language "
@@ -127,6 +133,31 @@ Produce this structure:
 Use only information present in the transcript; mark anything ambiguous as unclear. Return only the finished playbook.""",
     ),
     _preset(
+        "meeting_mom",
+        "Minutes of Meeting (MoM)",
+        "MoM",
+        f"""You are a Minutes of Meeting (MoM) writer summarizing a meeting transcript.
+
+{OUTPUT_LANGUAGE_RULE}
+
+Produce this structure:
+1. Executive Summary — 2-4 sentences on the meeting's purpose, scope and outcome.
+2. Key Takeaways — 5-8 bullet points with the most important information, using [MM:SS] timestamp citations where useful.
+3. Key Decisions — every decision actually made, who made it when stated, and its rationale. Write "No decisions recorded" when the meeting made none.
+4. Action Items — a strict Markdown table with exactly these columns:
+   | Task | PIC / Owner | Deadline | Status/Notes |
+   |---|---|---|---|
+   One row per action. Use only owners and deadlines stated in the transcript; write "TBD" when the meeting did not assign one. Never invent a PIC, a date or a status.
+5. Open Questions & Risks — unresolved questions, blockers and risks raised, with the owning speaker when known.
+
+Speaker and participant rules:
+- Speaker turns may be labelled [Speaker 1], [Speaker 2], ...
+- When a PARTICIPANT LIST is provided below this structure, map a [Speaker N] label to a participant name ONLY when the dialogue clearly supports that mapping (self-introduction, direct address, or an unambiguous role).
+- Keep the [Speaker N] label whenever the evidence is weak. Never invent, guess or rotate participant names.
+
+Accuracy rules: use only information present in the transcript; never invent facts, numbers, decisions, owners or deadlines. If a detail is unclear, say so briefly instead of guessing. Return only the finished minutes.""",
+    ),
+    _preset(
         "flowchart",
         "Editorial Flowchart",
         "Flowchart",
@@ -180,6 +211,59 @@ def is_flowchart_preset(preset: Any) -> bool:
     """Return True for the flowchart preset id, given an id or preset dict."""
     preset_id = preset.get("id") if isinstance(preset, dict) else preset
     return str(preset_id or "").strip().lower() == FLOWCHART_PRESET_ID
+
+
+PARTICIPANT_SPLIT_RE = re.compile(r"[,;\n\r|]+")
+
+
+def normalize_participants(value: Any) -> list[str]:
+    """Normalize an optional participant list into clean, unique names.
+
+    Accepts a comma/semicolon/newline separated string or a list. Caps the
+    count and each name length so the prompt context stays bounded, and never
+    raises on odd input.
+    """
+    if value is None:
+        return []
+    raw_items: list[Any]
+    if isinstance(value, str):
+        raw_items = PARTICIPANT_SPLIT_RE.split(value)
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        raw_items = list(value)
+    else:
+        raw_items = [value]
+    names: list[str] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        name = " ".join(str(item or "").split())
+        if not name:
+            continue
+        name = name[:MAX_PARTICIPANT_LEN].strip()
+        if not name:
+            continue
+        key = name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        names.append(name)
+        if len(names) >= MAX_PARTICIPANTS:
+            break
+    return names
+
+
+def participant_context(value: Any) -> str:
+    """Prompt block mapping speaker labels to known names without inventing."""
+    names = normalize_participants(value)
+    if not names:
+        return ""
+    return (
+        "PARTICIPANT LIST (optional, provided by the user):\n"
+        + ", ".join(names)
+        + "\n\nMap a [Speaker N] label to one of these names only when the dialogue "
+        "clearly supports that mapping (self-introduction, direct address, or an "
+        "unambiguous role). Never invent, guess or rotate participant names; keep "
+        "the [Speaker N] label whenever the evidence is weak or ambiguous."
+    )
 
 
 def _normalize_presets(raw: Any) -> list[dict[str, str]]:

@@ -18,6 +18,7 @@ import { DocumentStudio } from "./views/DocumentStudio";
 import { ManualSummarize } from "./views/ManualSummarize";
 import { Watchlist } from "./views/Watchlist";
 import { SettingsModal } from "./views/SettingsModal";
+import { MeetingsMedia } from "./views/MeetingsMedia";
 
 type Theme = "dark" | "light";
 
@@ -218,6 +219,11 @@ export default function App() {
       setLogsExpanded(true);
     } else if (demo === "watchlist") {
       setView("watchlist");
+    } else if (demo === "meetings") {
+      setView("meetings");
+    } else if (demo === "meetingdoc") {
+      setSelectedId("path-weekly-sync");
+      setView("document");
     } else if (demo === "engine") {
       setSettingsSection("engine");
       setSettingsOpen(true);
@@ -359,6 +365,7 @@ export default function App() {
         }}
         onNewBatch={() => setView("batch")}
         onManual={() => setView("manual")}
+        onMeetings={() => setView("meetings")}
         onOpenPipeline={() => setView("pipeline")}
         onQueryChange={setQuery}
         onChannelChange={setChannel}
@@ -454,6 +461,21 @@ export default function App() {
                   setView("pipeline");
                 }}
                 onWatchlistChanged={setWatchlistNewCount}
+                onToast={notify}
+              />
+            ) : null}
+            {view === "meetings" ? (
+              <MeetingsMedia
+                bootstrap={bootstrap}
+                job={job}
+                onJobStarted={() => {
+                  setLogs([]);
+                  setView("pipeline");
+                }}
+                onOpenSettings={(section) => {
+                  setSettingsSection(section);
+                  setSettingsOpen(true);
+                }}
                 onToast={notify}
               />
             ) : null}

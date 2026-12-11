@@ -26,7 +26,7 @@ from ai_providers import (
     ResolvedProviderConfig,
 )
 from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN, atomic_write_text, normalize_config, resolve_output_dir
-from exporters import build_summary_path, discover_transcripts
+from exporters import build_summary_path, discover_transcripts, sanitize_component
 from flowchart_spec import (
     FlowchartSpecError,
     decode_flowchart_payload,
@@ -36,7 +36,12 @@ from flowchart_spec import (
     flowchart_markdown,
     parse_flowcharts,
 )
-from prompt_manager import OUTPUT_LANGUAGE_RULE, is_flowchart_preset, load_presets
+from prompt_manager import (
+    OUTPUT_LANGUAGE_RULE,
+    is_flowchart_preset,
+    load_presets,
+    participant_context,
+)
 from secret_safety import sanitize as _scrub
 
 # Used when the caller supplies an unnormalized config or a custom limit.
@@ -48,6 +53,11 @@ TARGET_ENGLISH = "English"
 INDONESIAN_LANGUAGE_KEYS = {"id", "in", "indonesian"}
 CJK_RE = re.compile(r"[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 LATIN_RE = re.compile(r"[A-Za-z]")
+
+# Stage 3 media documents live one folder deeper than a channel:
+# Output/_Meetings/<event>/Transcript/<title>.md. Their summaries use the
+# short <title>_<preset>.md name inside the same event folder.
+MEDIA_SOURCE_TYPES = {"meeting", "local_media"}
 
 MAP_INSTRUCTION = (
     "You are summarizing ONE SEGMENT of a longer transcript. Preserve concrete "
@@ -117,6 +127,12 @@ class ParsedTranscript:
     thumbnail_rel_path: Optional[str]
     body_text: str
     language: str = ""
+    source_type: str = ""
+    participants: str = ""
+
+    @property
+    def is_media(self) -> bool:
+        return self.source_type in MEDIA_SOURCE_TYPES
 
 
 @dataclass
@@ -439,6 +455,8 @@ def parse_transcript_markdown(path: Path | str) -> ParsedTranscript:
     channel_dir = source.parent.parent if source.parent.name.lower() == "transcript" else source.parent
     channel = metadata.get("channel", "").strip() or channel_dir.name
     language = metadata.get("language", "").strip().strip("\"'").strip()
+    source_type = metadata.get("source_type", "").strip().strip("\"'").strip().lower()
+    participants = metadata.get("participants", "").strip().strip("\"'").strip()
 
     video_url = metadata.get("url", "").strip()
     video_id = metadata.get("video_id", "").strip()
@@ -469,6 +487,8 @@ def parse_transcript_markdown(path: Path | str) -> ParsedTranscript:
         thumbnail_rel_path=thumbnail_rel_path,
         body_text=body_text,
         language=language,
+        source_type=source_type,
+        participants=participants,
     )
 
 
@@ -549,11 +569,15 @@ def _system_prompt(
     custom_prompt: str | None,
     language: str = "",
     diagram_plan: list[dict[str, str]] | None = None,
+    participants: Any = None,
 ) -> str:
     base = custom_prompt.strip() if custom_prompt and custom_prompt.strip() else preset["system_prompt"]
     prompt = base + _language_block(language)
     if diagram_plan is not None:
         prompt += _diagram_plan_block(diagram_plan)
+    people_block = participant_context(participants)
+    if people_block:
+        prompt += "\n\n" + people_block
     return prompt
 
 
@@ -917,12 +941,43 @@ def _summary_markdown(parsed: ParsedTranscript, preset: dict[str, str], body: st
     ]
     if parsed.video_url:
         header.append(f"- **Source URL:** {parsed.video_url}")
+    if parsed.is_media:
+        header.append(f"- **Mode:** {'Meeting' if parsed.source_type == 'meeting' else 'Local Media'}")
+        if parsed.participants:
+            header.append(f"- **Participants:** {parsed.participants}")
     header.append(f"- **Preset:** {preset['name']} [{preset['file_tag']}]")
     header.append("")
     if parsed.thumbnail_rel_path:
         header.extend([f"![Thumbnail]({parsed.thumbnail_rel_path})", ""])
     header.extend(["---", "", body.strip(), ""])
     return "\n".join(header)
+
+
+def _summary_target(
+    parsed: ParsedTranscript,
+    config: dict[str, Any],
+    preset: dict[str, str],
+) -> Path:
+    """Resolve the summary path for a YouTube transcript or a media event.
+
+    Media documents reuse the event folder (``_Meetings/<event>/Summary``) and
+    a short ``<title>_<preset>.md`` name, per the Stage 3 output convention.
+    """
+    if not parsed.is_media:
+        return build_summary_path(
+            resolve_output_dir(config),
+            parsed.channel,
+            parsed.date_str,
+            parsed.title,
+            preset["file_tag"],
+        )
+    safe_title = sanitize_component(parsed.title, fallback="Untitled")
+    safe_preset = sanitize_component(
+        preset.get("id") or preset.get("file_tag") or "preset",
+        fallback="preset",
+        max_len=40,
+    )
+    return parsed.channel_dir / "Summary" / f"{safe_title}_{safe_preset}.md"
 
 
 def _flowchart_mermaid_body(body: str) -> str:
@@ -953,6 +1008,7 @@ def summarize_file(
     log_cb: Callable[[str], None] | None = None,
     cancel_event: Any = None,
     visual_planner: bool | None = None,
+    participants: Any = None,
 ) -> SummaryResult:
     """Summarize one transcript. Never leaves a partial file on error/cancel.
 
@@ -1000,14 +1056,12 @@ def summarize_file(
         _emit(log_cb, message, api_key)
         return result("error", None, 0, message)
 
-    root = resolve_output_dir(normalized)
-    target = build_summary_path(
-        root,
-        parsed.channel,
-        parsed.date_str,
-        parsed.title,
-        preset_tag,
-    )
+    # Media transcripts carry their participant list in the frontmatter, so a
+    # later Document Studio re-summary keeps the same context automatically.
+    if participants is None and parsed.participants:
+        participants = parsed.participants
+
+    target = _summary_target(parsed, normalized, preset)
 
     # Skip BEFORE any HTTP request — different tags never collide.
     if target.exists() and not should_overwrite:
@@ -1039,7 +1093,7 @@ def summarize_file(
                 _emit(progress_cb, "Generating editorial flowchart...", api_key)
                 body = _chat_flowchart_with_retry(
                     endpoint, api_key, model,
-                    _system_prompt(preset, custom_prompt, parsed.language),
+                    _system_prompt(preset, custom_prompt, parsed.language, participants=participants),
                     parsed.body_text,
                     language=parsed.language,
                     cancel_event=cancel_event,
@@ -1061,7 +1115,7 @@ def summarize_file(
                     )
                 body = _chat_with_language_retry(
                     endpoint, api_key, model,
-                    _system_prompt(preset, custom_prompt, parsed.language, diagram_plan),
+                    _system_prompt(preset, custom_prompt, parsed.language, diagram_plan, participants=participants),
                     parsed.body_text,
                     language=parsed.language,
                     cancel_event=cancel_event,
@@ -1085,7 +1139,7 @@ def summarize_file(
                     )
                 else:
                     map_prompt = (
-                        _system_prompt(preset, custom_prompt, parsed.language)
+                        _system_prompt(preset, custom_prompt, parsed.language, participants=participants)
                         + "\n\n" + MAP_INSTRUCTION
                     )
                 map_summaries.append(
@@ -1107,7 +1161,7 @@ def summarize_file(
                 )
             else:
                 reduce_notes_system = (
-                    _system_prompt(preset, custom_prompt, parsed.language)
+                    _system_prompt(preset, custom_prompt, parsed.language, participants=participants)
                     + "\n\n" + REDUCE_INSTRUCTION
                 )
             # Bounded hierarchical reduce (max 2 extra levels) for extreme length.
@@ -1130,7 +1184,7 @@ def summarize_file(
                 _emit(progress_cb, "Synthesizing final flowchart...", api_key)
                 body = _chat_flowchart_with_retry(
                     endpoint, api_key, model,
-                    _system_prompt(preset, custom_prompt, parsed.language)
+                    _system_prompt(preset, custom_prompt, parsed.language, participants=participants)
                     + "\n\n" + REDUCE_INSTRUCTION,
                     "Design the final editorial flowchart from these segment "
                     f"notes:\n\n{combined}",
@@ -1154,7 +1208,7 @@ def summarize_file(
                     )
                 body = _chat_with_language_retry(
                     endpoint, api_key, model,
-                    _system_prompt(preset, custom_prompt, parsed.language, diagram_plan)
+                    _system_prompt(preset, custom_prompt, parsed.language, diagram_plan, participants=participants)
                     + "\n\n" + REDUCE_INSTRUCTION,
                     f"Synthesize these segment summaries into the final document:\n\n{combined}",
                     language=parsed.language,
@@ -1201,6 +1255,7 @@ def summarize_paths(
     log_cb: Callable[[str], None] | None = None,
     cancel_event: Any = None,
     visual_planner: bool | None = None,
+    participants: Any = None,
 ) -> list[SummaryResult]:
     """Batch entry point for Tab 3: discover files, then summarize sequentially."""
     paths = discover_transcripts(inputs)
@@ -1221,6 +1276,7 @@ def summarize_paths(
                 path, config, preset_key=preset_key, custom_prompt=custom_prompt,
                 overwrite=overwrite, progress_cb=progress_cb, log_cb=log_cb,
                 cancel_event=cancel_event, visual_planner=visual_planner,
+                participants=participants,
             )
         )
     return results

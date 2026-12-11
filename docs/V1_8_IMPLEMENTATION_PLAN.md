@@ -6,7 +6,7 @@
 stages → issues **#2** (Stage 1), **#3** (Stage 2), **#4** (Stage 3), **#5** (Stage 4);
 Phase B → **#6**, Phase C → **#7**. Project board:
 *YTTranscript Super App Roadmap* (`https://github.com/users/wparclabs-bit/projects/3`).
-**Baseline:** 531/531 at branch cut; **571/571** after Stage 1; **613/613** after Stage 2; `npm run typecheck` + `npm run build` PASS.
+**Baseline:** 531/531 at branch cut; **571/571** after Stage 1; **613/613** after Stage 2; **672/672** after Stage 3; `npm run typecheck` + `npm run build` PASS.
 
 Status markers: `[ ]` todo · `[IN PROGRESS]` · `[DONE]`.
 One stage per session; update this file, `docs/PROGRESS.md`, `docs/HANDOFF.md`
@@ -198,36 +198,86 @@ Issue **#3**. Architecture: ADR 0011 §2–§5.
 
 ---
 
-## Stage 3 — YouTube no-caption fallback, meeting/local intake, `meeting_mom` — `[ ]`
+## Stage 3 — YouTube no-caption fallback, meeting/local intake, `meeting_mom` — `[DONE]`
 
 Issue **#4**. Architecture: ADR 0011 §5–§6.
 
 ### Backend
 
-- [ ] `src/ytdlp_engine.py`: audio-only download path for no-caption videos
-      (anti-429 flags preserved; never bypass the queue policy).
-- [ ] `src/meeting_intake.py` (new): local media discovery/validation, title and
-      date resolution, output routing:
-      `Output/_Meetings/<YYYY-MM-DD_Title>/`, `Output/_LocalMedia/<Title>/`.
-- [ ] `src/prompt_manager.py`: built-in `meeting_mom` preset (versioned prompt
-      refresh), optional Participant List context, ADR 0006 language policy.
-- [ ] `src/exporters.py` / `src/summarizer.py`: meeting metadata frontmatter
-      (source type, participants, duration, speakers) compatible with Document
-      Studio, HTML/PDF, Obsidian and Notion.
+- [x] `src/ytdlp_engine.py`: `download_audio_only()` (`-f bestaudio/best`,
+      anti-429 flags + cookies preserved, largest written media file).
+- [x] `src/meeting_intake.py` (new): media validation (10 extensions, empty/
+      too-large guards), mode resolution, title cleaning, output routing
+      (`Output/_Meetings/<YYYY-MM-DD_Title>/`, `Output/_LocalMedia/<Title>/`,
+      `Transcript/` + `Summary/` + `assets/`), ffmpeg-aware `prepare_audio()`
+      (voice extract + chunk when installed; ≤18 MB native `.mp3`/`.m4a`/`.wav`
+      passthrough otherwise, else "Settings → Engine"), and
+      `render_stt_transcript_markdown()` with a YAML/metadata header
+      (Title, Date, Mode, Participants, STT provider/model, Duration, source).
+- [x] `src/prompt_manager.py`: `meeting_mom` preset (`Minutes of Meeting (MoM)`,
+      tag `MoM`; Executive Summary, Key Takeaways, Key Decisions, Action Items
+      table `Task | PIC / Owner | Deadline | Status/Notes`, Open Questions &
+      Risks), `BUILTIN_PROMPTS_VERSION = 8`, participant normalization/context
+      (≤12 names, ≤60 chars; map `[Speaker N]` only with dialogue evidence).
+- [x] `src/summarizer.py`: `participants` plumbing (explicit arg, otherwise
+      transcript frontmatter), media-aware summary target
+      `<SafeTitle>_<preset>.md` inside the event folder, Participants/Mode lines
+      in the summary header.
+- [x] `src/orchestration.py`: `transcribe_video_fallback()` (Gemini direct URL
+      → audio download + chunked STT, archive, temp cleanup, resume warnings),
+      `transcribe_media_source()`, `run_media_pipeline()` with ordered progress
+      (extract → transcribe → save → summarize → export), warn-only exports.
+- [x] `src/exporters.py` / `src/library_index.py`: event-folder discovery and
+      scanner support; summaries attach by `<Title>_<preset>`; HTML/PDF/
+      Obsidian/Notion need no `video_id`/`source_url`.
 
 ### Bridge & frontend
 
-- [ ] `UiBridge`: `pick_media_files`, `start_meeting_transcription`,
-      participant-context plumbing; `meeting` job events.
-- [ ] New intake surface/panel (meeting or local media), preset selection,
-      participant list, progress + result folder.
-- [ ] Mock parity (`?demo=meeting`).
+- [x] `UiBridge`: `pick_media_file()` (native `OPEN_DIALOG`), `start_media_job`
+      under the `"media"` single-job lock, media progress → stage mapping,
+      `result_dir`/`result_path`, `library_updated`; `auto_transcribe_no_caption`
+      fallback in `_run_download` (caption path untouched).
+- [x] `MeetingsMedia` view (mode switch, native picker, title/participants/
+      preset/auto-summarize, pre-flight STT + ffmpeg strip with Settings links,
+      Transcribe & Summarize / Transcribe Only), Rail nav, media stepper in
+      Live Pipeline, Settings → Transcription toggle.
+- [x] Mock parity (`?demo=meetings`, `?demo=meetingdoc`) and a mock meeting
+      library item with a MoM summary.
 
 ### Tests & verification
 
-- [ ] No-caption fallback, caption-path unchanged regression, routing,
-      `meeting_mom` structure/language, end-to-end two-hour fixture (mocked STT).
-- [ ] Gates: all four.
+- [x] 59 new tests across `tests/test_meeting_pipeline.py` (wiring, routing,
+      fallback A/B, missing keys, cleanup, participants, Library/exports) and
+      `tests/test_stt_engine.py` (nova-3 `language_hint`, adapter scrub
+      boundary), plus updated preset/contract counts.
+- [x] Gates: `py_compile`; **672/672** unittest; `npm run typecheck` +
+      `npm run build`; real smoke `mode:"real", ready:true, version:"1.7.0",
+      presets:7, configKeys:41, errors:[]`, no `error.log`; Dark + Light visual
+      audit of Meetings & Media, Rail and a `_Meetings` MoM in Document Studio.
+
+**Stage 3 completion notes (2026-12-12):**
+
+- Files created: `src/meeting_intake.py`, `tests/test_meeting_pipeline.py`,
+  `frontend/src/views/MeetingsMedia.tsx`.
+- Files modified: `src/{config_manager,prompt_manager,summarizer,orchestration,
+  ytdlp_engine,exporters,library_index,ui_bridge,stt_engine}.py`,
+  `frontend/src/{App.tsx,components/Rail.tsx,lib/{types,bridge,mockData,
+  mockBridge}.ts,views/{LivePipeline,SettingsModal}.tsx}`,
+  `tests/{test_stt_engine,test_caption_selection,test_flowchart_summarizer,
+  test_stage_a,test_stage_v12_integration}.py`, `docs/{PROGRESS,HANDOFF,
+  ARCHITECTURE}.md`, `ROADMAP.md`, `README.md`, `AGENTS.md`,
+  `frontend/README.md`.
+- Gemini direct URL is skipped when a cookies file is configured (private auth
+  cannot be delegated), and any direct failure logs one `[WARN]` then falls
+  back to the audio download path. A missing STT key skips the video with a
+  single actionable `Settings → Transcription` warning. Partial 429 runs keep
+  `data/stt_checkpoints/` and the temp audio for resume; completed runs delete
+  the temp workspace when `stt_delete_temp_audio` is on.
+- Summaries for media documents are named `<SafeTitle>_<preset>.md` inside
+  `_Meetings/<event>/Summary/` (spec) and attach to their transcript in the
+  scanner by title prefix, so Studio/PDF/HTML/Obsidian/Notion stay first-class
+  with an empty `video_id`/`source_url`.
+- No version bump, tag or push.
 
 ---
 

@@ -392,6 +392,27 @@ def _http_error(status: int, response: Any, api_key: str) -> SttError:
     return SttRequestError(message, status)
 
 
+def _scrubbed_error(exc: SttError, api_key: str) -> SttError:
+    """Re-wrap an adapter error with exact-value key scrubbing.
+
+    Some provider keys (Deepgram / Speechmatics / AssemblyAI shapes) match no
+    token pattern in ``secret_safety``, so a raised message that embeds the
+    active key can only be redacted by exact value. This boundary applies to
+    every adapter, including any future one, and never keeps the original
+    exception as ``__cause__`` (a traceback would print the raw message).
+    """
+    if isinstance(exc, SttPartialError):
+        return exc
+    message = sanitize(exc, api_key, extra_secrets=[api_key])
+    if isinstance(exc, SttRequestError):
+        return SttRequestError(message, exc.status_code)
+    if isinstance(exc, SttAuthError):
+        return SttAuthError(message)
+    if isinstance(exc, SttRateLimitError):
+        return SttRateLimitError(message)
+    return SttError(message)
+
+
 def _request_with_retry(
     method: str,
     url: str,
@@ -996,16 +1017,21 @@ def _transcribe_deepgram(
     diarize: bool,
     timeout: Any = TIMEOUT,
 ) -> ChunkTranscript:
-    query = {
-        "model": model or "nova-3",
+    resolved_model = model or "nova-3"
+    query: dict[str, Any] = {
+        "model": resolved_model,
         "language": _deepgram_language(language),
         "diarize": "true" if diarize else "false",
         "smart_format": "true",
         "utterances": "true",
     }
+    # nova-3 code-switching: ``language=multi`` alone does not bias the decoder,
+    # so Indonesian–English meetings get explicit repeated hints.
+    if resolved_model == "nova-3" and language == "id_en":
+        query["language_hint"] = ["id", "en"]
     response = _request_with_retry(
         "POST",
-        f"{DEEPGRAM_LISTEN_URL}?{urlencode(query)}",
+        f"{DEEPGRAM_LISTEN_URL}?{urlencode(query, doseq=True)}",
         api_key=api_key,
         headers={
             "Authorization": f"Token {api_key}",
@@ -1151,25 +1177,28 @@ def _transcribe_chunk(
     model = requested_model if MODEL_RE.fullmatch(requested_model) else DEFAULT_MODELS[provider]
     audio_path = Path(chunk.path)
     duration = float(getattr(chunk, "duration_sec", 0.0) or 0.0)
-    if provider == "gemini":
-        return _transcribe_gemini(
-            audio_path, api_key=api_key, model=model, language=language,
-            diarize=diarize, duration_sec=duration, timeout=timeout,
-        )
-    if provider == "speechmatics":
-        return _transcribe_speechmatics(
-            audio_path, api_key=api_key, model=model, language=language,
-            diarize=diarize, region=region, timeout=timeout,
-        )
-    if provider == "deepgram":
-        return _transcribe_deepgram(
+    try:
+        if provider == "gemini":
+            return _transcribe_gemini(
+                audio_path, api_key=api_key, model=model, language=language,
+                diarize=diarize, duration_sec=duration, timeout=timeout,
+            )
+        if provider == "speechmatics":
+            return _transcribe_speechmatics(
+                audio_path, api_key=api_key, model=model, language=language,
+                diarize=diarize, region=region, timeout=timeout,
+            )
+        if provider == "deepgram":
+            return _transcribe_deepgram(
+                audio_path, api_key=api_key, model=model, language=language,
+                diarize=diarize, timeout=timeout,
+            )
+        return _transcribe_assemblyai(
             audio_path, api_key=api_key, model=model, language=language,
             diarize=diarize, timeout=timeout,
         )
-    return _transcribe_assemblyai(
-        audio_path, api_key=api_key, model=model, language=language,
-        diarize=diarize, timeout=timeout,
-    )
+    except SttError as exc:
+        raise _scrubbed_error(exc, api_key) from None
 
 
 def transcribe_chunk(provider: str, audio_path: Path | str, **kwargs: Any) -> ChunkTranscript:

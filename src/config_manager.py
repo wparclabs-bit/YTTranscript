@@ -21,7 +21,7 @@ APP_FOLDER_NAME = "YTTranscript"
 
 HARD_MAX_BATCH = 10
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
-AI_PRESET_IDS = ("exhaustive", "brief", "study", "sop", "flowchart", "custom")
+AI_PRESET_IDS = ("exhaustive", "brief", "study", "sop", "meeting_mom", "flowchart", "custom")
 AI_CHUNK_MIN = 8000
 AI_CHUNK_MAX = 120000
 
@@ -155,6 +155,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "stt_chunk_minutes": STT_DEFAULT_CHUNK_MINUTES,
     "stt_reuse_gemini_ai_key": True,
     "stt_delete_temp_audio": True,
+    # v1.8.0 Stage 3 (ADR 0011 §5): when a YouTube video has no usable caption
+    # track, fall back to cloud STT instead of skipping it.
+    "auto_transcribe_no_caption": True,
 }
 
 
@@ -442,7 +445,7 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
         config["max_batch_size"] = HARD_MAX_BATCH
         warnings.append(f"max_batch_size exceeded the hard cap of {HARD_MAX_BATCH}; clamped")
 
-    for key in ("use_archive", "strip_non_speech", "ai_auto_summarize", "ai_export_pdf", "ai_export_html", "ai_overwrite_existing", "app_update_check_on_startup", "obsidian_auto_export", "notion_auto_export", "stt_diarize", "stt_reuse_gemini_ai_key", "stt_delete_temp_audio"):
+    for key in ("use_archive", "strip_non_speech", "ai_auto_summarize", "ai_export_pdf", "ai_export_html", "ai_overwrite_existing", "app_update_check_on_startup", "obsidian_auto_export", "notion_auto_export", "stt_diarize", "stt_reuse_gemini_ai_key", "stt_delete_temp_audio", "auto_transcribe_no_caption"):
         value = config[key]
         if isinstance(value, bool):
             continue

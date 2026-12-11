@@ -6,6 +6,7 @@ import {
   DOCUMENTS,
   LIBRARY_ITEMS,
   MOCK_FFMPEG_STATUS,
+  MOCK_MEDIA_FILE,
   MOCK_STT_KEY_STATUSES,
   MOCK_TRANSCRIPTS,
   PRESETS,
@@ -30,6 +31,9 @@ import type {
   LogEvent,
   MermaidEditorialBatch,
   MermaidEditorialRender,
+  MediaFileInfo,
+  MediaJobPayload,
+  MediaJobResult,
   NotionConnectionPayload,
   NotionConnectionResult,
   NotionExportResult,
@@ -1237,6 +1241,90 @@ export class MockBridge implements Bridge {
       this.activeJob = null;
     })();
     return ok({ started: true });
+  }
+
+  async pick_media_file(): Promise<Envelope<MediaFileInfo | null>> {
+    await delay(140);
+    return ok(clone(MOCK_MEDIA_FILE));
+  }
+
+  async start_media_job(payload: MediaJobPayload): Promise<Envelope<MediaJobResult>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    if (!payload?.file_path) return err("Choose an audio or video file first");
+    const mode = payload.mode === "local_media" ? "local_media" : "meeting";
+    const title = (payload.title || "Weekly Sync Ops Review").trim();
+    const root = "D:\\WingAI\\Projects\\YT-Transcript\\Output";
+    const documentDir =
+      mode === "meeting"
+        ? `${root}\\_Meetings\\2026-12-12_${title}`
+        : `${root}\\_LocalMedia\\${title}`;
+    this.activeJob = "media";
+    this.cancelled = false;
+    this.paused = false;
+    const token = ++this.jobToken;
+    this.log(
+      "STT",
+      "media",
+      `${mode === "meeting" ? "Meeting" : "Local media"} intake: ${title} (${payload.auto_summarize === false ? "transcribe only" : "transcribe + summarize"}).`,
+    );
+    void this.runMedia(token, title, documentDir, mode);
+    return ok({ started: true, title, mode, document_dir: documentDir });
+  }
+
+  private async runMedia(
+    token: number,
+    title: string,
+    documentDir: string,
+    mode: "meeting" | "local_media",
+  ): Promise<void> {
+    const steps: Array<[string, string, number, string]> = [
+      ["extracting_audio", "Extracting audio", 0.12, "Normalizing to mono 16 kHz voice audio."],
+      ["transcribing", "Transcribing audio", 0.34, "Transcribing chunk 1/2 with Gemini…"],
+      ["transcribing", "Transcribing audio", 0.52, "Transcribing chunk 2/2 with Gemini…"],
+      ["saving_transcript", "Saving transcript", 0.64, "Transcript saved with metadata header."],
+      ["summarizing", "Summarizing", 0.82, "Minutes of Meeting (MoM) summary written."],
+      ["exporting_pdf", "Exporting", 0.94, "Building the PDF export."],
+      ["done", "Done", 1, "Library updated."],
+    ];
+    for (const [stage, label, progress, message] of steps) {
+      if (token !== this.jobToken) return;
+      if (this.cancelled) {
+        this.jobState({
+          job: "media", status: "cancelled", stage: "cancelled", stage_label: "Cancelled",
+          total: 1, current_title: title,
+          counts: { success: 0, skipped: 0, failed: 0, cancelled: 1 },
+        });
+        this.log("WARN", "media", "Media job cancelled.");
+        this.activeJob = null;
+        return;
+      }
+      this.jobState({
+        job: "media",
+        status: stage === "done" ? "done" : "running",
+        total: 1,
+        active_index: stage === "done" ? 1 : 0,
+        current_title: title,
+        stage,
+        stage_label: label,
+        progress,
+        counts: { success: stage === "done" ? 1 : 0, skipped: 0, failed: 0, cancelled: 0 },
+        ...(stage === "done"
+          ? {
+              result_dir: documentDir,
+              result_path: `${documentDir}\\Transcript\\${title}.md`,
+            }
+          : {}),
+      });
+      this.log(stage === "done" ? "OK" : stage === "exporting_pdf" ? "AI" : "STT", "media", message);
+      await delay(620);
+    }
+    this.log(
+      "OK",
+      "media",
+      `${mode === "meeting" ? "Meeting" : "Local media"} complete: ${title}.`,
+    );
+    this.emit("library_updated", { reason: "media" });
+    this.activeJob = null;
   }
 
   async set_stt_api_key(provider: SttProvider, apiKey: string): Promise<Envelope<SttKeyResult>> {

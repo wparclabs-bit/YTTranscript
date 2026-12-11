@@ -81,7 +81,53 @@
 
 ---
 
-## v1.8.0 Stage 2 checkpoint — DONE (2026-12-12, current)
+## v1.8.0 Stage 3 checkpoint — DONE (2026-12-12, current)
+
+- **Branch:** `feat/v1.8.0-audio-meeting-suite` (Stage 2 commit `a8e41b9`).
+  **No version bump, tag or push.**
+- **Plan:** [`V1_8_IMPLEMENTATION_PLAN.md`](V1_8_IMPLEMENTATION_PLAN.md) Stage 3
+  `[DONE]` · ADR 0011 §5–§6 · [`ARCHITECTURE.md`](ARCHITECTURE.md) §15.
+- **New backend:** `src/meeting_intake.py` — validate the 10 extensions, clean
+  titles, route `Output/_Meetings/<YYYY-MM-DD_Title>/` and
+  `Output/_LocalMedia/<Title>/` with `Transcript/` + `Summary/` + `assets/`,
+  `prepare_audio()` (ffmpeg voice extract + chunk; ≤18 MB native
+  `.mp3`/`.m4a`/`.wav` passthrough otherwise → Settings → Engine), and an STT
+  transcript renderer whose frontmatter carries Title/Date/Mode/Participants/
+  STT model/Duration/source so Studio can re-summarize without re-running STT.
+- **YouTube fallback:** `ytdlp_engine.download_audio_only` (`-f bestaudio/best`,
+  anti-429 + cookies) and `orchestration.transcribe_video_fallback` — Gemini
+  public-URL direct first (skipped with cookies), one warn then audio download
+  + chunked STT, archive append, existing auto-summary/export flow, temp
+  cleanup on completion and checkpoint/audio retention on partial 429.
+- **Preset/context:** `meeting_mom` (Executive Summary, Key Takeaways, Key
+  Decisions, `Task | PIC / Owner | Deadline | Status/Notes` table, Open
+  Questions & Risks), prompt version 8; participant normalization (≤12) with
+  strict no-hallucination mapping instructions; `summarize_file(participants=)`
+  and frontmatter reuse.
+- **Routing/parity:** media summaries use `Summary/<SafeTitle>_<preset>.md`;
+  the Library scanner treats `_Meetings`/`_LocalMedia` children as document
+  groups, `discover_transcripts` walks the deeper layout, and HTML/PDF/
+  Obsidian/Notion are covered with empty `video_id`/`source_url`.
+- **Bridge/UI:** `pick_media_file` (native dialog), `start_media_job` under the
+  `"media"` lock, five-stage media stepper in Live Pipeline, new **Meetings &
+  Media** view + Rail nav, `auto_transcribe_no_caption` toggle in Settings →
+  Transcription, mock parity (`?demo=meetings`, `?demo=meetingdoc`).
+- **Security:** exact-value STT error scrubbing at the adapter boundary;
+  Deepgram `nova-3` + `id_en` sends `language_hint=id&language_hint=en` with
+  `language=multi`. No key reaches config/logs/events.
+- **Verification:** `py_compile` OK; **672/672** backend tests (59 new);
+  `npm run typecheck` + `npm run build` PASS; real smoke `mode:"real",
+  ready:true, version:"1.7.0", presets:7, configKeys:41, errors:[]`, no
+  `error.log`; Dark + Light visual audit of Meetings & Media, Rail and a
+  `_Meetings` MoM in Document Studio, plus the media stepper and Settings
+  toggle.
+- **Next:** Stage 4 — manual Windows 11 QA, packaging audit (no `ffmpeg.exe`,
+  `stt_checkpoints`, `audio_tmp`), version bump + release chain and tag
+  `v1.8.0`, only with explicit approval (issue #5).
+
+---
+
+## v1.8.0 Stage 2 checkpoint — DONE (2026-12-12)
 
 - **Branch:** `feat/v1.8.0-audio-meeting-suite` (Stage 1 commit `1507101`,
   from clean `main` @ `04c74d5`, v1.7.0). **No version bump, tag or push.**

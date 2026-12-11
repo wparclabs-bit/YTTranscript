@@ -80,6 +80,8 @@ export type Config = {
   stt_chunk_minutes: number;
   stt_reuse_gemini_ai_key: boolean;
   stt_delete_temp_audio: boolean;
+  /** v1.8.0 Stage 3: transcribe YouTube videos that have no captions. */
+  auto_transcribe_no_caption: boolean;
 };
 
 export type SttProvider = "gemini" | "speechmatics" | "deepgram" | "assemblyai";
@@ -177,6 +179,34 @@ export type FfmpegStatus = {
   path: string;
   version: string;
   can_install: boolean;
+};
+
+/** v1.8.0 Stage 3 meeting / local-media intake. */
+export type MediaMode = "meeting" | "local_media";
+
+export type MediaFileInfo = {
+  path: string;
+  name: string;
+  ext: string;
+  size_bytes: number;
+  title: string;
+};
+
+export type MediaJobPayload = {
+  file_path: string;
+  mode: MediaMode;
+  title?: string;
+  participants?: string;
+  preset_id?: string;
+  auto_summarize?: boolean;
+  provider_profile_id?: string;
+};
+
+export type MediaJobResult = {
+  started: boolean;
+  title: string;
+  mode: MediaMode;
+  document_dir: string;
 };
 
 export type Preset = {
@@ -527,6 +557,9 @@ export type Bridge = {
   update_ytdlp(): Promise<Envelope<{ started: boolean }>>;
   get_ffmpeg_status(): Promise<Envelope<FfmpegStatus>>;
   install_ffmpeg(): Promise<Envelope<{ started: boolean }>>;
+  /** Native OS file picker (PyWebView OPEN_DIALOG); null when cancelled. */
+  pick_media_file(): Promise<Envelope<MediaFileInfo | null>>;
+  start_media_job(payload: MediaJobPayload): Promise<Envelope<MediaJobResult>>;
   set_stt_api_key(provider: SttProvider, apiKey: string): Promise<Envelope<SttKeyResult>>;
   clear_stt_api_key(provider: SttProvider): Promise<Envelope<SttKeyResult>>;
   test_stt_connection(provider: SttProvider): Promise<Envelope<SttConnectionResult>>;
@@ -548,5 +581,5 @@ export type Bridge = {
   readonly mode: "real" | "mock";
 };
 
-export type ViewId = "batch" | "pipeline" | "document" | "manual" | "watchlist";
+export type ViewId = "batch" | "pipeline" | "document" | "manual" | "watchlist" | "meetings";
 export type SettingsSection = "ai" | "transcription" | "presets" | "engine" | "exports";

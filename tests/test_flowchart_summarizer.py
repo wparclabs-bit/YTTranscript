@@ -254,7 +254,10 @@ class FlowchartPresetTests(FlowchartTestBase):
         )
         presets = prompt_manager.load_presets()
         by_id = {item["id"]: item for item in presets}
-        self.assertEqual([item["id"] for item in presets[:6]], list(config_manager.AI_PRESET_IDS))
+        self.assertEqual(
+            [item["id"] for item in presets[: len(config_manager.AI_PRESET_IDS)]],
+            list(config_manager.AI_PRESET_IDS),
+        )
         self.assertEqual(by_id["flowchart"]["name"], "Editorial Flowchart")
         self.assertIn("Flowchart JSON v1", by_id["flowchart"]["system_prompt"])
         self.assertEqual(by_id["brief"]["system_prompt"], "CUSTOM BRIEF PROMPT")

@@ -1,4 +1,4 @@
-# ARCHITECTURE — YTTranscript (v1.7.0 released; v1.8.0 Phase A in progress)
+# ARCHITECTURE - YTTranscript (v1.7.0 released; v1.8.0 Phase A Stages 1-3 done)
 
 **Status:** v1.7.0 architecture, released on `main` (annotated tag `v1.7.0`), plus
 v1.8.0 Stage 1 (on-demand audio engine) and Stage 2 (cloud STT) on
@@ -40,7 +40,7 @@ YTTranscript.exe (PyInstaller onedir)
 | `src/web_app.py` | Window creation, loopback static server for `frontend/dist`, WebView2 profile at `data/webview/`, `--smoke` / `--dev-url` probes |
 | `src/ui_bridge.py` | The whole public API surface (see §6), job spawning, stage/event emission |
 | `src/config_manager.py` | `app_root()`, config schema + normalisation, `atomic_write_text`, archive, prompt/archive paths, temp cleanup |
-| `src/orchestration.py` | `JobController` single-job lock, cooldown windows, `run_post_download_ai` |
+| `src/orchestration.py` | `JobController` single-job lock, cooldown windows, `run_post_download_ai`; **v1.8.0 Stage 3:** `transcribe_video_fallback`, `transcribe_media_source`, `run_media_pipeline` |
 | `src/error_log.py` / `src/secret_safety.py` | Lazy, scrubbed `error.log`; API-key redaction used by every logger |
 
 ### Ingestion
@@ -49,7 +49,8 @@ YTTranscript.exe (PyInstaller onedir)
 |---|---|
 | `src/ytdlp_engine.py` | URL/playlist parsing, metadata, caption-track selection (manual → original automatic), `yt-dlp` invocation with anti-429 flags |
 | `src/audio_engine.py` | **v1.8.0 Stage 1 (ADR 0011):** on-demand `bin/ffmpeg.exe` sidecar (portable-first, PATH fallback, mirror download, ZipSlip guard, atomic replace), `ffmpeg -i` duration parsing (no ffprobe), voice-only mono 16 kHz extraction, long-meeting chunk splitting with exact offsets, temp-workspace cleanup |
-| `src/stt_engine.py` | **v1.8.0 Stage 2 (ADR 0011):** four pure-REST cloud STT adapters (Gemini inline/Files API/direct YouTube, Speechmatics batch v2, Deepgram nova-3 with utterance merging, AssemblyAI universal-2), uniform timestamped speaker segments/markdown, `Retry-After`/5xx backoff, inter-chunk throttle, atomic per-chunk checkpoints with resume, cheap connection probes |
+| `src/stt_engine.py` | **v1.8.0 Stage 2 (ADR 0011):** four pure-REST cloud STT adapters (Gemini inline/Files API/direct YouTube, Speechmatics batch v2, Deepgram nova-3 with utterance merging, AssemblyAI universal-2), uniform timestamped speaker segments/markdown, `Retry-After`/5xx backoff, inter-chunk throttle, atomic per-chunk checkpoints with resume, cheap connection probes; **Stage 3:** boundary exact-value error scrubbing + nova-3 `language_hint` |
+| `src/meeting_intake.py` | **v1.8.0 Stage 3 (ADR 0011 §5-§6):** media validation (10 extensions), title/mode resolution, `Output/_Meetings/` + `Output/_LocalMedia/` routing, ffmpeg-aware audio preparation with native passthrough, STT transcript renderer with metadata frontmatter |
 | `src/caption_parser.py` | json3/VTT parsing, non-speech stripping, chapter buckets, paragraph assembly, `[MM:SS]` helpers |
 | `src/exporters.py` | Transcript/summary path building (`_fitted_path`), Markdown rendering, thumbnail download, atomic `write_all`, `save_flowchart_svgs` |
 
@@ -57,11 +58,11 @@ YTTranscript.exe (PyInstaller onedir)
 
 | Module | Responsibility |
 |---|---|
-| `src/prompt_manager.py` | Six built-in presets (`BUILTIN_PROMPTS_VERSION = 7`), edit/reset/persist `data/prompts.json`, `is_flowchart_preset` |
-| `src/summarizer.py` | AI summary engine (language retry, Map-Reduce, **two-stage visual planner**, flowchart JSON retry); routes every call through the provider seam |
+| `src/prompt_manager.py` | Seven built-in presets (`BUILTIN_PROMPTS_VERSION = 8`), including **`meeting_mom`** (MoM + PIC/Deadline action table); edit/reset/persist `data/prompts.json`; participant normalization + prompt context |
+| `src/summarizer.py` | AI summary engine (language retry, Map-Reduce, **two-stage visual planner**, flowchart JSON retry); routes every call through the provider seam; **Stage 3:** participant context + media-aware summary targets (`<Title>_<preset>.md`) |
 | `src/ai_providers.py` | **ADR 0009 multi-provider seam:** `ResolvedProviderConfig` snapshot + native HTTP for `openai_compatible`, `anthropic` (`x-api-key`, `anthropic-version`) and `gemini` (`x-goog-api-key` header, never `?key=`), with the legacy retry/timeout/scrub policy. `summarizer._chat_completion` is the choke point (tests patch it) and delegates here |
 | `src/secret_vault.py` | **ADR 0009 DPAPI vault:** `data/secrets.dat` (JSON wrapper, atomic write); `crypt32.CryptProtectData` via `ctypes` (`CRYPTPROTECT_UI_FORBIDDEN`); hint stored outside ciphertext; statuses `configured`/`missing`/`locked_other_pc`; injectable cipher backend for tests |
-| `src/library_index.py` | Read-only library scan, document reads with output-root validation, thumbnail data URLs |
+| `src/library_index.py` | Read-only library scan (channel folders plus `_Meetings`/`_LocalMedia` event groups), document reads with output-root validation, thumbnail data URLs |
 
 ### Editorial diagram engine (v1.4.0)
 
@@ -96,7 +97,7 @@ YTTranscript.exe (PyInstaller onedir)
 | Path | Responsibility |
 |---|---|
 | `App.tsx` | Shell, theme, view routing, event subscription |
-| `views/NewBatch.tsx`, `views/LivePipeline.tsx`, `views/ManualSummarize.tsx`, `views/Watchlist.tsx`, `views/DocumentStudio.tsx`, `views/SettingsModal.tsx` | The six Studio surfaces (Watchlist added in v1.7.0 Stage 3) |
+| `views/NewBatch.tsx`, `views/LivePipeline.tsx`, `views/ManualSummarize.tsx`, `views/Watchlist.tsx`, `views/MeetingsMedia.tsx`, `views/DocumentStudio.tsx`, `views/SettingsModal.tsx` | The seven Studio surfaces (Meetings & Media added in v1.8.0 Stage 3) |
 | `components/MarkdownView.tsx` | Markdown renderer; routes `language-yt-flowchart-json` and `language-mermaid`; strips hybrid chrome |
 | `components/MermaidDiagram.tsx` | Editorial-first viewer: asks the bridge, falls back to bundled Mermaid (`mermaid@^11`) |
 | `components/FlowchartDiagram.tsx` | Dedicated `yt-flowchart-json` viewer |
@@ -220,7 +221,8 @@ fallback) only when the block is unsupported or malformed.
 | Shell / OS | `open_output_folder`, `open_result_folder`, `open_archive_file`, `open_path`, `reveal_in_explorer`, `open_external_url`, `read_clipboard`, `pick_url_txt_file`, `pick_cookies_file`, `pick_transcript_files`, `pick_transcript_folder` |
 | Maintenance | `update_ytdlp`, `clear_archive`, `emit`, `set_window`, `shutdown` |
 | Audio engine (v1.8.0) | `get_ffmpeg_status`, `install_ffmpeg` (runs under the same `"update"` engine lock as `update_ytdlp`; status also rides `get_bootstrap()` as `ffmpeg_status`) |
-| Cloud STT (v1.8.0) | `set_stt_api_key`, `clear_stt_api_key`, `test_stt_connection` (write-only; `stt_key_statuses` + STT config ride `get_bootstrap()`/`save_settings`; no transcription bridge/UI yet — Stage 3) |
+| Cloud STT (v1.8.0) | `set_stt_api_key`, `clear_stt_api_key`, `test_stt_connection` (write-only; `stt_key_statuses` + STT config ride `get_bootstrap()`/`save_settings`) |
+| Meetings & media (v1.8.0) | `pick_media_file` (native `OPEN_DIALOG`), `start_media_job(payload)` under the `"media"` single-job lock; progress rides `job_state` with `job:"media"` and the `extracting_audio → transcribing → saving_transcript → summarizing → exporting_*` stages |
 | App updates (v1.7.0) | `check_app_update`, `dismiss_app_update` (`open_external_url` is hardened: http(s) only, no embedded credentials/whitespace) |
 | Watchlist (v1.7.0) | `list_watchlist`, `add_watch_item`, `update_watch_item`, `delete_watch_item`, `dismiss_watch_videos`, `sync_watchlist(item_id?)` (sync synchronous under the `sync` job lock; state also rides `get_bootstrap()` as `watchlist`/`watchlist_new_count`) |
 
@@ -542,3 +544,65 @@ YouTube no-caption pipeline (Stage 3).
   version:"1.7.0", configKeys:40, errors:[]`, no `error.log`, no
   `data/stt_checkpoints/` at bootstrap; Dark + Light visual audit at
   1280×820. No version bump, tag or push.
+
+---
+
+## 15. Meeting / local-media intake & the no-caption fallback (ADR 0011, v1.8.0 Stage 3)
+
+Stage 3 connects the audio engine and the cloud STT adapters to the Library,
+without changing the YouTube caption path.
+
+- **Config:** `auto_transcribe_no_caption` (default `true`) joins the STT keys;
+  the safe bootstrap payload is now 41 fields (schema stays v2).
+- **YouTube fallback (`UiBridge._run_download`):** a video with a usable
+  caption track takes the unchanged `download_captions → parse → write_all`
+  path. Only `select_caption_track() is None` plus the toggle on enters
+  `orchestration.transcribe_video_fallback()`:
+  - **Path A:** Gemini + no cookies file → `transcribe_youtube_url_gemini`
+    (`fileData.fileUri`, zero download). Any `SttError` logs one `[WARN]` and
+    falls through.
+  - **Path B:** `ytdlp_engine.download_audio_only` (`-f bestaudio/best`,
+    anti-429 flags and cookies), voice extract + chunk, `transcribe_chunks`,
+    transcript save to `Output/<Channel>/Transcript/`, `append_archive`, then
+    the existing auto-summary and warn-only export hooks.
+  - A missing STT key skips the video with one actionable Settings →
+    Transcription warning. Finished runs delete the temp workspace
+    (`stt_delete_temp_audio`), partial runs keep it + the checkpoints.
+- **Local intake (`meeting_intake` + `orchestration.run_media_pipeline`):**
+  validate the file, resolve `meeting` vs `local_media`, route the event folder,
+  prepare audio (ffmpeg always extracts/chunks; without ffmpeg only a ≤18 MB
+  `.mp3`/`.m4a`/`.wav` passes through, otherwise Settings → Engine), transcribe,
+  save the transcript, optionally summarize, warn-only export. Progress order is
+  fixed and drives the media stepper.
+- **Output convention:** each event folder is a channel-shaped document group:
+
+  ```text
+  Output/_Meetings/<YYYY-MM-DD_Title>/
+  ├── Transcript/<Title>.md            # YAML: title/date/mode/participants/STT/duration
+  ├── Summary/<Title>_<preset>.md      # e.g. Weekly Sync_meeting_mom.md
+  └── assets/
+  ```
+
+  `library_index._document_groups` scans the event children, attaches summaries
+  by `<Title>_` prefix, and `exporters.discover_transcripts` accepts the deeper
+  `.../Transcript/*.md` layout. Documents with an empty `video_id`/`source_url`
+  export through HTML/PDF/Obsidian/Notion unchanged.
+- **Preset:** `meeting_mom` ("Minutes of Meeting (MoM)", tag `MoM`) with
+  Executive Summary, Key Takeaways, Key Decisions, an action-items table
+  (`Task | PIC / Owner | Deadline | Status/Notes`) and Open Questions & Risks.
+  `prompt_manager.normalize_participants` (≤12 names, ≤60 chars) and
+  `participant_context` instruct the model to map `[Speaker N]` only when the
+  dialogue supports it; the list also lives in the transcript frontmatter so a
+  later Studio re-summary reuses it.
+- **Frontend:** Rail → **Meetings & Media** (`views/MeetingsMedia.tsx`): mode
+  switch, native picker card, editable title, participants, preset, auto-summarize,
+  STT/ffmpeg readiness strip with Settings links, Transcribe & Summarize /
+  Transcribe Only. Live Pipeline has a five-stage media stepper; Settings →
+  Transcription exposes the no-caption toggle. Mock parity: `?demo=meetings`
+  and `?demo=meetingdoc`.
+- **Security:** adapter errors are re-wrapped with exact-value scrubbing at
+  `_transcribe_chunk` (Deepgram/Speechmatics/AssemblyAI keys match no token
+  pattern); Deepgram nova-3 + `id_en` sends repeated
+  `language_hint=id&language_hint=en` beside `language=multi`.
+- **Verification:** 672/672 backend tests (59 new), real smoke
+  `presets:7, configKeys:41, errors:[]`, no `error.log`; Dark + Light audits.

@@ -1,8 +1,8 @@
 # YTTranscript v1.7 — Portable YouTube Transcript & AI Summary Studio
 
-A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with optional PDF and HTML exports. v1.5 adds the **Editorial HTML Reader** (one self-contained, offline `.html` per summary with inline vector diagrams, a collapsible TOC, copy buttons and a light/dark toggle), **one-call batch diagram rendering** in the Studio, a unified Export menu with a `.md` + `.html` + `.pdf` bundle, and the five v1.4.0 diagram polish fixes. v1.4 completed the **Editorial Diagram Suite**: 18 diagram skills across six families, rendered as deterministic offline vector SVG in the Studio and as vector-native PDFs (0 raster images, selectable text), while the saved `.md` stays portable Mermaid. The dedicated Editorial Flowchart preset keeps its validated `yt-flowchart-json` path and zero-plugin Obsidian hybrid `.md`. The PyWebView + React Studio (warm editorial Dark/Light themes) and the portable backend are unchanged. Everything stays inside one folder you can copy, move, or share.
+A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with optional PDF and HTML exports. **v1.8.0 Phase A (in progress, Stages 1–3 done)** adds on-demand `ffmpeg.exe`, four cloud **speech-to-text** providers, a **YouTube no-caption fallback**, **meeting / local-media intake** to `Output/_Meetings/` and `Output/_LocalMedia/`, and the built-in **Minutes of Meeting (MoM)** preset. v1.5 adds the **Editorial HTML Reader** (one self-contained, offline `.html` per summary with inline vector diagrams, a collapsible TOC, copy buttons and a light/dark toggle), **one-call batch diagram rendering** in the Studio, a unified Export menu with a `.md` + `.html` + `.pdf` bundle, and the five v1.4.0 diagram polish fixes. v1.4 completed the **Editorial Diagram Suite**: 18 diagram skills across six families, rendered as deterministic offline vector SVG in the Studio and as vector-native PDFs (0 raster images, selectable text), while the saved `.md` stays portable Mermaid. The dedicated Editorial Flowchart preset keeps its validated `yt-flowchart-json` path and zero-plugin Obsidian hybrid `.md`. The PyWebView + React Studio (warm editorial Dark/Light themes) and the portable backend are unchanged. Everything stays inside one folder you can copy, move, or share.
 
-> **Release status - v1.7.0.** The workflow suite: an in-app update checker (GitHub Releases, never auto-installs), Obsidian & Notion export (Notion token only in the DPAPI vault, write-only), and watched channels/playlists sync (`data/watchlist.json`, metadata-only checks, downloads reuse the batch pipeline). v1.6.0 shipped on `main` (merge `b1a15d3`, annotated tag `v1.6.0`); v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1 and v1.3.0 shipped earlier; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
+> **Release status - v1.7.0.** The workflow suite: an in-app update checker (GitHub Releases, never auto-installs), Obsidian & Notion export (Notion token only in the DPAPI vault, write-only), and watched channels/playlists sync (`data/watchlist.json`, metadata-only checks, downloads reuse the batch pipeline). **v1.8.0 Phase A is on `feat/v1.8.0-audio-meeting-suite`: Stages 1–3 are done and awaiting Windows QA + release approval (no version bump yet).** v1.6.0 shipped on `main` (merge `b1a15d3`, annotated tag `v1.6.0`); v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1 and v1.3.0 shipped earlier; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
 > **Roadmap:** the deferred backlog is in [`ROADMAP.md`](ROADMAP.md). The shipped module map and data flow are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); decisions are in [`docs/adr/`](docs/adr/) (0010 covers the v1.7.0 workflow suite; 0009 covers multi-provider + DPAPI vault).
 
@@ -12,6 +12,14 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 - **Document Studio upgrades:** live theme-synced SVG cards, **Fit / 100%** zoom, **Copy JSON**, **Export SVG**, and self-contained **Export HTML** alongside the existing PDF export.
 - **Direct vector PDF:** SVG → PDF without rasterization, automatic A4 Portrait/Landscape sizing, one page per diagram (≈200 KB for a 9-node diagram, text selectable).
 - **Obsidian without plugins:** each summary is one hybrid `.md` with a deterministic Mermaid preview above a collapsed `yt-flowchart-json` source; the Studio shows only the live vector viewer.
+
+### v1.8.0 Phase A highlights (in progress, Stages 1–3 done)
+
+- **Cloud speech-to-text:** four pure-REST providers — Google Gemini, Speechmatics, Deepgram and AssemblyAI — with a write-only DPAPI key per provider (`stt:<provider>`), Indonesian–English code-switch defaults, optional diarization and long-meeting chunking with resumable checkpoints.
+- **Audio engine on demand:** Settings → Engine installs `bin/ffmpeg.exe` (never bundled in the ZIP). It powers voice-only 16 kHz extraction and 25-minute/18-MB chunking; a small native `.mp3`/`.m4a`/`.wav` can still be transcribed without it.
+- **YouTube no-caption fallback:** when a video has no usable caption track, public videos go straight to Gemini; everything else downloads audio only and runs the chunked STT pipeline. Videos with captions keep the fast caption path untouched.
+- **Meetings & Media:** Rail → **Meetings & Media** picks a local audio/video file through the native Windows dialog and writes `Output/_Meetings/<YYYY-MM-DD_Title>/` or `Output/_LocalMedia/<Title>/` — a transcript with metadata (mode, participants, STT model, duration) plus an optional summary. Re-summarize later in Document Studio without re-running STT.
+- **Minutes of Meeting (MoM):** the new `meeting_mom` preset produces Executive Summary, Key Takeaways, Key Decisions, an Action Items table with **PIC / Owner / Deadline / Status**, and Open Questions & Risks. An optional participant list is mapped to `[Speaker N]` labels only when the dialogue supports it — never invented.
 
 ### v1.7.0 highlights
 
@@ -50,8 +58,9 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 ## Requirements
 
 - Windows 11 (x64) with the system **Edge WebView2 Runtime** (preinstalled on Windows 11)
-- No administrator rights, no install, no `ffmpeg`, no Node.js runtime, no cloud service
-- Internet access for YouTube and, optionally, an OpenAI-compatible AI provider
+- No administrator rights, no install, no Node.js runtime, no cloud service
+- `ffmpeg.exe` is **optional and installed on demand** (Settings → Engine) for meeting/local-media extraction and chunking; the portable ZIP never bundles it
+- Internet access for YouTube and, optionally, an AI provider or a cloud STT provider
 - PDF export is **Pure-Python** (bundled PyMuPDF); the Studio UI is bundled locally
 
 ---
@@ -94,6 +103,19 @@ Output/<Channel>/
 - Each preset writes its own `[Tag]` filename, so different summaries never overwrite each other.
 - **Backward compatible:** v1.0 transcripts at `Output/<Channel>/*.md` are never moved or rewritten; the AI Summary tab finds both layouts and skips `Summary/` and `assets/`.
 
+Meeting and local-media intake uses the same document shape in its own roots:
+
+```text
+Output/_Meetings/<YYYY-MM-DD_Title>/
+├── Transcript/<Title>.md          # YAML: title/date/mode/participants/STT/duration
+├── Summary/<Title>_meeting_mom.md # optional (any preset)
+└── assets/
+
+Output/_LocalMedia/<Title>/         # same Transcript/ + Summary/ layout
+```
+
+The Library, Document Studio and every exporter treat each event folder like a channel, even though these documents have no `video_id` or `source_url`.
+
 ---
 
 ## 3. New Batch view
@@ -107,6 +129,18 @@ The Studio opens on **New Batch**. Paste YouTube URLs (videos, Shorts, playlists
 
 Each transcript is a clean `.md` with frontmatter, chapter headings, clickable `[MM:SS]` links, and a `## Verbatim Transcript` section. Plain-text and `.srt` files are not produced.
 
+### Meetings & Media (v1.8.0 Phase A)
+
+Rail → **Meetings & Media** turns a local recording into the same Library document shape:
+
+- Choose **Meeting (MoM)** or **Local Media**, then **Choose Audio / Video File** — the native Windows picker returns the real path (browser drag-and-drop cannot in PyWebView).
+- Supported: `.mp4`, `.mkv`, `.webm`, `.mov`, `.m4a`, `.mp3`, `.wav`, `.ogg`, `.opus`, `.flac`.
+- Set the title (auto-filled), an optional participant list in Meeting mode, the summary preset (defaults to **Minutes of Meeting (MoM)**) and **Auto-Summarize**.
+- The pre-flight strip shows the active STT provider, its key status and the audio-engine status, with one-click links to Settings → **Transcription** / **Engine**.
+- **Transcribe & Summarize** (or **Transcribe Only**) streams through the Live Pipeline: extract audio → transcribe chunk *N* / *M* → save transcript → summarize → export. The transcript is written before the summary, so a failed summary never costs the transcript and you can re-summarize in Document Studio later.
+
+When a YouTube video has **no caption track**, the download worker uses the same STT provider automatically (toggle in Settings → Transcription). Public videos are sent as a Gemini URL with zero download; other cases download audio only and chunk it. Videos with captions keep the existing fast path, and a missing STT key skips the video with an actionable warning instead of failing the batch.
+
 ---
 
 ## 4. Manual Summarize & Document Studio
@@ -119,6 +153,7 @@ Use **Manual Summarize** for transcript **File(s)** or a **Folder** (including l
 | Executive Brief | `[Brief]` | Core thesis, 3–5 key pillars, strategic implications, top 3 actions. |
 | Deep Study Notes | `[Study Notes]` | Concepts, mental models, examples, glossary, optional concept map. |
 | Actionable SOP / Playbook | `[SOP]` | Prerequisites, exact tools/commands, timestamped steps, verification checklist. |
+| Minutes of Meeting (MoM) | `[MoM]` | Executive Summary, Key Takeaways, Key Decisions, Action Items table (`Task \| PIC / Owner \| Deadline \| Status/Notes`), Open Questions & Risks; optional participant mapping. |
 | Editorial Flowchart | `[Flowchart]` | 1–2 validated Flowchart JSON diagrams (4–9 nodes, real decisions/branches) rendered as deterministic vector SVGs in the Studio and PDF. |
 | Custom Prompt | `[Custom]` | Editable starter template. |
 
@@ -132,12 +167,13 @@ Use **Manual Summarize** for transcript **File(s)** or a **Folder** (including l
 
 ## 5. Settings modal
 
-The Settings modal groups four sections: **AI Provider**, **Transcription & Archive**, **Prompt Presets**, and **Engine & Appearance**. The right pane scrolls so every control is reachable at 1024×700.
+The Settings modal groups five sections: **AI Provider**, **Transcription & Archive**, **Prompt Presets**, **Engine & Appearance**, and **Exports**. The right pane scrolls so every control is reachable at 1024×700.
 
 - **AI Provider** — multiple **Provider Profiles** (OpenAI-compatible, Anthropic, Gemini) with quick-add templates, a write-only encrypted API key per profile, editable model + **Fetch Models**, **Saved & Recent Models**, chunk limit, **Test Connection**, and **Also export PDF**.
-- **Transcription & Archive** — cooldown range, archive skip + **Open archive.txt** / clear (2-step), non-speech stripping, paragraph pause, cookies path, output folder.
-- **Prompt Presets** - master-detail editor for all six presets with `Customized` badges, Save/Reset Default/Reset All.
-- **Engine & Appearance** — `yt-dlp` version + SHA-256-verified update, Dark/Light theme, and the portable-storage note.
+- **Transcription & Archive** — cloud STT provider/model/language/region/chunk/diarization, a write-only per-provider key (`stt:<provider>`), **Test Connection**, **Auto-transcribe YouTube videos without captions**, plus cooldown range, archive skip + **Open archive.txt** / clear (2-step), non-speech stripping, paragraph pause, cookies path and output folder.
+- **Prompt Presets** - master-detail editor for all seven presets with `Customized` badges, Save/Reset Default/Reset All.
+- **Engine & Appearance** — `yt-dlp` version + SHA-256-verified update, the on-demand **Audio Engine (ffmpeg)** installer, app updates, Dark/Light theme, and the portable-storage note.
+- **Exports** — Obsidian vault/subfolder + auto-export and the write-only Notion token/parent + auto-export.
 
 - **Provider Profiles** — add OpenAI, NVIDIA NIM, Anthropic Claude, Google Gemini, OpenRouter, Ollama (Local) or a Custom OpenAI-compatible profile, then set its base URL and protocol. Templates ship with a **blank default model** — save your key, then **Fetch Models** and pick one. Switch the active profile/model in the Settings list, or in one click from the **AI Provider / Model** switcher on the New Batch and Manual Summarize views.
 - **API Base URL** — point at any provider endpoint, e.g.:
@@ -175,6 +211,7 @@ Only genuinely unsupported Mermaid types (`gantt`, `gitGraph`, `journey`, `pie`,
 - Nothing is written to `%APPDATA%`, `LocalAppData`, `ProgramData`, or the Windows Registry.
 - Bundled fonts load from the bundle (and may be registered privately for native dialogs); no system font install occurs.
 - Settings, prompts, archive, WebView2 profile (`data/webview/`), logs, and outputs live beside `YTTranscript.exe`. API keys live only in the DPAPI-encrypted `data/secrets.dat` (never in `data/config.json`). The release ZIP contains **no** config, prompts, `secrets.dat`, API keys, WebView2 profile, screenshots, or generated output.
+- **Audio egress is explicit:** meeting/local-media audio or a public YouTube URL is uploaded only when you start a transcription job, through the provider you selected, over HTTPS. Temporary audio stays in `data/audio_tmp/` and is deleted after a complete run; a partial run keeps it (plus `data/stt_checkpoints/`) only to resume. Both folders are gitignored and never shipped in the ZIP.
 
 ---
 

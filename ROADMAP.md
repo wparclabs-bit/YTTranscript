@@ -5,8 +5,8 @@
 | Item | Value |
 |---|---|
 | Current release | **v1.7.0** (merge `3eb5f7e`, annotated tag `v1.7.0`) |
-| Next milestone | **v1.8.0 — Audio & Meeting Engine (Phase A)** — Stage 1 done, Stage 2 next (ADR 0011) |
-| Test baseline | **613/613** (`py -3.12 -m unittest discover -s tests -p "test*.py"`; 531 at v1.7.0 + 40 Stage 1 + 42 Stage 2) |
+| Next milestone | **v1.8.0 - Audio & Meeting Engine (Phase A)** - Stages 1-3 done, Stage 4 next (ADR 0011) |
+| Test baseline | **672/672** (`py -3.12 -m unittest discover -s tests -p "test*.py"`; 531 at v1.7.0 + 40 Stage 1 + 42 Stage 2 + 59 Stage 3) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser or network dependency for rendering/export; `ffmpeg.exe` is an **optional on-demand audio sidecar** (never bundled in the ZIP) |
 | Tag rule | `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
@@ -55,10 +55,15 @@ GitHub milestone *v1.8.0 — Audio & Meeting Engine (Phase A)*; issues #2–#5.
   preservation, resume-skip and completion cleanup. Bridge status/keys/test
   methods + Settings → Transcription STT panel (`?demo=stt`). **613/613** tests.
 - **Stage 3 — YouTube no-caption fallback, meeting/local media intake,
-  `meeting_mom` preset: NEXT.** Audio-only download when no captions exist;
-  outputs to `Output/_Meetings/<YYYY-MM-DD_Title>/` and
-  `Output/_LocalMedia/<Title>/`; minute-style preset with PIC/deadline action
-  items (issue #4).
+  `meeting_mom` preset: DONE (2026-12-12).** No-caption videos fall back to
+  Gemini direct URL (public) or audio-only download → voice extract/chunk →
+  cloud STT, with the caption path untouched; local meetings/media route to
+  `Output/_Meetings/<YYYY-MM-DD_Title>/` and `Output/_LocalMedia/<Title>/`;
+  the built-in `meeting_mom` preset writes a MoM with a PIC/Deadline action
+  table and an optional participant list (no hallucinated names). Library,
+  Document Studio, HTML, PDF, Obsidian and Notion all handle the missing
+  `video_id`/`source_url`. New **Meetings & Media** view + native file picker,
+  media stepper, `auto_transcribe_no_caption` toggle. **672/672** tests.
 - **Stage 4 — Windows QA, packaging audit, v1.8.0 portable release** (issue
   #5; release only with explicit approval).
 
@@ -289,8 +294,9 @@ Carried forward from the pre-v1.4 plan (`docs/ROADMAP.md` history). **Not schedu
 only after v1.5.0 ships, and write an ADR before implementation.
 
 - **No-caption audio transcription.** When YouTube has no manual/original automatic captions,
-  optionally acquire audio and transcribe through a cloud STT provider. *(Scheduled for v1.8.0
-  Phase A per ADR 0011 — Stage 3. Local whisper.cpp moves to Phase B / issue #6.)*
+  the app downloads audio and transcribes through a cloud STT provider (Gemini direct URL for
+  public videos, then audio + chunked STT). *(Shipped in v1.8.0 Phase A Stage 3 - ADR 0011.
+  Local whisper.cpp moves to Phase B / issue #6.)*
 - **Local media drag-and-drop.** `.mp3`, `.mp4`, `.m4a`, `.wav` through the same
   transcription → summary → PDF pipeline. *(Scheduled for v1.8.0 per ADR 0011; the on-demand
   ffmpeg sidecar and voice preprocessor landed in Stage 1.)*

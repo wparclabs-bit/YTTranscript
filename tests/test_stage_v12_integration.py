@@ -74,6 +74,8 @@ EXPECTED_TS_METHODS = {
     "set_stt_api_key",
     "clear_stt_api_key",
     "test_stt_connection",
+    "pick_media_file",
+    "start_media_job",
     "clear_archive",
     "open_output_folder",
     "open_result_folder",
@@ -140,6 +142,8 @@ class BridgeContractTests(unittest.TestCase):
         self.assertEqual(params("set_notion_token"), ["self", "args", "kwargs"])
         self.assertEqual(params("get_ffmpeg_status"), ["self"])
         self.assertEqual(params("install_ffmpeg"), ["self"])
+        self.assertEqual(params("pick_media_file"), ["self"])
+        self.assertEqual(params("start_media_job"), ["self", "payload"])
         for name in ("set_stt_api_key", "clear_stt_api_key", "test_stt_connection"):
             self.assertEqual(params(name), ["self", "args", "kwargs"], name)
         self.assertEqual(params("test_notion_connection"), ["self", "args", "kwargs"])

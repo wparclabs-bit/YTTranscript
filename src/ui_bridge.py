@@ -29,6 +29,7 @@ import flowchart_render
 import flowchart_spec
 import html_exporter
 import library_index
+import meeting_intake
 import notion_exporter
 import obsidian_exporter
 import pdf_exporter
@@ -62,17 +63,23 @@ from exporters import (
 )
 from orchestration import (
     JobController,
+    NoCaptionFallbackError,
     auto_export_after_summary,
     effective_custom_prompt,
     post_download_window,
     run_post_download_ai,
+    run_media_pipeline,
     scrub,
+    transcribe_video_fallback,
 )
 from secret_safety import sanitize
 
 STAGE_LABELS = {
     "resolving": "Resolving queue",
     "downloading": "Downloading captions",
+    "extracting_audio": "Extracting audio",
+    "transcribing": "Transcribing audio",
+    "saving_transcript": "Saving transcript",
     "parsing": "Building transcript",
     "summarizing": "Summarizing",
     "exporting_pdf": "Exporting PDF",
@@ -89,6 +96,15 @@ STAGE_LABELS = {
 }
 
 SVG_ROOT_SIZE_RE = re.compile(r'<svg\b[^>]*\bwidth="([0-9.]+)"[^>]*\bheight="([0-9.]+)"')
+
+# Media pipeline progress text -> Live Pipeline stepper stage.
+MEDIA_STAGE_PREFIXES = (
+    ("Extracting", "extracting_audio"),
+    ("Transcribing", "transcribing"),
+    ("Saving", "saving_transcript"),
+    ("Summarizing", "summarizing"),
+    ("Exporting", "exporting_pdf"),
+)
 
 
 class UiBridge:
@@ -752,44 +768,81 @@ class UiBridge:
                     track = engine.select_caption_track(info)
                     if not track:
                         reason = engine.describe_missing_track(info)
-                        record_error(reason, video_id=video_id)
-                        counts["skipped"] += 1
-                        self._log("WARN", "download", f"Skipped {video_id}: {reason}")
-                        continue
-                    source = track.get("source_kind") or track.get("source") or ""
-                    self._log(
-                        "INFO",
-                        "download",
-                        f"{video_id} captions: source={source} "
-                        f"track='{track.get('sub_langs', '')}' "
-                        f"original_language='{track.get('lang', '')}'",
-                    )
-                    self._stage("download", "downloading", total=total, active_index=index,
-                                current_title=str(info.get("title") or video_id),
-                                progress=progress, counts=counts)
-                    try:
-                        caption_file = engine.download_captions(
-                            video_id, track, cookies_path=cookies
-                        )
-                    except engine.CaptionsUnavailable as exc:
-                        record_error(f"Caption track unavailable: {exc}", video_id=video_id)
-                        counts["skipped"] += 1
-                        self._log("WARN", "download", f"Skipped {video_id}: {exc}")
-                        continue
-                    except engine.CaptionDownloadError as exc:
-                        record_error(f"Caption download failed: {exc}", video_id=video_id)
-                        counts["failed"] += 1
+                        if not config.get("auto_transcribe_no_caption"):
+                            record_error(reason, video_id=video_id)
+                            counts["skipped"] += 1
+                            self._log("WARN", "download", f"Skipped {video_id}: {reason}")
+                            continue
+                        title = str(info.get("title") or video_id)
+                        self._stage("download", "transcribing", total=total,
+                                    active_index=index, current_title=title,
+                                    progress=progress, counts=counts)
+                        try:
+                            fallback = transcribe_video_fallback(
+                                video_id, info, config,
+                                cookies_path=cookies,
+                                progress_cb=lambda msg: self._log("STT", "transcribe", msg),
+                                log_cb=lambda msg: self._log(
+                                    "WARN" if str(msg).startswith("[WARN]") else "STT",
+                                    "transcribe", msg,
+                                ),
+                            )
+                        except NoCaptionFallbackError as exc:
+                            counts["skipped"] += 1
+                            self._log(
+                                "WARN", "download",
+                                f"Skipped {video_id}: {reason} - {exc}",
+                            )
+                            continue
+                        except engine.RateLimitError:
+                            counts["failed"] += 1
+                            record_error("HTTP 429 rate-limited by YouTube", video_id=video_id)
+                            self._log(
+                                "ERROR", "download",
+                                f"Failed {video_id}: HTTP 429 rate-limited by YouTube",
+                            )
+                            self._stage("download", "error", status="error", total=total,
+                                        active_index=index, counts=counts)
+                            break
+                        result = {"md": fallback["transcript_path"]}
+                        self._stage("download", "saving_transcript", total=total,
+                                    active_index=index, current_title=title,
+                                    progress=progress, counts=counts)
+                    else:
+                        source = track.get("source_kind") or track.get("source") or ""
                         self._log(
-                            "ERROR", "download",
-                            f"Failed {video_id}: caption download failed: {exc}",
+                            "INFO",
+                            "download",
+                            f"{video_id} captions: source={source} "
+                            f"track='{track.get('sub_langs', '')}' "
+                            f"original_language='{track.get('lang', '')}'",
                         )
-                        continue
-                    self._stage("download", "parsing", total=total, active_index=index,
-                                current_title=str(info.get("title") or video_id),
-                                progress=progress, counts=counts)
-                    cues = parse_caption_file(caption_file)
-                    grouped = build_paragraphs(cues, info.get("chapters"), config)
-                    result = write_all(info, cues, grouped, config, video_id, track=track)
+                        self._stage("download", "downloading", total=total, active_index=index,
+                                    current_title=str(info.get("title") or video_id),
+                                    progress=progress, counts=counts)
+                        try:
+                            caption_file = engine.download_captions(
+                                video_id, track, cookies_path=cookies
+                            )
+                        except engine.CaptionsUnavailable as exc:
+                            record_error(f"Caption track unavailable: {exc}", video_id=video_id)
+                            counts["skipped"] += 1
+                            self._log("WARN", "download", f"Skipped {video_id}: {exc}")
+                            continue
+                        except engine.CaptionDownloadError as exc:
+                            record_error(f"Caption download failed: {exc}", video_id=video_id)
+                            counts["failed"] += 1
+                            self._log(
+                                "ERROR", "download",
+                                f"Failed {video_id}: caption download failed: {exc}",
+                            )
+                            continue
+                        self._stage("download", "parsing", total=total, active_index=index,
+                                    current_title=str(info.get("title") or video_id),
+                                    progress=progress, counts=counts)
+                        cues = parse_caption_file(caption_file)
+                        grouped = build_paragraphs(cues, info.get("chapters"), config)
+                        result = write_all(info, cues, grouped, config, video_id, track=track)
                 except engine.RateLimitError:
                     counts["failed"] += 1
                     record_error("HTTP 429 rate-limited by YouTube", video_id=video_id)
@@ -2158,6 +2211,11 @@ class UiBridge:
             return ("Cookies (*.txt)", "All files (*.*)")
         if kind == "transcripts":
             return ("Markdown transcripts (*.md)", "All files (*.*)")
+        if kind == "media":
+            return (
+                "Audio / Video (*.mp4;*.mkv;*.webm;*.mov;*.m4a;*.mp3;*.wav;*.ogg;*.opus;*.flac)",
+                "All files (*.*)",
+            )
         return ("All files (*.*)",)
 
     def _dialog(self, kind: str, *, multiple: bool = False, folder: bool = False) -> Any:
@@ -2190,6 +2248,142 @@ class UiBridge:
             return self._ok({"path": str(path) if path else None})
         except Exception as exc:
             return self._err(exc)
+
+    # -- meeting & local media intake (v1.8.0 Stage 3, ADR 0011) -------------
+    def pick_media_file(self) -> dict[str, Any]:
+        """Native OS picker for one meeting/media file (PyWebView dialog)."""
+        try:
+            selected = self._dialog("media")
+            path = self._first(selected)
+            if not path:
+                return self._ok(None)
+            return self._ok(meeting_intake.validate_media_file(path))
+        except Exception as exc:
+            return self._err(exc)
+
+    def start_media_job(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Start a meeting/local-media transcription under the single-job lock."""
+        if not isinstance(payload, dict):
+            return self._err("Media job payload must be an object")
+        if not self.job_controller.try_acquire("media"):
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        try:
+            info = meeting_intake.validate_media_file(payload.get("file_path") or "")
+            mode = meeting_intake.resolve_mode(payload.get("mode") or "meeting")
+            title = meeting_intake.clean_title(payload.get("title") or info["title"])
+            participants = ", ".join(
+                prompt_manager.normalize_participants(payload.get("participants"))
+            )
+            preset_id = str(payload.get("preset_id") or "").strip()
+            if not preset_id:
+                preset_id = (
+                    "meeting_mom"
+                    if mode == "meeting"
+                    else str(self.config.get("ai_selected_preset") or "exhaustive")
+                )
+            auto_summarize = payload.get("auto_summarize", True)
+            if isinstance(auto_summarize, str):
+                auto_summarize = auto_summarize.strip().lower() in {
+                    "1", "true", "yes", "on",
+                }
+            else:
+                auto_summarize = bool(auto_summarize)
+            plan = meeting_intake.media_output_plan(
+                resolve_output_dir(self.config), mode, title
+            )
+            config = dict(self.config)
+            self._cancel_event.clear()
+            self._pause_event.clear()
+            self._stage("media", "extracting_audio", total=1, active_index=1,
+                        current_title=title, progress=0.0)
+            self._spawn(lambda: self._run_media(
+                info=info, mode=mode, title=title, participants=participants,
+                preset_id=preset_id, auto_summarize=auto_summarize, config=config,
+            ))
+            return self._ok({
+                "started": True,
+                "title": title,
+                "mode": mode,
+                "document_dir": str(plan["document_dir"]),
+            })
+        except Exception as exc:
+            self.job_controller.release("media")
+            return self._err(exc)
+
+    def _run_media(
+        self,
+        *,
+        info: dict[str, Any],
+        mode: str,
+        title: str,
+        participants: str,
+        preset_id: str,
+        auto_summarize: bool,
+        config: dict[str, Any],
+    ) -> None:
+        counts = {"success": 0, "skipped": 0, "failed": 0, "cancelled": 0}
+
+        def on_progress(message: str) -> None:
+            text = str(message or "")
+            stage = next(
+                (name for prefix, name in MEDIA_STAGE_PREFIXES
+                 if text.startswith(prefix)),
+                "",
+            )
+            if stage:
+                self._stage("media", stage, total=1, active_index=1,
+                            current_title=title, progress=0.4, counts=counts)
+            level = "AI" if stage in ("summarizing", "exporting_pdf") else "STT"
+            self._log(level, "media", text)
+
+        try:
+            outcome = run_media_pipeline(
+                info["path"],
+                config,
+                mode=mode,
+                title=title,
+                participants=participants,
+                preset_id=preset_id,
+                auto_summarize=auto_summarize,
+                progress_cb=on_progress,
+                log_cb=lambda msg: self._log(
+                    "WARN" if str(msg).startswith("[WARN]") else "media", "media", msg
+                ),
+                cancel_event=self._cancel_event,
+            )
+            for warning in outcome.warnings:
+                self._log("WARN", "media", warning)
+            if outcome.ok and outcome.transcript_path:
+                counts["success"] = 1
+                self._log("OK", "media", f"Saved: {Path(outcome.transcript_path).name}")
+                if outcome.summary_path:
+                    self._log(
+                        "OK", "media", f"Summary: {Path(outcome.summary_path).name}"
+                    )
+            elif self._cancel_event.is_set():
+                counts["cancelled"] = 1
+            else:
+                counts["failed"] = 1
+                self._log("WARN", "media", outcome.message or "Media job failed")
+            final = "cancelled" if self._cancel_event.is_set() else (
+                "done" if outcome.ok else "error"
+            )
+            extra: dict[str, str] = {}
+            if final == "done" and outcome.document_dir:
+                extra["result_dir"] = str(Path(outcome.document_dir).resolve())
+                if outcome.transcript_path and outcome.document_dir:
+                    extra["result_path"] = str(Path(outcome.transcript_path).resolve())
+            self._stage("media", final, status=final, total=1, active_index=1,
+                        current_title=title, progress=1.0 if final == "done" else 0.0,
+                        counts=counts, **extra)
+        except Exception as exc:
+            counts["failed"] = 1
+            self._log("ERROR", "media", self._scrub(exc))
+            self._stage("media", "error", status="error", total=1, active_index=1,
+                        current_title=title, counts=counts)
+        finally:
+            self.job_controller.release("media")
+            self.emit("library_updated", {"reason": "media"})
 
     def pick_transcript_files(self) -> dict[str, Any]:
         try:

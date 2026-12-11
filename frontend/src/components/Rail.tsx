@@ -5,6 +5,7 @@ import {
   FileText,
   FolderOpen,
   ListVideo,
+  Mic,
   Moon,
   PauseCircle,
   PlayCircle,
@@ -39,6 +40,7 @@ type RailProps = {
   onNewBatch: () => void;
   onManual: () => void;
   onWatchlist: () => void;
+  onMeetings: () => void;
   onOpenPipeline: () => void;
   onQueryChange: (value: string) => void;
   onChannelChange: (value: string) => void;
@@ -87,6 +89,7 @@ export function Rail({
   onNewBatch,
   onManual,
   onWatchlist,
+  onMeetings,
   onOpenPipeline,
   onQueryChange,
   onChannelChange,
@@ -195,6 +198,18 @@ export function Rail({
               {watchlistNewCount}
             </span>
           ) : null}
+        </button>
+        <button
+          onClick={onMeetings}
+          aria-label="Meetings and local media intake"
+          className={`flex h-9 w-full items-center gap-2 rounded-lg border px-3 text-[13px] font-medium transition-colors duration-150 ${
+            view === "meetings"
+              ? "border-strong bg-hover text-ink"
+              : "border-transparent text-secondary hover:bg-hover hover:text-ink"
+          }`}
+        >
+          <Mic className="h-4 w-4" />
+          Meetings &amp; Media
         </button>
       </div>
 

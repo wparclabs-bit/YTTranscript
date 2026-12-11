@@ -1,5 +1,5 @@
 import { MockBridge } from "./mockBridge";
-import type { Bridge, Envelope, SttProvider, YtEvent } from "./types";
+import type { Bridge, Envelope, MediaFileInfo, MediaJobPayload, MediaJobResult, SttProvider, YtEvent } from "./types";
 
 class RealBridge implements Bridge {
   readonly mode = "real" as const;
@@ -160,6 +160,10 @@ class RealBridge implements Bridge {
   update_ytdlp() { return this.call("update_ytdlp"); }
   get_ffmpeg_status() { return this.call("get_ffmpeg_status"); }
   install_ffmpeg() { return this.call("install_ffmpeg"); }
+  pick_media_file() { return this.call<MediaFileInfo | null>("pick_media_file"); }
+  start_media_job(payload: MediaJobPayload) {
+    return this.call<MediaJobResult>("start_media_job", payload);
+  }
   set_stt_api_key(provider: SttProvider, apiKey: string) {
     return this.call("set_stt_api_key", provider, apiKey);
   }

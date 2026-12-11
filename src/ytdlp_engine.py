@@ -71,6 +71,10 @@ class CaptionDownloadError(RuntimeError):
     """Raised when the caption subprocess fails for a reason other than 429."""
 
 
+class AudioDownloadError(RuntimeError):
+    """Raised when the audio-only download for the STT fallback fails."""
+
+
 class CancelledError(RuntimeError):
     """Raised when the user cancels while a subprocess is running."""
 
@@ -683,5 +687,56 @@ def download_captions(
     return caption
 
 
+AUDIO_FORMAT = "bestaudio/best"
+AUDIO_SUFFIXES = {
+    ".mp4", ".mkv", ".webm", ".mov", ".m4a", ".mp3", ".wav", ".ogg", ".opus", ".flac",
+}
+
+
+def download_audio_only(
+    video_id: str,
+    *,
+    temp_dir: Path | None = None,
+    cookies_path: str = "",
+    on_status: StatusCallback | None = None,
+) -> Path:
+    """Download the original audio track for the no-caption STT fallback.
+
+    Uses the same throttling flags and cookie handling as the caption path
+    (anti-429 policy, ADR 0003); the video itself is never downloaded. Returns
+    the largest media file yt-dlp wrote into ``temp_dir``.
+    """
+    folder = Path(temp_dir) if temp_dir else TEMP_DIR / video_id
+    folder.mkdir(parents=True, exist_ok=True)
+    args = [
+        *base_args(cookies_path),
+        "-f",
+        AUDIO_FORMAT,
+        "--no-playlist",
+        "-o",
+        str(folder / "%(id)s.%(ext)s"),
+        youtube_url(video_id),
+    ]
+    result = run_ytdlp(args, video_id=video_id, cwd=folder, on_status=on_status)
+    if result.returncode != 0:
+        raise AudioDownloadError(
+            _last_error_line(result.stderr or "")
+            or f"yt-dlp exited with {result.returncode}"
+        )
+    candidates = [
+        path
+        for path in folder.iterdir()
+        if path.is_file()
+        and path.suffix.lower() in AUDIO_SUFFIXES
+        and not path.name.endswith(".part")
+    ]
+    if not candidates:
+        raise AudioDownloadError(
+            f"yt-dlp did not write an audio file for {video_id}"
+        )
+    return max(candidates, key=lambda path: path.stat().st_size)
+
+
 def discard_temp(video_id: str) -> None:
     cleanup_temp(video_id)
+

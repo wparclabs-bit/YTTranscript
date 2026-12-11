@@ -1344,6 +1344,20 @@ export function SettingsModal({
                     ) : null}
                   </div>
 
+                  <div className="mt-3 rounded-lg border border-subtle bg-surface/50 p-3">
+                    <Toggle
+                      checked={draft.auto_transcribe_no_caption}
+                      onChange={(value) =>
+                        setDraft((current) => ({
+                          ...current,
+                          auto_transcribe_no_caption: value,
+                        }))
+                      }
+                      label="Auto-transcribe YouTube videos without captions"
+                      hint="Falls back to the active STT provider when no caption track exists; videos with captions keep the fast caption path."
+                    />
+                  </div>
+
                   <div className="mt-3 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[12px] font-medium text-secondary">API key</span>

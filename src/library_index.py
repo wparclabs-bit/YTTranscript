@@ -18,6 +18,9 @@ from summarizer import parse_transcript_markdown
 
 DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\s+-\s+(.*)$")
 TAG_SUFFIX_RE = re.compile(r"^(?P<title>.+?)\s*\[(?P<tag>[^\]]+)\]\s*$")
+# v1.8.0 Stage 3: each meeting/local-media event is its own document group
+# (Transcript/ + Summary/ + assets/), exactly like a channel folder.
+EVENT_ROOT_NAMES = {"_meetings", "_localmedia"}
 
 MIME_BY_SUFFIX = {
     ".jpg": "image/jpeg",
@@ -93,6 +96,16 @@ def _transcript_record(path: Path, channel_dir: Path) -> dict[str, Any]:
     }
 
 
+def _media_preset_from_stem(stem: str, title: str) -> str | None:
+    """Return the ``<title>_<preset>`` suffix, or None for a non-media name."""
+    title = str(title or "").strip()
+    if not title or len(stem) <= len(title) or stem[len(title)] != "_":
+        return None
+    if stem[: len(title)].casefold() != title.casefold():
+        return None
+    return stem[len(title) + 1 :].strip()
+
+
 def _summary_record(channel_dir: Path, md_path: Path) -> dict[str, Any]:
     date, base_title, tag = _split_summary_stem(md_path.stem)
     pdf_path = md_path.with_suffix(".pdf")
@@ -125,7 +138,12 @@ def _summary_only_record(
     }
 
 
-def _attach_summaries(records: list[dict[str, Any]], channel_dir: Path) -> list[dict[str, Any]]:
+def _attach_summaries(
+    records: list[dict[str, Any]],
+    channel_dir: Path,
+    *,
+    media: bool = False,
+) -> list[dict[str, Any]]:
     summary_dir = channel_dir / "Summary"
     if not summary_dir.is_dir():
         return records
@@ -134,6 +152,17 @@ def _attach_summaries(records: list[dict[str, Any]], channel_dir: Path) -> list[
     }
     for md_path in sorted(summary_dir.glob("*.md")):
         summary = _summary_record(channel_dir, md_path)
+        if media and len(records) == 1:
+            preset = _media_preset_from_stem(md_path.stem, records[0]["title"])
+            if preset is not None:
+                summary["date"] = records[0]["date"]
+                summary["title"] = records[0]["title"]
+                summary["preset_tag"] = preset or "Summary"
+                records[0]["summaries"].append(summary)
+                records[0]["updated_at"] = max(
+                    records[0]["updated_at"], summary["updated_at"]
+                )
+                continue
         key = (summary["title"].strip().lower(), summary["date"])
         record = by_title.get(key)
         if record is None:
@@ -144,6 +173,25 @@ def _attach_summaries(records: list[dict[str, Any]], channel_dir: Path) -> list[
             record["summaries"].append(summary)
             record["updated_at"] = max(record["updated_at"], summary["updated_at"])
     return records
+
+
+def _document_groups(root: Path) -> list[tuple[Path, bool]]:
+    """Yield ``(folder, is_media_event)`` for every document group under Output.
+
+    A normal channel folder is one group. ``_Meetings``/``_LocalMedia`` are
+    containers: each immediate event folder is its own group.
+    """
+    groups: list[tuple[Path, bool]] = []
+    for entry in sorted(root.iterdir(), key=lambda item: item.name.lower()):
+        if not entry.is_dir():
+            continue
+        if entry.name.lower() in EVENT_ROOT_NAMES:
+            for child in sorted(entry.iterdir(), key=lambda item: item.name.lower()):
+                if child.is_dir():
+                    groups.append((child, True))
+            continue
+        groups.append((entry, False))
+    return groups
 
 
 def _channel_transcripts(channel_dir: Path) -> Iterable[Path]:
@@ -166,16 +214,12 @@ def scan_library(config: dict[str, Any], query: str = "", channel: str = "") -> 
     root = resolve_output_dir(config)
     items: list[dict[str, Any]] = []
     if root.is_dir():
-        channel_dirs = sorted(
-            (entry for entry in root.iterdir() if entry.is_dir()),
-            key=lambda entry: entry.name.lower(),
-        )
-        for channel_dir in channel_dirs:
+        for group_dir, is_media in _document_groups(root):
             records = [
-                _transcript_record(path, channel_dir)
-                for path in _channel_transcripts(channel_dir)
+                _transcript_record(path, group_dir)
+                for path in _channel_transcripts(group_dir)
             ]
-            records = _attach_summaries(records, channel_dir)
+            records = _attach_summaries(records, group_dir, media=is_media)
             items.extend(records)
 
     channels = sorted({item["channel"] for item in items}, key=str.lower)

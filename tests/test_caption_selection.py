@@ -225,7 +225,13 @@ class BridgeCaptionReportingTests(unittest.TestCase):
     def _run(self, info, track, download=None):
         events: list[tuple[str, dict]] = []
         bridge = ui_bridge.UiBridge(
-            config={"cooldown_min_sec": 0, "cooldown_max_sec": 0},
+            config={
+                "cooldown_min_sec": 0,
+                "cooldown_max_sec": 0,
+                # Stage 3: no-caption STT fallback is opt-out; this test pins the
+                # legacy skip message, so the fallback stays disabled here.
+                "auto_transcribe_no_caption": False,
+            },
             emit=lambda event_type, payload: events.append((event_type, payload)),
         )
         with contextlib.ExitStack() as stack:

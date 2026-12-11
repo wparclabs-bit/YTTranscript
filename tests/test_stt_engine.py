@@ -507,6 +507,89 @@ class DeepgramTests(unittest.TestCase):
                 self.assertEqual(query["language"], [expected])
                 self.assertEqual(query["model"], ["nova-2"])
 
+    def test_nova3_id_en_sends_repeated_language_hints(self):
+        """Stage 3 micro-check: nova-3 + id_en must hint id AND en explicitly."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        audio = Path(temporary.name) / "chunk_000.mp3"
+        audio.write_bytes(b"ID3")
+        urls = []
+
+        def handler(method, url, **kwargs):
+            urls.append(url)
+            return FakeResponse({"results": {}})
+
+        with patch.object(stt_engine.requests, "request", side_effect=handler):
+            stt_engine.transcribe_chunk(
+                "deepgram", audio, api_key=DEEPGRAM_SENTINEL,
+                language="id_en", diarize=True,
+            )
+            query = parse_qs(urlparse(urls[-1]).query)
+            self.assertEqual(query["model"], ["nova-3"])
+            self.assertEqual(query["language"], ["multi"])
+            self.assertEqual(query["language_hint"], ["id", "en"])
+            self.assertIn("language_hint=id&language_hint=en", urls[-1])
+
+            # hints are specific to nova-3 + id_en: never sent elsewhere.
+            for language, model in (("id", "nova-3"), ("en", "nova-3"),
+                                    ("auto", "nova-3"), ("id_en", "nova-2")):
+                stt_engine.transcribe_chunk(
+                    "deepgram", audio, api_key=DEEPGRAM_SENTINEL,
+                    language=language, model=model,
+                )
+                query = parse_qs(urlparse(urls[-1]).query)
+                self.assertNotIn("language_hint", query, f"{model}/{language}")
+
+
+class AdapterScrubTests(unittest.TestCase):
+    """Exact-value scrubbing must hold at the adapter boundary, not just in HTTP."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.audio = Path(temporary.name) / "chunk_000.mp3"
+        self.audio.write_bytes(b"ID3")
+
+    def test_adapter_exceptions_are_exactly_scrubbed(self):
+        # Non-prefixed keys (Deepgram / Speechmatics / AssemblyAI shapes) match
+        # no TOKEN_RE pattern, so only exact-value scrubbing can protect them.
+        keys = {
+            "deepgram": "dgplainKEY0123456789abcdef",
+            "speechmatics": "smplainKEY9876543210fedcba",
+            "assemblyai": "aaplainKEYabcdef0123456789",
+            "gemini": "geminiPLAINKEY0123456789",
+        }
+        for provider, key in keys.items():
+            with self.subTest(provider=provider):
+                with patch.object(
+                    stt_engine, f"_transcribe_{provider}",
+                    side_effect=stt_engine.SttError(f"provider rejected {key}"),
+                ):
+                    with self.assertRaises(stt_engine.SttError) as raised:
+                        stt_engine.transcribe_chunk(provider, self.audio, api_key=key)
+                self.assertNotIn(key, str(raised.exception), provider)
+
+    def test_transcribe_chunks_partial_warning_is_scrubbed(self):
+        key = "dgplainKEY0123456789abcdef"
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        folder = Path(temporary.name)
+        item = audio_engine.AudioChunk(
+            index=0, path=self.audio, start_sec=0.0, duration_sec=1.0,
+            size_bytes=self.audio.stat().st_size,
+        )
+        with patch.object(
+            stt_engine, "_transcribe_deepgram",
+            side_effect=stt_engine.SttError(f"boom {key}"),
+        ):
+            result = stt_engine.transcribe_chunks(
+                [item], provider="deepgram", api_key=key,
+                checkpoint_dir=folder / "checkpoints", checkpoint_key="scrub",
+                min_interval_sec=0,
+            )
+        self.assertTrue(result.partial)
+        self.assertNotIn(key, json.dumps(result.to_dict()))
+
 
 class AssemblyAiTests(unittest.TestCase):
     def test_auto_language_uses_detection(self):

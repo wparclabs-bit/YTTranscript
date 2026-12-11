@@ -289,10 +289,11 @@ def discover_transcripts(source: Any) -> list[Path]:
                 if any(part in DISCOVERY_EXCLUDED_DIRS for part in parts[:-1]):
                     continue
                 # <dir>/*.md, <dir>/Transcript/*.md, <Output>/<channel>/*.md,
-                # <Output>/<channel>/Transcript/*.md — helper folders excluded above.
-                if len(parts) in (1, 2):
-                    add(child)
-                elif len(parts) == 3 and parts[1] == TRANSCRIPT_SUBDIR.lower():
+                # <Output>/<channel>/Transcript/*.md and the deeper
+                # <Output>/_Meetings/<event>/Transcript/*.md (Stage 3). Any
+                # file whose parent is a Transcript/ folder is a transcript;
+                # helper folders are excluded above.
+                if len(parts) in (1, 2) or parts[-2] == TRANSCRIPT_SUBDIR.lower():
                     add(child)
         elif path.is_file():
             if not any(part.lower() in DISCOVERY_EXCLUDED_DIRS for part in path.parts[:-1]):

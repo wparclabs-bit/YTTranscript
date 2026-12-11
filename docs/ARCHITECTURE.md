@@ -82,6 +82,8 @@ YTTranscript.exe (PyInstaller onedir)
 |---|---|
 | `src/pdf_exporter.py` | Pure-Python PDF: Story for prose, **vector slots** for editorial diagrams, PNG Mermaid fallback, header block, atomic save |
 | `src/html_exporter.py` | **v1.5.0:** one self-contained offline `.html` per summary - inline CSS/JS, paired light/dark vector SVG diagrams through the dispatcher seam, collapsible TOC, copy buttons, metadata header, print stylesheet, atomic write |
+| `src/obsidian_exporter.py` | **v1.7.0 Stage 2:** one Obsidian-ready `.md` per summary into `<vault>/<subfolder>/` - YAML frontmatter (title/channel/video_id/source_url/preset/exported_at/tags), referenced local images copied into `<subfolder>/assets/` with links rewritten, atomic writes, structured `ObsidianExportResult` (never raises) |
+| `src/notion_exporter.py` | **v1.7.0 Stage 2:** Notion REST (`2022-06-28`) via `requests` only - markdown → blocks (headings/paragraphs with bold/italic/code/links, lists, quotes, dividers, fenced code incl. `mermaid` → `plain text`), 2000-char rich-text splits, 100-block create/PATCH batching, database title-property discovery, `test_notion_connection`; token resolved from the DPAPI vault (`integration:notion`) and scrubbed from every message |
 | `src/updater.py` | `yt-dlp.exe` version check, SHA-256 verification, atomic replace; **v1.7.0 Stage 1:** additive read-only app-version check (`check_for_app_update`, GitHub Releases, `(5, 10)` timeout, never logs/downloads) — see §10 |
 
 ### Frontend (`frontend/src`)
@@ -208,7 +210,8 @@ fallback) only when the block is unsupported or malformed.
 | Presets | `list_presets`, `save_preset`, `reset_preset`, `reset_all_presets` |
 | Library / Studio | `get_library`, `read_library_document`, `get_thumbnail_data_url` |
 | Diagrams | `render_flowchart`, `render_mermaid_editorial`, `export_flowchart_svg`, `export_flowchart_html` |
-| Export | `export_single_pdf` |
+| Export | `export_single_pdf`, `export_markdown_to_html`, `export_document_bundle` |
+| Exports (v1.7.0) | `pick_obsidian_vault_dir`, `export_summary_to_obsidian`, `set_notion_token`, `clear_notion_token`, `test_notion_connection`, `export_summary_to_notion` (exports synchronous under the `summary` job lock, returning the vault path / Notion page URL in `data`) |
 | Shell / OS | `open_output_folder`, `open_result_folder`, `open_archive_file`, `open_path`, `reveal_in_explorer`, `open_external_url`, `read_clipboard`, `pick_url_txt_file`, `pick_cookies_file`, `pick_transcript_files`, `pick_transcript_folder` |
 | Maintenance | `update_ytdlp`, `clear_archive`, `emit`, `set_window`, `shutdown` |
 | App updates (v1.7.0) | `check_app_update`, `dismiss_app_update` (`open_external_url` is hardened: http(s) only, no embedded credentials/whitespace) |
@@ -224,7 +227,7 @@ writing.
 - **Offline UI:** zero CDN fonts/scripts/styles; Mermaid, fonts and assets are bundled.
 - **Portable storage:** no `%APPDATA%`, `LocalAppData`, `ProgramData` or registry writes.
 - **Secret safety:** API keys and bearer tokens never reach logs, events, `job_state` or `error.log`.
-- **Write-only credentials (ADR 0009):** keys live only in the DPAPI vault (`data/secrets.dat`, gitignored, excluded from the ZIP); `data/config.json` (schema v2) holds non-secret Provider Profiles (`ai_profiles`, `ai_active_profile_id`, `ai_active_model`) and Saved/Recent Models only. `get_bootstrap`/`save_settings` return `api_key_status` + `api_key_hint` (`sk-p••••`), never a raw key; there is no Show/Hide for a saved key. Moving the folder to another PC keeps all profiles/history and flags keys `locked_other_pc` for re-entry.
+- **Write-only credentials (ADR 0009):** keys live only in the DPAPI vault (`data/secrets.dat`, gitignored, excluded from the ZIP); `data/config.json` (schema v2) holds non-secret Provider Profiles (`ai_profiles`, `ai_active_profile_id`, `ai_active_model`) and Saved/Recent Models only. `get_bootstrap`/`save_settings` return `api_key_status` + `api_key_hint` (`sk-p••••`), never a raw key; there is no Show/Hide for a saved key. Moving the folder to another PC keeps all profiles/history and flags keys `locked_other_pc` for re-entry. The v1.7.0 Notion Integration Token follows the identical contract under the vault entry `integration:notion`: `config.json`/`save_config`/`save_settings` strip any stray token field, payloads carry only `notion_token_status`/`notion_token_hint` (blank hint unless `configured`), there is no Show/Hide, and `ntn_`/`secret_` shapes are scrubbed by `secret_safety.TOKEN_RE` plus the active-secret cache in `UiBridge._scrub` and `orchestration.scrub`.
 - **Single job:** one `JobController` lock across downloads, summaries, PDF/HTML export, transcription, sync and `yt-dlp` updates.
 - **Anti-429:** sequential processing, 10-video cap, archive skip, `--sleep-requests 1.5 --sleep-subtitles 5`, randomized 45–75 s cooldown, halt-and-notify on 429.
 - **Pure-Python export:** no `ffmpeg`, Node, Deno, Playwright or browser at runtime.
@@ -306,3 +309,62 @@ writing.
 - **yt-dlp updater untouched:** `API_URL`, `TIMEOUT = 20`,
   `verify_and_replace` and its SHA-256 flow are byte-identical; a regression
   test in `tests/test_app_update_checker.py` pins them.
+
+---
+
+## 11. Obsidian & Notion export (ADR 0010, v1.7.0 Stage 2)
+
+- **Obsidian (local-only):** `obsidian_exporter.export_summary_to_obsidian()`
+  reads one summary `.md`, strips any stale frontmatter, and writes
+  `<vault>/<subfolder>/<stem>.md` atomically with YAML frontmatter
+  (`title`, `channel`, `video_id`, `source_url`, `preset`, `exported_at`,
+  `tags: [youtube, transcript-summary]`; summary header fields win over
+  stale frontmatter). Referenced local images (thumbnail, diagram
+  sidecars) are copied into `<subfolder>/assets/` and their links rewritten
+  to `assets/<name>`; remote targets and missing files are left untouched.
+  A missing vault or a traversing subfolder is a structured
+  `ObsidianExportResult{ok:false}` — the exporter never raises.
+- **Notion (opt-in network):** `notion_exporter` talks to
+  `https://api.notion.com/v1` with `Notion-Version: 2022-06-28` and a
+  `(5, 15)` timeout, retrying transient statuses/network errors with the
+  `ai_providers.py` backoff policy and scrubbing the token from every error.
+  `markdown_to_notion_blocks()` converts headings, paragraphs (bold /
+  italic / code / link inline annotations), bulleted/numbered lists,
+  quotes, dividers and fenced code (`mermaid` and unknown languages become
+  `plain text` so content is preserved). Hard limits: rich-text segments
+  ≤2000 chars (code blocks split into multiple blocks), children batched
+  ≤100 per request — page creation carries the first 100, the rest go
+  through `PATCH /blocks/{id}/children`. Database parents discover their
+  title property with `GET /databases/{id}`. `test_notion_connection()`
+  verifies `GET /users/me` plus parent accessibility and never raises.
+- **Token storage (DPAPI, write-only):** the Integration Token is stored
+  only under the vault entry `integration:notion`
+  (`notion_exporter.NOTION_VAULT_KEY`). `set_notion_token`/`clear_notion_token`
+  accept a transient value from the UI; `get_bootstrap`/`save_settings`
+  return only `notion_token_status` (`configured|missing|locked_other_pc`)
+  and `notion_token_hint` (`ntn_••••`, blank unless configured) — there is
+  no Show/Hide and the token never enters `config.json` (both
+  `normalize_config` and `save_config` strip stray fields).
+  `secret_safety.TOKEN_RE` covers `ntn_`/`secret_` shapes, and the active
+  token joins the scrubber through `secret_vault.list_active_secrets()`
+  (bridge secret cache refreshed on set/clear).
+- **Bridge/UI:** `pick_obsidian_vault_dir` (folder dialog),
+  `export_summary_to_obsidian(summary_path)` and
+  `export_summary_to_notion(summary_path)` run synchronously under the
+  `summary` single-job lock after library-root source validation, returning
+  the exporter result dict (vault `path` / Notion `page_url`) in the
+  envelope; `test_notion_connection(payload)` mirrors `test_ai_connection`
+  and accepts a transient (unsaved) token without persisting it. Settings →
+  **Exports** holds the vault picker/subfolder/auto-export toggle and the
+  Notion parent ID/type + write-only token control + Test Connection;
+  Document Studio's Export menu has one-click Obsidian/Notion actions (the
+  Notion page link renders in the header on success). Config keys
+  (schema v2, 30 total): `obsidian_vault_dir`, `obsidian_subfolder`
+  (default `YTTranscript`), `obsidian_auto_export`, `notion_parent_id`
+  (id/UUID/URL-normalized), `notion_parent_type` (`page|database`),
+  `notion_auto_export`.
+- **Auto-export:** `orchestration.auto_export_after_summary()` runs after
+  successful summaries on both the download (`run_post_download_ai`) and
+  manual (`UiBridge._run_summary`) paths when the toggles are on. Failures
+  (missing vault/token, offline, rate-limited) emit one scrubbed `[WARN]`
+  and never mark a successful summary failed.

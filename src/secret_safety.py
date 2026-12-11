@@ -17,9 +17,9 @@ REDACTED = "[REDACTED]"
 
 # Common provider key shapes: sk-..., sk-proj-..., sk-or-... (OpenRouter),
 # sk-ant-... (Anthropic), AIza... (Gemini), gsk_... (Groq), xai-... (xAI),
-# nvapi-... (NVIDIA).
+# nvapi-... (NVIDIA), ntn_... / secret_... (Notion integration tokens).
 TOKEN_RE = re.compile(
-    r"(?:sk-(?:proj-|ant-|or-)?|AIza|gsk_|xai-|nvapi-)[A-Za-z0-9_\-]{6,}"
+    r"(?:sk-(?:proj-|ant-|or-)?|AIza|gsk_|xai-|nvapi-|ntn_|secret_)[A-Za-z0-9_\-]{6,}"
 )
 AUTH_PARAM_RE = re.compile(
     r"(?i)\b(authorization\s*:\s*bearer\s+|api[_-]?key\s*=\s*|x-api-key\s*:\s*|x-goog-api-key\s*:\s*)([^\s,;\"']+)"

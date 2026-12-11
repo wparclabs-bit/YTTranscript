@@ -132,6 +132,14 @@ class RealBridge implements Bridge {
   }
   check_app_update(force = false) { return this.call("check_app_update", force); }
   dismiss_app_update(version: string) { return this.call("dismiss_app_update", version); }
+  pick_obsidian_vault_dir() { return this.call("pick_obsidian_vault_dir"); }
+  export_summary_to_obsidian(mdPath: string) { return this.call("export_summary_to_obsidian", mdPath); }
+  set_notion_token(token: string) { return this.call("set_notion_token", token); }
+  clear_notion_token() { return this.call("clear_notion_token"); }
+  test_notion_connection(payload: Record<string, unknown>) {
+    return this.call("test_notion_connection", payload);
+  }
+  export_summary_to_notion(mdPath: string) { return this.call("export_summary_to_notion", mdPath); }
   update_ytdlp() { return this.call("update_ytdlp"); }
   clear_archive() { return this.call("clear_archive"); }
   open_output_folder() { return this.call("open_output_folder"); }

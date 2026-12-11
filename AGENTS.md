@@ -93,4 +93,4 @@ py -3.12 scripts/package_portable.py
 
 ## 7. Next tasks
 
-See [`ROADMAP.md`](ROADMAP.md) and [`docs/V1_7_IMPLEMENTATION_PLAN.md`](docs/V1_7_IMPLEMENTATION_PLAN.md). v1.7.0 is in progress on `feat/v1.7.0-workflow-suite` (ADR 0010): Stage 1 (In-App Update Checker) is done; next is Stage 2 (Obsidian & Notion Export), then Stage 3 (Watched Channels & Playlists Sync). No version bump, tag or push without explicit approval.
+See [`ROADMAP.md`](ROADMAP.md) and [`docs/V1_7_IMPLEMENTATION_PLAN.md`](docs/V1_7_IMPLEMENTATION_PLAN.md). v1.7.0 is in progress on `feat/v1.7.0-workflow-suite` (ADR 0010): Stage 1 (In-App Update Checker) and Stage 2 (Obsidian & Notion Export, DPAPI `integration:notion` token) are done; next is Stage 3 (Watched Channels & Playlists Sync). No version bump, tag or push without explicit approval.

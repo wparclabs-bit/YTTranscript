@@ -77,6 +77,14 @@ export const DEFAULT_CONFIG: Config = {
   ai_overwrite_existing: false,
   app_update_check_on_startup: true,
   app_update_dismissed_version: "",
+  obsidian_vault_dir: "",
+  obsidian_subfolder: "YTTranscript",
+  obsidian_auto_export: false,
+  notion_parent_id: "",
+  notion_parent_type: "page",
+  notion_auto_export: false,
+  notion_token_status: "missing",
+  notion_token_hint: "",
 };
 
 export const PRESETS: Preset[] = [

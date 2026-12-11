@@ -5,8 +5,8 @@
 | Item | Value |
 |---|---|
 | Current release | **v1.6.0** (merge `b1a15d3`, annotated tag `v1.6.0`) |
-| Next milestone | **v1.7.0 workflow suite — Stage 1 DONE, Stage 2 next** on `feat/v1.7.0-workflow-suite` (see [Milestone v1.7.0](#milestone-v170-workflow-suite-in-progress) and [`docs/V1_7_IMPLEMENTATION_PLAN.md`](docs/V1_7_IMPLEMENTATION_PLAN.md); ADR 0010) |
-| Test baseline | **471/471** (`py -3.12 -m unittest discover -s tests -p "test*.py"`) |
+| Next milestone | **v1.7.0 workflow suite — Stages 1–2 DONE, Stage 3 next** on `feat/v1.7.0-workflow-suite` (see [Milestone v1.7.0](#milestone-v170-workflow-suite-in-progress) and [`docs/V1_7_IMPLEMENTATION_PLAN.md`](docs/V1_7_IMPLEMENTATION_PLAN.md); ADR 0010) |
+| Test baseline | **502/502** (`py -3.12 -m unittest discover -s tests -p "test*.py"`) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser, ffmpeg or network dependency for rendering or export |
 | Tag rule | `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
@@ -221,11 +221,13 @@ Implemented in three checkpointed stages on `feat/v1.7.0-workflow-suite`
   allowlist, startup-check + dismissed-version config, Settings → Engine
   App Updates card and a dismissible update pill. Never auto-installs;
   the existing SHA-256-verified `yt-dlp.exe` updater is untouched.
-- **Stage 2 — Obsidian Vault & Notion Export (Feature #4): NEXT — next session.**
+- **Stage 2 — Obsidian Vault & Notion Export (Feature #4): DONE (2026-12-11).**
   Local Markdown + YAML frontmatter + asset copy for Obsidian; Notion REST
-  via `requests` with the Integration Token strictly in the DPAPI vault
-  (write-only, 4-char hint).
-- **Stage 3 — Watched Channels & Playlists Sync (Feature #2): final session.**
+  via `requests` (markdown → blocks, 2000-char/100-block limits) with the
+  Integration Token strictly in the DPAPI vault (`integration:notion`,
+  write-only, 4-char hint, never in `config.json`); Settings → Exports +
+  Studio one-click actions; warn-only auto-export. **502/502** tests.
+- **Stage 3 — Watched Channels & Playlists Sync (Feature #2): NEXT — next session.**
   Metadata-only `--flat-playlist` polling via `yt-dlp.exe`, persisted in
   `data/watchlist.json` (gitignored, ZIP-excluded), diffed against
   `data/archive.txt`, still capped at 10 new videos per run.

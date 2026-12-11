@@ -14,6 +14,8 @@ from typing import Any, Callable, Iterator, Optional
 
 from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN, resolve_output_dir
 from html_exporter import HtmlExportResult, export_markdown_to_html
+import notion_exporter
+import obsidian_exporter
 from pdf_exporter import PdfExportResult, export_markdown_to_pdf
 import secret_vault
 from secret_safety import sanitize as _sanitize_secret
@@ -74,6 +76,57 @@ def scrub(message: Any, config: dict[str, Any]) -> str:
     return _sanitize_secret(message, "", extra_secrets=secrets)
 
 
+def _export_outcome(result: Any, fallback: str) -> tuple[bool, str]:
+    if isinstance(result, dict):
+        return bool(result.get("ok")), str(result.get("message") or fallback)
+    return bool(getattr(result, "ok", False)), str(getattr(result, "message", "") or fallback)
+
+
+def auto_export_after_summary(
+    summary_path: Any,
+    config: dict[str, Any],
+    *,
+    log_cb: Callable[[str], None] | None = None,
+    obsidian_fn: Callable[..., Any] | None = None,
+    notion_fn: Callable[..., Any] | None = None,
+) -> None:
+    """Optional Obsidian/Notion auto-export after a successful summary.
+
+    Failures become scrubbed ``[WARN]`` lines only — a successful AI summary
+    is never marked failed because an export target is unavailable (offline,
+    missing vault/token, rate limited). The Notion token is resolved inside
+    ``notion_exporter`` from the DPAPI vault; it never enters ``config``.
+    """
+    config = dict(config or {})
+
+    def say(message: str) -> None:
+        if log_cb:
+            log_cb(message)
+
+    if config.get("obsidian_auto_export") and summary_path:
+        try:
+            fn = obsidian_fn or (
+                lambda path: obsidian_exporter.export_summary_to_obsidian(path, config=config)
+            )
+            ok, message = _export_outcome(fn(summary_path), "Obsidian export failed")
+            if not ok:
+                say("[WARN] Obsidian export failed; Markdown summary is intact: "
+                    + scrub(message, config).removeprefix("[WARN] ").removeprefix("[WARN]"))
+        except Exception as exc:
+            say("[WARN] Obsidian export failed; Markdown summary is intact: " + scrub(exc, config))
+    if config.get("notion_auto_export") and summary_path:
+        try:
+            fn = notion_fn or (
+                lambda path: notion_exporter.export_summary_to_notion(path, config=config)
+            )
+            ok, message = _export_outcome(fn(summary_path), "Notion export failed")
+            if not ok:
+                say("[WARN] Notion export failed; Markdown summary is intact: "
+                    + scrub(message, config).removeprefix("[WARN] ").removeprefix("[WARN]"))
+        except Exception as exc:
+            say("[WARN] Notion export failed; Markdown summary is intact: " + scrub(exc, config))
+
+
 def post_download_window(
     work: Callable[[], None],
     cooldown_seconds: float,
@@ -127,6 +180,8 @@ def run_post_download_ai(
     pdf_fn: Callable[..., Any] | None = None,
     html_fn: Callable[..., Any] | None = None,
     on_summary: Callable[[Path], None] | None = None,
+    obsidian_fn: Callable[..., Any] | None = None,
+    notion_fn: Callable[..., Any] | None = None,
 ) -> bool:
     """Summarize (and optionally print) one transcript without ever raising.
 
@@ -189,6 +244,11 @@ def run_post_download_ai(
                 say("[WARN] " + detail.removeprefix("[WARN] "))
         except Exception as exc:
             say("[WARN] HTML export failed; Markdown summary is intact: " + scrub(exc, config))
+    if summary_path:
+        auto_export_after_summary(
+            summary_path, config, log_cb=say,
+            obsidian_fn=obsidian_fn, notion_fn=notion_fn,
+        )
     return True
 
 

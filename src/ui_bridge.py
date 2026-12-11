@@ -28,6 +28,8 @@ import flowchart_render
 import flowchart_spec
 import html_exporter
 import library_index
+import notion_exporter
+import obsidian_exporter
 import pdf_exporter
 import prompt_manager
 import secret_vault
@@ -57,6 +59,7 @@ from exporters import (
 )
 from orchestration import (
     JobController,
+    auto_export_after_summary,
     effective_custom_prompt,
     post_download_window,
     run_post_download_ai,
@@ -72,6 +75,8 @@ STAGE_LABELS = {
     "exporting_pdf": "Exporting PDF",
     "exporting_html": "Exporting HTML",
     "exporting_bundle": "Exporting bundle",
+    "exporting_obsidian": "Exporting to Obsidian",
+    "exporting_notion": "Exporting to Notion",
     "cooldown": "Anti-429 cooldown",
     "done": "Done",
     "cancelled": "Cancelled",
@@ -106,6 +111,11 @@ class UiBridge:
             legacy_key = str(dict(config).get("ai_api_key") or "").strip()
             if legacy_key:
                 self._transient_secrets.add(legacy_key)
+            notion_key = str(
+                dict(config).get("notion_token") or dict(config).get("notion_api_key") or ""
+            ).strip()
+            if notion_key:
+                self._transient_secrets.add(notion_key)
             self.config: dict[str, Any] = normalize_config(dict(config))[0]
         else:
             self.config = load_config()[0]
@@ -165,10 +175,25 @@ class UiBridge:
         safe["api_key_hint"] = hint if status == "configured" else ""
         return safe
 
+    def _notion_token_fields(self) -> tuple[str, str]:
+        """Write-only Notion token status/hint (never the token itself)."""
+        try:
+            status, hint = secret_vault.get_status_and_hint(notion_exporter.NOTION_VAULT_KEY)
+        except Exception:
+            return "missing", ""
+        if status == "locked_other_pc":
+            return status, ""  # write-only contract: no hint for locked entries
+        return status, hint if status == "configured" else ""
+
     def _safe_config(self, config: dict[str, Any] | None = None) -> dict[str, Any]:
         safe = normalize_config(dict(config or self.config))[0]
         safe.pop("ai_api_key", None)
+        safe.pop("notion_token", None)
+        safe.pop("notion_api_key", None)
         safe["ai_profiles"] = [self._safe_profile(p) for p in safe.get("ai_profiles") or []]
+        status, hint = self._notion_token_fields()
+        safe["notion_token_status"] = status
+        safe["notion_token_hint"] = hint
         return safe
 
     def _persist_config(self) -> dict[str, Any]:
@@ -340,9 +365,18 @@ class UiBridge:
             # Write-only contract: a stray legacy key in a patch is migrated
             # to the vault for the active profile and never echoed back.
             legacy_key = str(patch.pop("ai_api_key", "") or "")
+            # Notion tokens are never part of settings: a stray field is
+            # dropped (scrubbed as transient) and never persisted or echoed.
+            stray_notion = str(
+                patch.pop("notion_token", "") or patch.pop("notion_api_key", "") or ""
+            )
+            if stray_notion.strip():
+                self._transient_secrets.add(stray_notion)
             merged = dict(self.config)
             merged.update(patch)
             merged.pop("ai_api_key", None)
+            merged.pop("notion_token", None)
+            merged.pop("notion_api_key", None)
             saved = save_config(merged)
             self.config = dict(saved)
             if legacy_key.strip():
@@ -931,6 +965,16 @@ class UiBridge:
                             "WARN", "html",
                             getattr(exported, "message", "HTML export failed"),
                         )
+                if getattr(result, "status", "") == "success" and summary_path:
+                    # Optional Obsidian/Notion auto-export (Stage 2): failures
+                    # warn only and never fail a successful summary.
+                    auto_export_after_summary(
+                        Path(summary_path), config,
+                        log_cb=lambda msg: self._log(
+                            "WARN" if str(msg).startswith("[WARN]") else "export",
+                            "export", msg,
+                        ),
+                    )
             if counts.get("success", 0) > 0:
                 selection = ai_selection or self._current_selection(config)
                 self._record_recent_model(selection[0], selection[1])
@@ -1476,6 +1520,169 @@ class UiBridge:
             })
         except Exception as exc:
             return self._err(exc)
+
+    # -- Obsidian & Notion exports (v1.7.0 Stage 2, ADR 0010) ----------------
+    # The Notion Integration Token lives ONLY in the DPAPI vault under
+    # ``integration:notion``. It is write-only: set/clear accept a transient
+    # value from the UI, and every payload back carries only
+    # ``notion_token_status`` / ``notion_token_hint`` (4-char prefix + bullets).
+    # Exports run synchronously under the single-job lock so the caller gets
+    # the structured result (Obsidian path / Notion page URL) immediately.
+    def set_notion_token(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            token = ""
+            if args and isinstance(args[0], dict):
+                payload = dict(args[0])
+                token = str(
+                    payload.get("token") or payload.get("notion_token")
+                    or payload.get("transient_notion_token") or payload.get("api_key") or ""
+                )
+            elif args:
+                token = str(args[0] or "")
+            token = str(
+                kwargs.get("token") or kwargs.get("notion_token")
+                or kwargs.get("transient_notion_token") or token or ""
+            )
+            if token.strip():
+                self._transient_secrets.add(token)
+                secret_vault.set_secret(notion_exporter.NOTION_VAULT_KEY, token)
+            else:
+                secret_vault.clear_secret(notion_exporter.NOTION_VAULT_KEY)
+            self._refresh_secret_cache()
+            status, hint = self._notion_token_fields()
+            return self._ok({
+                "ok": True,
+                "notion_token_status": status,
+                "notion_token_hint": hint,
+                "config": self._safe_config(),
+            })
+        except Exception as exc:
+            return self._err(exc)
+
+    def clear_notion_token(self) -> dict[str, Any]:
+        try:
+            secret_vault.clear_secret(notion_exporter.NOTION_VAULT_KEY)
+            self._refresh_secret_cache()
+            status, hint = self._notion_token_fields()
+            return self._ok({
+                "ok": True,
+                "notion_token_status": status,
+                "notion_token_hint": hint,
+                "config": self._safe_config(),
+            })
+        except Exception as exc:
+            return self._err(exc)
+
+    def test_notion_connection(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        if self.job_controller.is_active():
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        try:
+            payload = self._payload_from(args, kwargs)
+            parent_id = str(
+                payload.get("notion_parent_id") or payload.get("parent_id")
+                or kwargs.get("notion_parent_id") or kwargs.get("parent_id")
+                or self.config.get("notion_parent_id") or ""
+            )
+            parent_type = str(
+                payload.get("notion_parent_type") or payload.get("parent_type")
+                or kwargs.get("notion_parent_type") or kwargs.get("parent_type")
+                or self.config.get("notion_parent_type") or "page"
+            )
+            transient = str(
+                payload.get("transient_notion_token") or payload.get("notion_token")
+                or payload.get("token") or kwargs.get("transient_notion_token")
+                or kwargs.get("notion_token") or kwargs.get("token") or ""
+            )
+            if transient.strip():
+                self._transient_secrets.add(transient)
+            result = notion_exporter.test_notion_connection(
+                parent_id, parent_type, transient, config=self.config
+            )
+            return self._ok({
+                "ok": bool(result.ok),
+                "message": self._scrub(result.message, transient or None),
+                "status_code": result.status_code,
+                "parent_id": result.parent_id,
+                "parent_type": result.parent_type,
+            })
+        except Exception as exc:
+            return self._err(exc)
+
+    def pick_obsidian_vault_dir(self) -> dict[str, Any]:
+        try:
+            selected = self._dialog("obsidian_vault", folder=True)
+            path = self._first(selected)
+            if path:
+                resolved = Path(path).resolve()
+                self._allowed_read_roots.add(resolved)
+                return self._ok({"path": str(resolved)})
+            return self._ok({"path": None})
+        except Exception as exc:
+            return self._err(exc)
+
+    def _validate_summary_source(self, summary_path: str) -> Path:
+        """Read-validate a summary against the library roots (traversal guard)."""
+        library_index.read_document(
+            summary_path, config=self.config, allowed_roots=self._allowed_read_roots
+        )
+        return Path(summary_path).resolve()
+
+    def export_summary_to_obsidian(self, summary_path: str) -> dict[str, Any]:
+        """Export one summary to the configured Obsidian vault (job-locked)."""
+        if not self.job_controller.try_acquire("summary"):
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        try:
+            path = self._validate_summary_source(summary_path)
+            vault = str(self.config.get("obsidian_vault_dir") or "").strip()
+            if vault:
+                try:
+                    self._allowed_read_roots.add(Path(vault).resolve())
+                except Exception:
+                    pass
+            self._stage("summary", "exporting_obsidian", total=1, active_index=1,
+                        current_title=path.stem, progress=0.0)
+            result = obsidian_exporter.export_summary_to_obsidian(path, config=self.config)
+            if not result.ok:
+                self._log("WARN", "obsidian", result.message)
+                self._stage("summary", "error", status="error", total=1,
+                            active_index=1, current_title=path.stem, progress=0.0)
+                return self._err(result.message)
+            self._log("OK", "obsidian", f"Obsidian exported: {result.path}")
+            extra = self._result_location([result.path])
+            self._stage("summary", "done", status="done", total=1,
+                        active_index=1, current_title=path.stem, progress=1.0, **extra)
+            self.emit("library_updated", {"reason": "obsidian"})
+            return self._ok(result.to_dict())
+        except Exception as exc:
+            return self._err(exc)
+        finally:
+            self.job_controller.release("summary")
+
+    def export_summary_to_notion(self, summary_path: str) -> dict[str, Any]:
+        """Export one summary as a Notion page (job-locked, token from vault)."""
+        if not self.job_controller.try_acquire("summary"):
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        try:
+            path = self._validate_summary_source(summary_path)
+            self._refresh_secret_cache()
+            self._stage("summary", "exporting_notion", total=1, active_index=1,
+                        current_title=path.stem, progress=0.0)
+            result = notion_exporter.export_summary_to_notion(path, config=self.config)
+            if not result.ok:
+                message = self._scrub(result.message)
+                self._log("WARN", "notion", message)
+                self._stage("summary", "error", status="error", total=1,
+                            active_index=1, current_title=path.stem, progress=0.0)
+                return self._err(message)
+            self._log("OK", "notion", f"Notion page created: {result.page_url}")
+            self._stage("summary", "done", status="done", total=1,
+                        active_index=1, current_title=path.stem, progress=1.0)
+            self.emit("library_updated", {"reason": "notion"})
+            return self._ok(result.to_dict())
+        except Exception as exc:
+            return self._err(exc)
+        finally:
+            self.job_controller.release("summary")
 
     def update_ytdlp(self) -> dict[str, Any]:
         if not self.job_controller.try_acquire("update"):

@@ -24,6 +24,11 @@ import type {
   LogEvent,
   MermaidEditorialBatch,
   MermaidEditorialRender,
+  NotionConnectionPayload,
+  NotionConnectionResult,
+  NotionExportResult,
+  NotionTokenResult,
+  ObsidianExportResult,
   Preset,
   TranscriptItem,
   YtEvent,
@@ -176,6 +181,10 @@ export class MockBridge implements Bridge {
   async save_settings(patch: Partial<Config>): Promise<Envelope<{ config: Config }>> {
     await delay(60);
     const merged = { ...this.config, ...patch };
+    // Write-only parity: a stray token field is stripped, never stored/echoed.
+    const record = merged as unknown as Record<string, unknown>;
+    delete record.notion_token;
+    delete record.notion_api_key;
     merged.cooldown_min_sec = Math.max(1, Number(merged.cooldown_min_sec) || 1);
     merged.cooldown_max_sec = Math.max(merged.cooldown_min_sec, Number(merged.cooldown_max_sec) || merged.cooldown_min_sec);
     merged.paragraph_pause_sec = Math.max(0, Number(merged.paragraph_pause_sec) || 0);
@@ -887,6 +896,117 @@ export class MockBridge implements Bridge {
     const dismissed = version.trim();
     this.config = { ...this.config, app_update_dismissed_version: dismissed };
     return ok({ dismissed_version: dismissed, config: clone(this.config) });
+  }
+
+  async pick_obsidian_vault_dir(): Promise<Envelope<{ path: string | null }>> {
+    await delay(80);
+    return ok({ path: "C:\\Users\\demo\\ObsidianVault" });
+  }
+
+  async export_summary_to_obsidian(mdPath: string): Promise<Envelope<ObsidianExportResult>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    await delay(220);
+    const vault = this.config.obsidian_vault_dir.trim();
+    if (!vault) {
+      return err("Obsidian vault folder is not configured. Pick one in Settings → Exports.");
+    }
+    const stem = mdPath.split(/[\\/]/).pop()?.replace(/\.md$/i, "") ?? "Summary";
+    const subfolder = this.config.obsidian_subfolder.trim() || "YTTranscript";
+    const path = `${vault}\\${subfolder}\\${stem}.md`;
+    this.log("OK", "obsidian", `Obsidian exported: ${path}`);
+    this.emit("library_updated", { reason: "obsidian" });
+    return ok({ ok: true, path, message: "Obsidian export complete.", assets: [] });
+  }
+
+  private notionTokenFields(): Pick<NotionTokenResult, "notion_token_status" | "notion_token_hint"> {
+    return {
+      notion_token_status: this.config.notion_token_status ?? "missing",
+      notion_token_hint: this.config.notion_token_status === "configured"
+        ? this.config.notion_token_hint ?? ""
+        : "",
+    };
+  }
+
+  async set_notion_token(token: string): Promise<Envelope<NotionTokenResult>> {
+    await delay(60);
+    if (token.trim()) {
+      // Mock parity with the DPAPI vault: only status + 4-char hint are kept.
+      this.config = {
+        ...this.config,
+        notion_token_status: "configured",
+        notion_token_hint: this.mockHint(token),
+      };
+    } else {
+      this.config = { ...this.config, notion_token_status: "missing", notion_token_hint: "" };
+    }
+    const fields = this.notionTokenFields();
+    return ok({ ok: true, ...fields, config: clone(this.config) });
+  }
+
+  async clear_notion_token(): Promise<Envelope<NotionTokenResult>> {
+    return this.set_notion_token("");
+  }
+
+  async test_notion_connection(
+    payload: NotionConnectionPayload = {},
+  ): Promise<Envelope<NotionConnectionResult>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    await delay(320);
+    const parentId = (payload.notion_parent_id || payload.parent_id || this.config.notion_parent_id || "").trim();
+    const parentType = payload.notion_parent_type || payload.parent_type || this.config.notion_parent_type || "page";
+    const hasToken = Boolean(payload.transient_notion_token?.trim())
+      || this.config.notion_token_status === "configured";
+    if (!hasToken) {
+      return ok({
+        ok: false,
+        message: "Notion token is missing. Add it in Settings → Exports.",
+        status_code: null,
+        parent_id: parentId,
+        parent_type: parentType,
+      });
+    }
+    if (!parentId) {
+      return ok({
+        ok: false,
+        message: "Notion Parent ID is missing. Add it in Settings → Exports.",
+        status_code: null,
+        parent_id: parentId,
+        parent_type: parentType,
+      });
+    }
+    const label = parentType === "database" ? "Database" : "Page";
+    this.log("OK", "notion", "Notion connection verified (mock).");
+    return ok({
+      ok: true,
+      message: `Connected — token valid and ${label} parent is accessible.`,
+      status_code: 200,
+      parent_id: parentId,
+      parent_type: parentType,
+    });
+  }
+
+  async export_summary_to_notion(mdPath: string): Promise<Envelope<NotionExportResult>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    await delay(420);
+    if (this.config.notion_token_status !== "configured") {
+      return err("Notion token is missing. Add it in Settings → Exports.");
+    }
+    if (!this.config.notion_parent_id.trim()) {
+      return err("Notion Parent ID is missing. Add it in Settings → Exports.");
+    }
+    const pageId = "mockpage0000000000000000000001";
+    const pageUrl = `https://www.notion.so/${pageId}`;
+    this.log("OK", "notion", `Notion page created: ${pageUrl}`);
+    this.emit("library_updated", { reason: "notion" });
+    return ok({
+      ok: true,
+      page_id: pageId,
+      page_url: pageUrl,
+      url: pageUrl,
+      message: `Notion page created from ${mdPath.split(/[\\/]/).pop() ?? "summary"}.`,
+      status_code: 200,
+      blocks_count: 0,
+    });
   }
 
   async update_ytdlp(): Promise<Envelope<{ started: boolean }>> {

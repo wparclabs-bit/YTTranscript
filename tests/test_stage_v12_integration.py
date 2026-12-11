@@ -56,6 +56,12 @@ EXPECTED_TS_METHODS = {
     "remove_recent_model",
     "check_app_update",
     "dismiss_app_update",
+    "pick_obsidian_vault_dir",
+    "export_summary_to_obsidian",
+    "set_notion_token",
+    "clear_notion_token",
+    "test_notion_connection",
+    "export_summary_to_notion",
     "update_ytdlp",
     "clear_archive",
     "open_output_folder",
@@ -116,6 +122,12 @@ class BridgeContractTests(unittest.TestCase):
         self.assertEqual(params("open_external_url"), ["self", "url"])
         self.assertEqual(params("check_app_update"), ["self", "force"])
         self.assertEqual(params("dismiss_app_update"), ["self", "version"])
+        self.assertEqual(params("pick_obsidian_vault_dir"), ["self"])
+        self.assertEqual(params("export_summary_to_obsidian"), ["self", "summary_path"])
+        self.assertEqual(params("export_summary_to_notion"), ["self", "summary_path"])
+        self.assertEqual(params("clear_notion_token"), ["self"])
+        self.assertEqual(params("set_notion_token"), ["self", "args", "kwargs"])
+        self.assertEqual(params("test_notion_connection"), ["self", "args", "kwargs"])
 
 
 class AsyncPdfExportTests(unittest.TestCase):

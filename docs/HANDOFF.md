@@ -7,31 +7,43 @@
 
 ---
 
-## v1.7.0 checkpoint — Stage 1 DONE (2026-12-11, current)
+## v1.7.0 checkpoint — Stage 2 DONE (2026-12-11, current)
 
 - **Branch:** `feat/v1.7.0-workflow-suite` (from clean `main` @ `9be7551`, v1.6.0).
-  One checkpoint commit for Stage 1 (`feat(v1.7): add ADR 0010, plan, and in-app
-  update checker`); **no version bump, tag, merge or push**.
+  Checkpoint commits: Stage 1 (`feat(v1.7): add ADR 0010, plan, and in-app
+  update checker`) + Stage 2 (Obsidian/Notion exporters); **no version bump,
+  tag, merge or push**.
 - **Plan/ADR:** [`V1_7_IMPLEMENTATION_PLAN.md`](V1_7_IMPLEMENTATION_PLAN.md) ·
   [`adr/0010-v17-workflow-suite-updates-export-watchlist.md`](adr/0010-v17-workflow-suite-updates-export-watchlist.md) ·
   [`../ROADMAP.md`](../ROADMAP.md) §v1.7.0 · [`PROGRESS.md`](PROGRESS.md) top entry.
-- **Stage 1 shipped (locally):** In-App Update Checker — `updater.check_for_app_update`
-  (additive section; yt-dlp path untouched), config keys
-  `app_update_check_on_startup` / `app_update_dismissed_version` (24 keys),
-  `UiBridge.check_app_update` / `dismiss_app_update`, Settings → Engine App
-  Updates card, dismissible pill (`App.tsx`) + Rail pill. Verified **471/471**
-  tests, typecheck/build PASS, real smoke `configKeys:24, errors:[]`, no `error.log`.
-- **Stage 2 — Obsidian & Notion Export (next session) entry points:**
-  `src/secret_vault.py` (`set_secret`/`get_status_and_hint`/`list_active_secrets`
-  — Notion token goes here, write-only, never `config.json`),
-  `src/exporters.py` (`_fitted_path`, frontmatter), the `export_single_pdf` →
-  `_run_export_pdf` job-lock pattern in `src/ui_bridge.py`, and the
-  `types.ts`/`bridge.ts`/`mockBridge.ts`/`mockData.ts` parity chain.
-  Decisions to honour: ADR 0010 §2 (preview before writing; `requests` only;
-  soft-fail offline/rate-limited; single-job lock).
-- **Stage 3 entry points:** `src/ytdlp_engine.py`, `config_manager.read_archive`,
-  `src/orchestration.py` (`JobController`), `scripts/package_portable.py`
-  forbidden-file audits (`watchlist.json` must join them).
+- **Stage 2 shipped (locally):** Obsidian & Notion Export — new
+  `src/obsidian_exporter.py` (YAML frontmatter + asset copy into
+  `<vault>/<subfolder>/assets/`, atomic writes) and `src/notion_exporter.py`
+  (Notion REST via `requests` only, markdown → blocks, 2000-char /
+  100-block limits, `test_notion_connection`); config keys
+  `obsidian_vault_dir`/`obsidian_subfolder`/`obsidian_auto_export`/
+  `notion_parent_id`/`notion_parent_type`/`notion_auto_export` (30 schema
+  keys, safe payload 32); Notion token write-only in the DPAPI vault under
+  `integration:notion` (`notion_token_status`/`notion_token_hint` only —
+  never `config.json`, never shown, no Show/Hide); bridge
+  `pick_obsidian_vault_dir`/`export_summary_to_obsidian`/`set_notion_token`/
+  `clear_notion_token`/`test_notion_connection`/`export_summary_to_notion`
+  (exports synchronous under the single-job lock); warn-only auto-export via
+  `orchestration.auto_export_after_summary`; Settings → Exports section +
+  Studio Export to Obsidian/Notion (with Notion page link). Verified
+  **502/502** tests, typecheck/build PASS, real smoke
+  `mode:"real", ready:true, version:"1.6.0", configKeys:32, errors:[]`, no
+  `error.log`, sentinel tokens absent from every payload/event/config.
+- **Stage 3 — Watched Channels & YouTube Playlists Sync (next session) entry
+  points:** `src/ytdlp_engine.py` (flag building, `--flat-playlist`,
+  `CREATE_NO_WINDOW`, UTF-8), `config_manager.read_archive` (diff against
+  `data/archive.txt`), `src/orchestration.py` (`JobController`, auto-export
+  hook pattern), `scripts/package_portable.py` forbidden-file audits
+  (`watchlist.json` must join them, gitignored like `secrets.dat`), and the
+  `types.ts`/`bridge.ts`/`mockBridge.ts`/`mockData.ts` parity chain plus the
+  Settings-section pattern from Stage 2. Decisions to honour: ADR 0010 §3
+  (metadata-only polling, sequential, ≤10 new videos/run, downloads reuse
+  the existing batch pipeline unchanged, single-job lock).
 
 ---
 

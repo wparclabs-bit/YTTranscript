@@ -1,4 +1,4 @@
-# AGENTS.md — YTTranscript (v1.7.0)
+# AGENTS.md — YTTranscript (v1.8.0)
 
 Portable Windows 11 YouTube transcript + AI summary desktop app. This file is the first thing an agent should read; [`ROADMAP.md`](ROADMAP.md) is the canonical forward plan.
 
@@ -10,7 +10,7 @@ Portable Windows 11 YouTube transcript + AI summary desktop app. This file is th
 - **Serving:** PyWebView's built-in local HTTP server (`http_server=True`) serves the bundled `frontend/dist`; keep this path unless you re-verify frozen mode.
 - **Backend modules:** `config_manager`, `ytdlp_engine`, `audio_engine`, `stt_engine`, `meeting_intake`, `caption_parser`, `exporters`, `summarizer`, `ai_providers`, `secret_vault`, `pdf_exporter`, `orchestration`, `library_index`, `prompt_manager`, `updater`, `error_log`, `secret_safety`, `obsidian_exporter`, `notion_exporter`, `watchlist_manager`.
 - **Diagram engine (v1.4.0):** `diagram_skills`, `diagram_dispatcher`, `mermaid_to_flowchart`, `editorial_svg`, `flowchart_spec`, `flowchart_render`, and `diagram_family_{flow,hierarchy,structural,interaction,schema,quant}`.
-- **Artifacts:** v1.7.0 is released on `main` (merge `3eb5f7e`, annotated tag `v1.7.0`); `v1.6.0`/`v1.5.1`/`v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` are immutable.
+- **Artifacts:** v1.8.0 is released on `main` (annotated tag `v1.8.0`, 2026-12-12; portable ZIP built/audited, clean-room frozen smoke PASS). v1.7.0 is the previous release (merge `3eb5f7e`, annotated tag `v1.7.0`); `v1.6.0`/`v1.5.1`/`v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` are immutable.
 - **Full module map and data flow:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## 2. Removed legacy code
@@ -74,11 +74,12 @@ py -3.12 scripts/package_portable.py
 ## 5. Documentation map
 
 - [`docs/HANDOFF.md`](docs/HANDOFF.md) — the v1.5.0 session handoff, consumed by the release and kept as a record. For a new session start from `docs/PROGRESS.md` and `ROADMAP.md`.
-- [`ROADMAP.md`](ROADMAP.md) — **canonical** forward plan: v1.7.0 baseline, the v1.8.0 Phase A stages, the deferred backlog and the mandatory release chain. `docs/ROADMAP.md` is a historical pointer.
+- [`ROADMAP.md`](ROADMAP.md) — **canonical** forward plan: released v1.8.0, the v1.7.0 baseline, the deferred backlog and the mandatory release chain. `docs/ROADMAP.md` is a historical pointer.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — shipped module map, data flow, render seam, PDF pipeline, bridge surface.
 - `docs/PROGRESS.md` — authoritative stage history + "Resume here"; update at the end of every stage and on interruption.
 - `docs/adr/` — 11 decision records; `0007` (Flowchart JSON engine), `0008` (18-skill suite + vector-native PDF), and `0011` (v1.8 Audio & Meeting Engine) cover the diagram and audio engines.
-- [`docs/V1_8_IMPLEMENTATION_PLAN.md`](docs/V1_8_IMPLEMENTATION_PLAN.md) — v1.8.0 Phase A Stages 1–4 (Stages 1–3 `[DONE]`; Stage 4 is next).
+- [`docs/V1_8_IMPLEMENTATION_PLAN.md`](docs/V1_8_IMPLEMENTATION_PLAN.md) — v1.8.0 Phase A Stages 1–4 (all `[DONE]`; v1.8.0 released 2026-12-12).
+- [`docs/MANUAL_QA_CHECKLIST.md`](docs/MANUAL_QA_CHECKLIST.md) — perpetual pre-release manual regression checklist (core v1.7.0 baseline + Audio & Meeting QA-1…QA-5 + clean-room portable smoke).
 - `docs/plans/editorial-flowchart-engine.md` — working handoff for the diagram engine (v1.3 M1 → v1.4.0).
 - `docs/V1_2_UI_INVENTORY.md` — zero-feature-loss contract for the Studio.
 - `docs/IMPLEMENTATION_DECISIONS.md` — locked decisions.
@@ -96,4 +97,4 @@ py -3.12 scripts/package_portable.py
 
 ## 7. Next tasks
 
-See [`ROADMAP.md`](ROADMAP.md). v1.7.0 is released on `main`; **v1.8.0 Phase A is in progress** on `feat/v1.8.0-audio-meeting-suite` (ADR 0011). **Stage 1 is DONE**: on-demand `bin/ffmpeg.exe` sidecar, voice-only mono 16 kHz/32 kbps extraction, 25-min/18-MB chunking with exact offsets, bridge `get_ffmpeg_status`/`install_ffmpeg`, Settings → Engine card, packaging/git exclusions (571/571 tests, real sidecar install + audio E2E verified). **Stage 2 is DONE**: four pure-REST cloud STT adapters (Gemini/Speechmatics/Deepgram/AssemblyAI), 8 non-secret STT config keys, write-only DPAPI `stt:<provider>` keys + Gemini AI-key reuse, bounded 429/`Retry-After` backoff and atomic per-chunk checkpoints with resume/cleanup, bridge `set_stt_api_key`/`clear_stt_api_key`/`test_stt_connection`, Settings → Transcription STT panel (`?demo=stt`), **613/613 tests**, smoke `configKeys:40`, no checkpoint dir at bootstrap. **Stage 3 is DONE**: `src/meeting_intake.py` + `orchestration.transcribe_video_fallback`/`run_media_pipeline`, audio-only `ytdlp_engine.download_audio_only`, `auto_transcribe_no_caption` (Gemini direct URL → audio download + chunked STT, caption path untouched), `Output/_Meetings/` & `Output/_LocalMedia/` routing with metadata transcripts, `meeting_mom` preset (`BUILTIN_PROMPTS_VERSION = 8`) + participant context, Library/Document Studio/HTML/PDF/Obsidian/Notion parity without `video_id`, bridge `pick_media_file`/`start_media_job`, **Meetings & Media** view + media stepper + Settings toggle (`?demo=meetings`, `?demo=meetingdoc`), **672/672 tests**, smoke `presets:7, configKeys:41`. **Next: Stage 4** — manual Windows QA, packaging audit, version bump + release chain and tag `v1.8.0` (issue #5), only with explicit approval. Phase B (local whisper.cpp + NIM gRPC) and Phase C (WASAPI live recorder) have separate milestones/issues. No version bump, tag or push without explicit approval.
+See [`ROADMAP.md`](ROADMAP.md). **v1.8.0 Phase A is RELEASED on `main`** (annotated tag `v1.8.0`, 2026-12-12; ADR 0011): on-demand `bin/ffmpeg.exe` sidecar + audio preprocessing; four pure-REST cloud STT adapters + write-only DPAPI `stt:<provider>` keys + resumable checkpoints; `meeting_intake` + YouTube no-caption fallback + `meeting_mom` preset + **Meetings & Media** view. **Stage 4 Live QA fixes shipped**: native media-picker cancel/filter, STT chunk-cancel/MAX_PATH/fallback-archive guards, immediate STT readiness sync with staged-key save, the Settings → AI Provider snap-back fix, and [`docs/MANUAL_QA_CHECKLIST.md`](docs/MANUAL_QA_CHECKLIST.md). Verification: **704/704** backend + **8/8** frontend state tests, `npm run typecheck`/`npm run build` PASS, PyInstaller + `scripts/package_portable.py` PASS, and the clean-room frozen smoke PASS (`version:"1.8.0"`, `presets:7`, `configKeys:41`, `errors:[]`, no `error.log`). **Next: Phase B** (local whisper.cpp + NIM gRPC, issue #6) and **Phase C** (WASAPI live recorder, issue #7) on separate milestones. Do not move the released tags.

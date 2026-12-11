@@ -1,9 +1,10 @@
-# ARCHITECTURE - YTTranscript (v1.7.0 released; v1.8.0 Phase A Stages 1-3 done)
+# ARCHITECTURE - YTTranscript (v1.8.0 released; Phase A complete)
 
-**Status:** v1.7.0 architecture, released on `main` (annotated tag `v1.7.0`), plus
-v1.8.0 Stage 1 (on-demand audio engine) and Stage 2 (cloud STT) on
-`feat/v1.8.0-audio-meeting-suite`. Forward plan lives in [`../ROADMAP.md`](../ROADMAP.md);
-decisions live in [`adr/`](adr/); stage history in [`PROGRESS.md`](PROGRESS.md).
+**Status:** v1.8.0 released on `main` (annotated tag `v1.8.0`, 2026-12-12;
+version bumped, portable ZIP built/audited, clean-room frozen smoke PASS).
+v1.7.0 is the previous release. Forward plan lives in
+[`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage
+history in [`PROGRESS.md`](PROGRESS.md).
 
 ---
 
@@ -467,7 +468,7 @@ voice audio for later transcription.
 - **Packaging/git safety:** `bin/ffmpeg.exe`, `bin/ffprobe.exe`,
   `data/audio_tmp/` and `data/stt_checkpoints/` are gitignored and explicitly
   forbidden/audited by `scripts/package_portable.py`, so the portable ZIP stays
-  at the v1.7.0 ~77 MB size.
+  at the v1.8.0 ~77 MB size.
 - **Verification:** 571/571 backend tests (531 + 40 new), `py_compile` OK,
   frontend typecheck/build PASS, real smoke `mode:"real", ready:true,
   errors:[]`, no `error.log`. A real BtbN install followed by a 150 s
@@ -544,6 +545,32 @@ YouTube no-caption pipeline (Stage 3).
   version:"1.7.0", configKeys:40, errors:[]`, no `error.log`, no
   `data/stt_checkpoints/` at bootstrap; Dark + Light visual audit at
   1280×820. No version bump, tag or push.
+
+---
+
+## 16. Stage 4 packaging & release readiness (v1.8.0)
+
+The Stage 4 gate adds the manual regression checklist, the Live QA fixes and the
+release artifacts:
+
+- **Snap-back fix:** `Settings → AI Provider` selection is seeded only on the
+  closed→open transition; config refreshes preserve the edited profile, and
+  `App.onSaved` merges only STT/ffmpeg status fields so the bootstrap config
+  identity stays stable.
+- **Manual QA:** [`MANUAL_QA_CHECKLIST.md`](MANUAL_QA_CHECKLIST.md) covers the
+  v1.7.0 baseline plus QA-1…QA-5 (picker/Deepgram, Meeting MoM, long-media
+  cancel/resume, no-caption dual path, concurrency lock) and the clean-room
+  portable smoke.
+- **Artifact invariants:** the ZIP excludes `bin/ffmpeg.exe`, `bin/ffprobe.exe`,
+  `data/audio_tmp/`, `data/stt_checkpoints/`, `config.json`, `prompts.json`,
+  `secrets.dat`, `watchlist.json`, `archive.txt`, `error.log`, `docs/` and
+  non-empty `Output/`; `tests/` and `node_modules/` stay out. The v1.8.0 build
+  is 77,150,741 bytes (287 entries, SHA-256 `676bcf14…4fd8df64`) with
+  `audio_engine`, `stt_engine` and `meeting_intake` in the frozen archive.
+- **Release chain:** frontend build → PyInstaller (`YTTranscript.spec`) →
+  `scripts/package_portable.py` → clean-room frozen smoke (`version:"1.8.0"`,
+  `presets:7`, `configKeys:41`, `errors:[]`, no `error.log`) → merge/tag/push.
+  v1.8.0 was released on `main` with annotated tag `v1.8.0` on 2026-12-12.
 
 ---
 

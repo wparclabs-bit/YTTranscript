@@ -192,9 +192,9 @@ class CheckForAppUpdateTests(unittest.TestCase):
             self.assertNotEqual(result.status, "update_available", extra)
 
     def test_default_current_version_is_canonical(self):
-        self.assertEqual(updater.APP_VERSION, "1.7.0")
+        self.assertEqual(updater.APP_VERSION, "1.8.0")
         result, _ = self._check_default()
-        self.assertEqual(result.current_version, "1.7.0")
+        self.assertEqual(result.current_version, "1.8.0")
 
     def _check_default(self):
         with patch.object(

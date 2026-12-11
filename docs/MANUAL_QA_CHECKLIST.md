@@ -3,7 +3,7 @@
 Use this checklist before **every** portable Windows release. It is the manual counterpart to the automated suite and covers the `v1.7.0` baseline plus the `v1.8.0` Audio & Meeting Engine.
 
 - **Branch used for this revision:** `feat/v1.8.0-audio-meeting-suite`
-- **App version string:** still `1.7.0` until the release commit; do not treat that as a failure during bugfix QA.
+- **App version string:** `1.8.0` (released); the clean-room smoke reports `version:"1.8.0"`.
 - **Rule:** never print, paste into a ticket, or commit API keys, Notion tokens, or `data/secrets.dat`. Keys are write-only (DPAPI); only the 4-character hint may appear.
 - **Result legend:** mark `[x]` only when the item's **PASS** statement is true. Record failures with the exact toast, log line, and file path.
 

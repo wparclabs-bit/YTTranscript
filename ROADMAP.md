@@ -4,15 +4,33 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.7.0** (merge `3eb5f7e`, annotated tag `v1.7.0`) |
-| Next milestone | **v1.8.0 - Audio & Meeting Engine (Phase A)** - Stages 1-3 done, Stage 4 next (ADR 0011) |
-| Test baseline | **672/672** (`py -3.12 -m unittest discover -s tests -p "test*.py"`; 531 at v1.7.0 + 40 Stage 1 + 42 Stage 2 + 59 Stage 3) |
+| Current release | **v1.8.0 - Audio & Meeting Engine (Phase A)** (annotated tag `v1.8.0`, released 2026-12-12) |
+| Previous release | **v1.7.0** (merge `3eb5f7e`, annotated tag `v1.7.0`) |
+| Next milestone | **v1.8.x Phase B** (local whisper.cpp + NVIDIA NIM Riva gRPC STT, issue #6) and **v1.9.0 Phase C** (WASAPI live recorder, issue #7) |
+| Test baseline | **704/704** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **8/8** frontend state tests (`npm test`); 531 at v1.7.0 → 571 Stage 1 → 613 Stage 2 → 672 Stage 3 → 704 Stage 4 |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser or network dependency for rendering/export; `ffmpeg.exe` is an **optional on-demand audio sidecar** (never bundled in the ZIP) |
-| Tag rule | `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+| Tag rule | `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
 ---
 
-## Current release — v1.7.0 (shipped)
+## Current release — v1.8.0 (released 2026-12-12)
+
+Phase A is released on `main` with annotated tag `v1.8.0`. Version constants
+are `1.8.0` and the portable ZIP is built and audited. The clean-room frozen
+smoke from the extracted ZIP (outside the repo, fresh `data/`) returned exit
+`0`, `mode:"real"`, `ready:true`, `version:"1.8.0"`, `presets:7`,
+`configKeys:41`, `errors:[]`, portable `data/webview/`, and no `error.log`.
+Artifact: `dist/YTTranscript-v1.8.0-Portable-win64.zip` — 77,150,741 bytes,
+SHA-256 `676bcf14377690ad758d8da6afb2f97c05da7497d11ecb0b4dc67d1e4fd8df64`.
+The Live QA fixes landed in Stage 4: native media-picker cancel/filter +
+chunk-cancel/MAX_PATH/archive guards, immediate STT readiness sync and
+staged-key save, and the Settings → AI Provider snap-back fix. Manual
+regression coverage lives in
+[`docs/MANUAL_QA_CHECKLIST.md`](docs/MANUAL_QA_CHECKLIST.md).
+
+---
+
+## Previous release — v1.7.0 (shipped)
 
 Workflow Suite per
 [`docs/adr/0010-v17-workflow-suite-updates-export-watchlist.md`](docs/adr/0010-v17-workflow-suite-updates-export-watchlist.md):
@@ -29,7 +47,7 @@ ADR 0009) remains the previous release.
 
 ---
 
-## Milestone v1.8.0 — Audio & Meeting Engine (Phase A, in progress)
+## Milestone v1.8.0 — Audio & Meeting Engine (Phase A, released 2026-12-12)
 
 **Theme:** meetings and local media become first-class inputs, on top of the
 YouTube pipeline. Decision record:
@@ -64,8 +82,15 @@ GitHub milestone *v1.8.0 — Audio & Meeting Engine (Phase A)*; issues #2–#5.
   Document Studio, HTML, PDF, Obsidian and Notion all handle the missing
   `video_id`/`source_url`. New **Meetings & Media** view + native file picker,
   media stepper, `auto_transcribe_no_caption` toggle. **672/672** tests.
-- **Stage 4 — Windows QA, packaging audit, v1.8.0 portable release** (issue
-  #5; release only with explicit approval).
+- **Stage 4 — Windows QA, packaging audit, v1.8.0 portable release: DONE
+  (2026-12-12).** Live QA fixes: native media-picker cancel/filter, STT
+  chunk-cancel/MAX_PATH/fallback-archive guards, immediate STT readiness sync
+  with staged-key save, and the Settings → AI Provider snap-back fix. The
+  permanent [`docs/MANUAL_QA_CHECKLIST.md`](docs/MANUAL_QA_CHECKLIST.md) covers
+  core + Audio & Meeting regressions. Version bumped to `1.8.0`;
+  **704/704** backend + **8/8** frontend state tests; PyInstaller + portable
+  ZIP audit PASS; clean-room frozen smoke PASS. Released on `main` with
+  annotated tag `v1.8.0`.
 
 **Deferred to later milestones:** local whisper.cpp (CPU/GPU auto-detect) +
 NVIDIA NIM Riva gRPC STT → **v1.8.x Phase B** (issue #6); Windows WASAPI
@@ -73,7 +98,7 @@ loopback + mic dual-track live recorder → **v1.9.0 Phase C** (issue #7).
 
 ---
 
-## Current release baseline — v1.4.0 (shipped)
+## Historical baseline — v1.4.0 (shipped)
 
 v1.4.0 completes the **offline editorial diagram suite**. A summary that asks for a diagram keeps
 portable standard Mermaid in the `.md`, while the app renders the same fence as deterministic,

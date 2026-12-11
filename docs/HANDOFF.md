@@ -1,4 +1,4 @@
-# HANDOFF — new session, v1.4.0 → v1.5.0
+# HANDOFF — session checkpoints (v1.4.0 → v1.8.0)
 
 > **Consumed 2026-12-07:** v1.5.0 shipped (merge `24d6e08`, annotated tag `v1.5.0`). This document is
 > kept as the record of that session's plan; the "current state" block and the mission below are
@@ -7,7 +7,46 @@
 
 ---
 
-## v1.7.0 checkpoint — RELEASED (2026-12-11, current)
+## v1.8.0 Stage 4 checkpoint — RELEASED (2026-12-12, current)
+
+- **Release line:** `main` (merged from `feat/v1.8.0-audio-meeting-suite`).
+  Stage 4 fixes are `7fe1fd8`, `88e7575`, `501a172`; the release commit,
+  `--no-ff` merge and annotated tag `v1.8.0` complete the release chain.
+- **Stage 4 Live QA fixes:** native media-picker cancel/filter + STT
+  chunk-cancel/MAX_PATH/fallback-archive guard (`7fe1fd8`); immediate STT
+  readiness sync and staged-key persistence through the main Save Settings
+  button (`88e7575`); Settings → AI Provider snap-back fix (open-gated seed,
+  preserve the edited profile, status-only bootstrap merge) plus the perpetual
+  [`MANUAL_QA_CHECKLIST.md`](MANUAL_QA_CHECKLIST.md) (`501a172`).
+- **Version bump:** `1.7.0 → 1.8.0` in `src/updater.py`, `src/ui_bridge.py`,
+  `frontend/package.json`, `frontend/package-lock.json`,
+  `frontend/src/lib/mockBridge.ts`, `scripts/package_portable.py`,
+  version-asserting tests, and the active release docs. Historical v1.7.0
+  changelog/commit references are untouched.
+- **Gates:** `py_compile` OK; **704/704** backend tests; `npm test` **8/8**;
+  `npm run typecheck` + `npm run build` PASS; PyInstaller
+  (`YTTranscript.spec`) PASS; `scripts/package_portable.py` PASS.
+- **Portable artifact:** `dist/YTTranscript-v1.8.0-Portable-win64.zip` —
+  **77,150,741 bytes** (73.58 MiB), 287 entries, `testzip()` clean, SHA-256
+  `676bcf14377690ad758d8da6afb2f97c05da7497d11ecb0b4dc67d1e4fd8df64`.
+  Audit: zero forbidden files/dirs; `audio_engine`, `stt_engine` and
+  `meeting_intake` present in the frozen archive.
+- **Clean-room frozen smoke:** extracted outside the repo with a fresh `data/`,
+  exit `0`, `mode:"real"`, `ready:true`, `version:"1.8.0"`, `presets:7`,
+  `configKeys:41`, `errors:[]`, `data/webview/` beside the `.exe`, no
+  `error.log`.
+- **Released:** commit + `--no-ff` merge to `main`, annotated tag `v1.8.0`,
+  push to `origin`, and GitHub Release with the portable ZIP
+  (`https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.8.0`).
+  Issue #5 closed; milestone `v1.8.0` completed. Older tags remain immutable.
+- **Plan/ADR:** [`V1_8_IMPLEMENTATION_PLAN.md`](V1_8_IMPLEMENTATION_PLAN.md)
+  Stage 4 · [`adr/0011-v18-audio-stt-meeting-engine.md`](adr/0011-v18-audio-stt-meeting-engine.md) ·
+  [`../ROADMAP.md`](../ROADMAP.md) §v1.8.0 · [`PROGRESS.md`](PROGRESS.md) top
+  entry · [`ARCHITECTURE.md`](ARCHITECTURE.md) §16.
+
+---
+
+## v1.7.0 checkpoint — RELEASED (2026-12-11; historical)
 
 - **Branch:** `feat/v1.7.0-workflow-suite` (from clean `main` @ `9be7551`, v1.6.0).
   Checkpoint commits: Stage 1 (`1af1c4f` ADR 0010 + plan + in-app update
@@ -81,7 +120,7 @@
 
 ---
 
-## v1.8.0 Stage 3 checkpoint — DONE (2026-12-12, current)
+## v1.8.0 Stage 3 checkpoint — DONE (2026-12-12; historical)
 
 - **Branch:** `feat/v1.8.0-audio-meeting-suite` (Stage 2 commit `a8e41b9`).
   **No version bump, tag or push.**

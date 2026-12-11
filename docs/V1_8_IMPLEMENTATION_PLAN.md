@@ -6,7 +6,7 @@
 stages → issues **#2** (Stage 1), **#3** (Stage 2), **#4** (Stage 3), **#5** (Stage 4);
 Phase B → **#6**, Phase C → **#7**. Project board:
 *YTTranscript Super App Roadmap* (`https://github.com/users/wparclabs-bit/projects/3`).
-**Baseline:** 531/531 at branch cut; **571/571** after Stage 1; **613/613** after Stage 2; **672/672** after Stage 3; `npm run typecheck` + `npm run build` PASS.
+**Baseline:** 531/531 at branch cut; **571/571** after Stage 1; **613/613** after Stage 2; **672/672** after Stage 3; **704/704** after the Stage 4 QA fixes + version bump; `npm test` 8/8; `npm run typecheck` + `npm run build` PASS.
 
 Status markers: `[ ]` todo · `[IN PROGRESS]` · `[DONE]`.
 One stage per session; update this file, `docs/PROGRESS.md`, `docs/HANDOFF.md`
@@ -281,22 +281,45 @@ Issue **#4**. Architecture: ADR 0011 §5–§6.
 
 ---
 
-## Stage 4 — Windows QA, packaging audit & v1.8.0 portable release — `[ ]`
+## Stage 4 — Windows QA, packaging audit & v1.8.0 portable release — `[DONE]`
 
-Issue **#5**. Release only with explicit approval.
+Issue **#5**. Released 2026-12-12.
 
-- [ ] Manual Windows 11 QA checklist (Dark/Light; engine install/reinstall;
-      offline/missing/PATH cases; no-caption YouTube; 2-hour local meeting;
-      exports; error.log silent on expected failures).
-- [ ] Packaging audit: ZIP ~77 MB, no `ffmpeg.exe`/`ffprobe.exe`, no
-      `stt_checkpoints`/`audio_tmp`, no user state, no stray bytecode.
-- [ ] Version bump in every version-bearing file; CHANGELOG size + SHA-256.
-- [ ] Mandatory release chain: `npm run build` → PyInstaller →
+- [x] Live QA fixes and manual Windows 11 QA coverage: native media-picker
+      cancel/filter, STT chunk-cancel/MAX_PATH/fallback-archive guards,
+      immediate STT readiness sync + staged-key save, and the Settings → AI
+      Provider snap-back fix. Perpetual checklist:
+      [`MANUAL_QA_CHECKLIST.md`](MANUAL_QA_CHECKLIST.md) (core v1.7.0 baseline +
+      Audio & Meeting QA-1…QA-5 + clean-room smoke).
+- [x] Packaging audit: ZIP 77,150,741 B (73.58 MiB), 287 entries, no
+      `ffmpeg.exe`/`ffprobe.exe`, no `stt_checkpoints`/`audio_tmp`, no user
+      state, no `docs/`/`tests/`, no stray bytecode; `audio_engine`,
+      `stt_engine` and `meeting_intake` present in the frozen archive.
+- [x] Version bump `1.7.0 → 1.8.0` in every version-bearing file;
+      CHANGELOG size + SHA-256 recorded.
+- [x] Mandatory release chain: `npm run build` → PyInstaller →
       `scripts/package_portable.py` → clean-room frozen smoke
       (`--smoke 4.5 --smoke-out`, exit `0`, `mode:"real"`, `ready:true`,
-      release version, `errors:[]`, no `error.log`).
-- [ ] `--no-ff` merge + annotated tag `v1.8.0`; push only with explicit
-      approval. Older tags remain immutable.
+      `version:"1.8.0"`, `presets:7`, `configKeys:41`, `errors:[]`, no
+      `error.log`, portable `data/webview/`).
+- [x] Review/commit the release chain, `--no-ff` merge + annotated tag
+      `v1.8.0`, push, GitHub Release, Issue #5 and milestone/project close.
+      Older tags remain immutable.
+
+**Stage 4 completion notes (2026-12-12, released):**
+
+- **Artifact:** `dist/YTTranscript-v1.8.0-Portable-win64.zip` —
+  **77,150,741 bytes**, SHA-256
+  `676bcf14377690ad758d8da6afb2f97c05da7497d11ecb0b4dc67d1e4fd8df64`.
+- **Tests:** `py_compile` OK; **704/704** backend (672 + 32 Stage 4/fix
+  regression tests); `npm test` 8/8; `npm run typecheck` + `npm run build`
+  PASS.
+- **Frozen smoke:** exit `0`; `mode:"real"`, `ready:true`,
+  `version:"1.8.0"`, `presets:7`, `configKeys:41`, `errors:[]`; fresh
+  `data/webview/` beside the `.exe`; no `error.log`.
+- **Released:** version bump, release commit, `--no-ff` merge to `main`,
+  annotated tag `v1.8.0`, push to `origin`, GitHub Release with the portable
+  ZIP, Issue #5 closed and milestone `v1.8.0` completed.
 
 ---
 

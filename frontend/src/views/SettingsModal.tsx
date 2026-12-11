@@ -2,18 +2,100 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Bot,
   Database,
-  Eye,
-  EyeOff,
+  KeyRound,
   MessageSquareText,
   Moon,
+  Pin,
+  Plus,
   RefreshCw,
   Sun,
+  Trash2,
   Wrench,
   X,
 } from "lucide-react";
 import { getBridge } from "../lib/bridge";
-import type { Config, Preset, SettingsSection } from "../lib/types";
-import { Badge, Button, IconButton, Toggle, inputClass } from "../components/ui";
+import type {
+  AiProfile,
+  AiProviderKind,
+  Config,
+  Preset,
+  SettingsSection,
+} from "../lib/types";
+import { Badge, Button, IconButton, Select, Toggle, inputClass } from "../components/ui";
+
+const PROFILE_TEMPLATES: AiProfile[] = [
+  {
+    id: "openai-default",
+    label: "OpenAI",
+    kind: "openai_compatible",
+    base_url: "https://api.openai.com/v1",
+    default_model: "",
+    requires_key: true,
+  },
+  {
+    id: "nvidia-default",
+    label: "NVIDIA NIM",
+    kind: "openai_compatible",
+    base_url: "https://integrate.api.nvidia.com/v1",
+    default_model: "",
+    requires_key: true,
+  },
+  {
+    id: "anthropic-default",
+    label: "Anthropic Claude",
+    kind: "anthropic",
+    base_url: "https://api.anthropic.com/v1",
+    default_model: "",
+    requires_key: true,
+  },
+  {
+    id: "gemini-default",
+    label: "Google Gemini",
+    kind: "gemini",
+    base_url: "https://generativelanguage.googleapis.com/v1beta",
+    default_model: "",
+    requires_key: true,
+  },
+  {
+    id: "openrouter-default",
+    label: "OpenRouter",
+    kind: "openai_compatible",
+    base_url: "https://openrouter.ai/api/v1",
+    default_model: "",
+    requires_key: true,
+  },
+  {
+    id: "ollama-local",
+    label: "Ollama (Local)",
+    kind: "openai_compatible",
+    base_url: "http://localhost:11434/v1",
+    default_model: "",
+    requires_key: false,
+  },
+  {
+    id: "custom-openai-compatible",
+    label: "Custom OpenAI-Compatible",
+    kind: "openai_compatible",
+    base_url: "https://api.example.com/v1",
+    default_model: "",
+    requires_key: true,
+  },
+];
+
+const KIND_LABELS: Record<AiProviderKind, string> = {
+  openai_compatible: "OpenAI-Compatible",
+  anthropic: "Anthropic",
+  gemini: "Gemini",
+};
+
+function keyStatusBadge(profile: AiProfile) {
+  if (!profile.requires_key) return <Badge>Local / No Key</Badge>;
+  if (profile.api_key_status === "configured") {
+    return <Badge tone="success">Configured{profile.api_key_hint ? ` · ${profile.api_key_hint}` : ""}</Badge>;
+  }
+  if (profile.api_key_status === "locked_other_pc") return <Badge tone="danger">Locked to another PC</Badge>;
+  return <Badge tone="warning">Missing Key</Badge>;
+}
 
 type Theme = "dark" | "light";
 
@@ -67,7 +149,12 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const bridge = getBridge();
   const [draft, setDraft] = useState<Config>(config);
-  const [showKey, setShowKey] = useState(false);
+  const [selectedProfileId, setSelectedProfileId] = useState<string>(config.ai_active_profile_id ?? "");
+  const [profileDraft, setProfileDraft] = useState<AiProfile | null>(null);
+  const [modelInput, setModelInput] = useState<string>(config.ai_active_model ?? "");
+  const [keyInput, setKeyInput] = useState("");
+  const [enteringKey, setEnteringKey] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [connection, setConnection] = useState<string | null>(null);
   const [models, setModels] = useState<string[]>([]);
@@ -84,6 +171,14 @@ export function SettingsModal({
     setClearConfirm(false);
     setConnection(null);
     setUpdateStatus(null);
+    setKeyInput("");
+    setEnteringKey(false);
+    setDeleteConfirm(false);
+    const activeId = config.ai_active_profile_id ?? config.ai_profiles?.[0]?.id ?? "";
+    setSelectedProfileId(activeId);
+    const active = config.ai_profiles?.find((profile) => profile.id === activeId) ?? config.ai_profiles?.[0] ?? null;
+    setProfileDraft(active ? { ...active } : null);
+    setModelInput(config.ai_active_model || active?.default_model || "");
   }, [open, config]);
 
   const selectedPreset = useMemo(
@@ -109,6 +204,30 @@ export function SettingsModal({
 
   if (!open) return null;
 
+  const savedRecentRows = (() => {
+    const rows: Array<{
+      profile_id: string;
+      model: string;
+      label: string;
+      pinned: boolean;
+      recent: boolean;
+    }> = [];
+    const labelFor = (profileId: string, model: string) =>
+      `${profiles.find((profile) => profile.id === profileId)?.label ?? profileId} · ${model}`;
+    for (const saved of draft.ai_saved_models ?? []) {
+      rows.push({ profile_id: saved.profile_id, model: saved.model, label: saved.label || labelFor(saved.profile_id, saved.model), pinned: true, recent: false });
+    }
+    for (const recent of draft.ai_recent_models ?? []) {
+      const existing = rows.find((row) => row.profile_id === recent.profile_id && row.model === recent.model);
+      if (existing) {
+        existing.recent = true;
+      } else {
+        rows.push({ profile_id: recent.profile_id, model: recent.model, label: labelFor(recent.profile_id, recent.model), pinned: false, recent: true });
+      }
+    }
+    return rows;
+  })();
+
   const dirty = JSON.stringify(draft) !== JSON.stringify(config);
   const presetDirty =
     Boolean(selectedPreset) &&
@@ -133,17 +252,63 @@ export function SettingsModal({
     }
   };
 
+  const profiles = draft.ai_profiles ?? [];
+  const selectedProfile =
+    profiles.find((profile) => profile.id === selectedProfileId) ?? profiles[0] ?? null;
+  const isPinned = (profileId: string, model: string) =>
+    (draft.ai_saved_models ?? []).some((saved) => saved.profile_id === profileId && saved.model === model);
+
+  const applyConfig = (next: Config) => {
+    onSaved(next);
+    setDraft(next);
+    const currentId = next.ai_active_profile_id ?? next.ai_profiles?.[0]?.id ?? "";
+    const current =
+      next.ai_profiles?.find((profile) => profile.id === selectedProfileId) ??
+      next.ai_profiles?.find((profile) => profile.id === currentId) ??
+      next.ai_profiles?.[0] ??
+      null;
+    if (current) {
+      setSelectedProfileId(current.id);
+      setProfileDraft({ ...current });
+    }
+  };
+
+  const selectProfile = (profileId: string) => {
+    const profile = profiles.find((candidate) => candidate.id === profileId);
+    if (!profile) return;
+    setSelectedProfileId(profile.id);
+    setProfileDraft({ ...profile });
+    setModelInput(
+      profile.id === draft.ai_active_profile_id
+        ? draft.ai_active_model || profile.default_model
+        : profile.default_model,
+    );
+    setKeyInput("");
+    setEnteringKey(false);
+    setDeleteConfirm(false);
+    setConnection(null);
+  };
+
+  const connectionPayload = () => ({
+    profile_id: selectedProfile?.id,
+    kind: profileDraft?.kind,
+    base_url: profileDraft?.base_url,
+    model: modelInput || undefined,
+    transient_api_key: keyInput.trim() || undefined,
+  });
+
   const testConnection = async () => {
     setBusy("test");
     setConnection("Testing connection…");
-    const result = await bridge.test_ai_connection(
-      draft.ai_api_base_url,
-      draft.ai_api_key,
-      draft.ai_model,
-    );
+    const result = await bridge.test_ai_connection(connectionPayload());
     setBusy(null);
     if (result.ok && result.data) {
       setConnection(`${result.data.ok ? "✓" : "×"} ${result.data.message}`);
+      if (result.data.ok) {
+        // Refresh so the just-recorded Recent Model appears in the list.
+        const boot = await bridge.get_bootstrap();
+        if (boot.ok && boot.data) applyConfig(boot.data.config);
+      }
     } else {
       setConnection(result.error ?? "Connection test failed");
     }
@@ -151,13 +316,141 @@ export function SettingsModal({
 
   const fetchModels = async () => {
     setBusy("models");
-    const result = await bridge.fetch_ai_models(draft.ai_api_base_url, draft.ai_api_key);
+    const result = await bridge.fetch_ai_models(connectionPayload());
     setBusy(null);
     if (result.ok && result.data) {
       setModels(result.data.models);
       setConnection(`${result.data.ok ? "✓" : "×"} ${result.data.message}`);
     } else {
       setConnection(result.error ?? "Could not fetch models");
+    }
+  };
+
+  const saveProfile = async () => {
+    if (!profileDraft) return;
+    setBusy("profile");
+    const result = await bridge.upsert_ai_profile({ ...profileDraft });
+    setBusy(null);
+    if (result.ok && result.data) {
+      applyConfig(result.data.config);
+      setSelectedProfileId(result.data.profile.id);
+      setProfileDraft({ ...result.data.profile });
+      onToast("Provider profile saved");
+    } else {
+      onToast(result.error ?? "Could not save provider profile");
+    }
+  };
+
+  const addTemplate = async (template: AiProfile) => {
+    setBusy("profile");
+    const payload: Partial<AiProfile> = { ...template };
+    if (profiles.some((profile) => profile.id === template.id)) {
+      delete payload.id; // backend mints a unique id for the duplicate
+    }
+    const result = await bridge.upsert_ai_profile(payload);
+    setBusy(null);
+    if (result.ok && result.data) {
+      applyConfig(result.data.config);
+      setSelectedProfileId(result.data.profile.id);
+      setProfileDraft({ ...result.data.profile });
+      setModelInput(result.data.profile.default_model);
+      onToast(`${template.label} profile added`);
+    } else {
+      onToast(result.error ?? "Could not add provider profile");
+    }
+  };
+
+  const deleteProfile = async () => {
+    if (!selectedProfile) return;
+    if (!deleteConfirm) {
+      setDeleteConfirm(true);
+      return;
+    }
+    setBusy("profile");
+    const result = await bridge.delete_ai_profile(selectedProfile.id);
+    setBusy(null);
+    setDeleteConfirm(false);
+    if (result.ok && result.data) {
+      const deletedConfig = result.data.config;
+      applyConfig(deletedConfig);
+      const nextActive =
+        deletedConfig.ai_profiles.find(
+          (profile) => profile.id === deletedConfig.ai_active_profile_id,
+        ) ?? deletedConfig.ai_profiles[0];
+      if (nextActive) {
+        setSelectedProfileId(nextActive.id);
+        setProfileDraft({ ...nextActive });
+        setModelInput(deletedConfig.ai_active_model || nextActive.default_model);
+      }
+      onToast("Provider profile deleted");
+    } else {
+      onToast(result.error ?? "Could not delete provider profile");
+    }
+  };
+
+  const saveKey = async () => {
+    if (!selectedProfile || !keyInput.trim()) return;
+    setBusy("key");
+    const result = await bridge.set_profile_api_key(selectedProfile.id, keyInput);
+    setKeyInput("");
+    setEnteringKey(false);
+    setBusy(null);
+    if (result.ok && result.data) {
+      applyConfig(result.data.config);
+      onToast("API key saved securely");
+    } else {
+      onToast(result.error ?? "Could not save API key");
+    }
+  };
+
+  const clearKey = async () => {
+    if (!selectedProfile) return;
+    setBusy("key");
+    const result = await bridge.clear_profile_api_key(selectedProfile.id);
+    setBusy(null);
+    if (result.ok && result.data) {
+      applyConfig(result.data.config);
+      onToast("API key cleared");
+    } else {
+      onToast(result.error ?? "Could not clear API key");
+    }
+  };
+
+  const activateSelection = async (profileId: string, model: string) => {
+    setBusy("active");
+    const result = await bridge.set_active_ai_selection(profileId, model);
+    setBusy(null);
+    if (result.ok && result.data) {
+      applyConfig(result.data.config);
+      setSelectedProfileId(profileId);
+      setModelInput(model);
+      onToast("Active AI provider updated");
+    } else {
+      onToast(result.error ?? "Could not switch AI provider");
+    }
+  };
+
+  const togglePin = async (profileId: string, model: string) => {
+    if (!model.trim()) return;
+    setBusy("pin");
+    const result = await bridge.toggle_saved_model(profileId, model.trim());
+    setBusy(null);
+    if (result.ok && result.data) {
+      applyConfig(result.data.config);
+      onToast(result.data.saved ? "Model pinned" : "Model unpinned");
+    } else {
+      onToast(result.error ?? "Could not update saved models");
+    }
+  };
+
+  const removeRecent = async (profileId: string, model: string) => {
+    setBusy("pin");
+    const result = await bridge.remove_recent_model(profileId, model);
+    setBusy(null);
+    if (result.ok && result.data) {
+      applyConfig(result.data.config);
+    } else {
+      onToast(result.error ?? "Could not remove recent model");
     }
   };
 
@@ -270,64 +563,299 @@ export function SettingsModal({
                 <div>
                   <h3 className="text-[14px] font-semibold text-ink">AI provider</h3>
                   <p className="mt-1 text-[12px] text-muted">
-                    Any OpenAI-compatible endpoint. The API key is masked and never written to logs.
+                    Provider Profiles hold non-secret settings. API keys are encrypted with Windows
+                    DPAPI and are write-only here: they are never shown again, only replaced or cleared.
                   </p>
                 </div>
-                <label className="block">
-                  <span className="mb-1 block text-[12px] font-medium text-secondary">API Base URL</span>
-                  <input
-                    className={inputClass}
-                    value={draft.ai_api_base_url}
-                    onChange={(event) =>
-                      setDraft((current) => ({ ...current, ai_api_base_url: event.target.value }))
-                    }
-                    placeholder="https://api.openai.com/v1"
-                  />
-                </label>
-                <label className="block">
-                  <span className="mb-1 block text-[12px] font-medium text-secondary">API Key</span>
-                  <div className="flex gap-2">
-                    <input
-                      className={inputClass}
-                      type={showKey ? "text" : "password"}
-                      value={draft.ai_api_key}
-                      onChange={(event) =>
-                        setDraft((current) => ({ ...current, ai_api_key: event.target.value }))
-                      }
-                      placeholder="sk-…"
-                    />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                      onClick={() => setShowKey((value) => !value)}
-                    >
-                      {showKey ? "Hide" : "Show"}
-                    </Button>
+
+                <div>
+                  <span className="mb-1.5 block text-[12px] font-medium text-secondary">+ Add Profile</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PROFILE_TEMPLATES.map((template) => (
+                      <Button
+                        key={template.id}
+                        size="sm"
+                        variant="ghost"
+                        className="border border-subtle"
+                        icon={<Plus className="h-3.5 w-3.5" />}
+                        busy={busy === "profile"}
+                        onClick={() => void addTemplate(template)}
+                      >
+                        {template.label}
+                      </Button>
+                    ))}
                   </div>
-                </label>
+                </div>
+
+                <div className="space-y-1.5">
+                  {profiles.map((profile) => (
+                    <button
+                      key={profile.id}
+                      type="button"
+                      onClick={() => selectProfile(profile.id)}
+                      className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-[12.5px] transition-colors ${
+                        profile.id === selectedProfile?.id
+                          ? "border-accent/40 bg-accent-soft text-ink"
+                          : "border-subtle bg-input text-secondary hover:text-ink"
+                      }`}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium text-ink">{profile.label}</span>
+                        <span className="block truncate text-[11px] text-muted">{profile.base_url}</span>
+                      </span>
+                      <Badge>{KIND_LABELS[profile.kind]}</Badge>
+                      {keyStatusBadge(profile)}
+                      {profile.id === draft.ai_active_profile_id ? <Badge tone="accent">Active</Badge> : null}
+                    </button>
+                  ))}
+                  {profiles.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-subtle px-3 py-3 text-[12px] text-muted">
+                      No provider profiles yet. Add one above.
+                    </div>
+                  ) : null}
+                </div>
+
+                {profileDraft ? (
+                  <div className="space-y-3 rounded-lg border border-subtle bg-input p-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="block">
+                        <span className="mb-1 block text-[12px] font-medium text-secondary">Profile label</span>
+                        <input
+                          className={inputClass}
+                          value={profileDraft.label}
+                          onChange={(event) =>
+                            setProfileDraft({ ...profileDraft, label: event.target.value })
+                          }
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[12px] font-medium text-secondary">Protocol</span>
+                        <Select
+                          value={profileDraft.kind}
+                          onChange={(value) =>
+                            setProfileDraft({ ...profileDraft, kind: value as AiProviderKind })
+                          }
+                        >
+                          <option value="openai_compatible">OpenAI-Compatible</option>
+                          <option value="anthropic">Anthropic</option>
+                          <option value="gemini">Gemini</option>
+                        </Select>
+                      </label>
+                    </div>
+                    <label className="block">
+                      <span className="mb-1 block text-[12px] font-medium text-secondary">API Base URL</span>
+                      <input
+                        className={inputClass}
+                        value={profileDraft.base_url}
+                        onChange={(event) =>
+                          setProfileDraft({ ...profileDraft, base_url: event.target.value })
+                        }
+                        placeholder="https://api.openai.com/v1"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1 block text-[12px] font-medium text-secondary">Default model</span>
+                      <input
+                        className={inputClass}
+                        value={profileDraft.default_model}
+                        onChange={(event) =>
+                          setProfileDraft({ ...profileDraft, default_model: event.target.value })
+                        }
+                        placeholder="Fetch models or enter model ID..."
+                      />
+                    </label>
+                    <Toggle
+                      checked={profileDraft.requires_key}
+                      onChange={(value) =>
+                        setProfileDraft({ ...profileDraft, requires_key: value })
+                      }
+                      label="Requires API key"
+                      hint="Off for local servers such as Ollama or LM Studio that need no key."
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button size="sm" busy={busy === "profile"} onClick={() => void saveProfile()}>
+                        Save Profile
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={profileDraft.id === draft.ai_active_profile_id}
+                        onClick={() => void activateSelection(profileDraft.id, modelInput || profileDraft.default_model)}
+                      >
+                        Set Active
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant={deleteConfirm ? "danger" : "ghost"}
+                        icon={<Trash2 className="h-3.5 w-3.5" />}
+                        disabled={profiles.length <= 1}
+                        onClick={() => void deleteProfile()}
+                      >
+                        {deleteConfirm ? "Confirm delete profile" : "Delete Profile"}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+
+                {selectedProfile && profileDraft ? (
+                  profileDraft.requires_key ? (
+                    <div className="space-y-2">
+                      <span className="block text-[12px] font-medium text-secondary">API Key</span>
+                      {selectedProfile.api_key_status === "locked_other_pc" ? (
+                        <div className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[11.5px] leading-relaxed text-warning">
+                          This key was encrypted for another Windows PC/user (DPAPI), so it cannot be
+                          read here. Your profile settings are intact — paste the key again to re-activate it.
+                        </div>
+                      ) : null}
+                      {enteringKey || selectedProfile.api_key_status !== "configured" ? (
+                        <div className="flex gap-2">
+                          <input
+                            className={inputClass}
+                            type="password"
+                            autoComplete="off"
+                            value={keyInput}
+                            onChange={(event) => setKeyInput(event.target.value)}
+                            placeholder="Paste API key…"
+                          />
+                          <Button
+                            size="sm"
+                            busy={busy === "key"}
+                            disabled={!keyInput.trim()}
+                            icon={<KeyRound className="h-3.5 w-3.5" />}
+                            onClick={() => void saveKey()}
+                          >
+                            Save Key
+                          </Button>
+                          {enteringKey && selectedProfile.api_key_status === "configured" ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setEnteringKey(false);
+                                setKeyInput("");
+                              }}
+                            >
+                              Cancel
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge tone="success">
+                            Configured{selectedProfile.api_key_hint ? ` · ${selectedProfile.api_key_hint}` : ""}
+                          </Badge>
+                          <Button size="sm" variant="ghost" onClick={() => setEnteringKey(true)}>
+                            Replace
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant={deleteConfirm ? "danger" : "ghost"}
+                            busy={busy === "key"}
+                            onClick={() => void clearKey()}
+                          >
+                            Clear
+                          </Button>
+                        </div>
+                      )}
+                      <p className="text-[11px] text-muted">
+                        Saved keys are encrypted at rest and can never be viewed again — Replace or Clear only.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-subtle bg-input px-3 py-2 text-[11.5px] text-muted">
+                      Local provider: no API key required. Leave Requires API key off and pick a local model below.
+                    </div>
+                  )
+                ) : null}
+
                 <label className="block">
                   <span className="mb-1 block text-[12px] font-medium text-secondary">Model</span>
                   <div className="flex gap-2">
                     <input
                       className={inputClass}
                       list="yt-model-list"
-                      value={draft.ai_model}
-                      onChange={(event) =>
-                        setDraft((current) => ({ ...current, ai_model: event.target.value }))
-                      }
-                      placeholder="gpt-4o-mini"
+                      value={modelInput}
+                      onChange={(event) => setModelInput(event.target.value)}
+                      placeholder="Fetch models or enter model ID..."
                     />
                     <datalist id="yt-model-list">
                       {models.map((model) => (
                         <option key={model} value={model} />
                       ))}
                     </datalist>
-                    <Button size="sm" busy={busy === "models"} className="whitespace-nowrap" onClick={fetchModels}>
+                    <Button size="sm" busy={busy === "models"} className="whitespace-nowrap" onClick={() => void fetchModels()}>
                       Fetch Models
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="whitespace-nowrap"
+                      icon={<Pin className="h-3.5 w-3.5" />}
+                      disabled={!selectedProfile || !modelInput.trim()}
+                      onClick={() => selectedProfile && void togglePin(selectedProfile.id, modelInput)}
+                    >
+                      {selectedProfile && isPinned(selectedProfile.id, modelInput) ? "Unpin Model" : "Pin / Save Model"}
                     </Button>
                   </div>
                 </label>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" busy={busy === "test"} onClick={() => void testConnection()}>
+                    Test Connection
+                  </Button>
+                  {selectedProfile ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={selectedProfile.id === draft.ai_active_profile_id && modelInput === draft.ai_active_model}
+                      onClick={() => void activateSelection(selectedProfile.id, modelInput)}
+                    >
+                      Use this profile + model
+                    </Button>
+                  ) : null}
+                  {connection ? <Badge tone="muted">{connection}</Badge> : null}
+                </div>
+
+                <div>
+                  <span className="mb-1.5 block text-[12px] font-medium text-secondary">Saved &amp; Recent Models</span>
+                  <div className="space-y-1.5">
+                    {savedRecentRows.length === 0 ? (
+                      <div className="rounded-lg border border-dashed border-subtle px-3 py-3 text-[12px] text-muted">
+                        No saved or recent models yet. Models you use or pin will appear here.
+                      </div>
+                    ) : (
+                      savedRecentRows.map((row) => (
+                        <div
+                          key={`${row.profile_id}::${row.model}`}
+                          className="flex items-center gap-2 rounded-lg border border-subtle bg-input px-3 py-2 text-[12.5px]"
+                        >
+                          <span className="min-w-0 flex-1 truncate text-ink">{row.label}</span>
+                          {row.pinned ? <Badge tone="accent">Pinned</Badge> : null}
+                          {row.recent ? <Badge>Recent</Badge> : null}
+                          <Button size="sm" variant="ghost" onClick={() => void activateSelection(row.profile_id, row.model)}>
+                            Use
+                          </Button>
+                          <Button size="sm" variant="ghost" icon={<Pin className="h-3.5 w-3.5" />} onClick={() => void togglePin(row.profile_id, row.model)}>
+                            {row.pinned ? "Unpin" : "Pin"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon={<Trash2 className="h-3.5 w-3.5" />}
+                            onClick={() =>
+                              row.pinned
+                                ? void togglePin(row.profile_id, row.model)
+                                : void removeRecent(row.profile_id, row.model)
+                            }
+                          >
+                            Remove
+                          </Button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
                 <label className="block">
                   <span className="mb-1 flex items-baseline justify-between text-[12px] font-medium text-secondary">
                     Chunk Char Limit <span className="text-[10.5px] font-normal text-muted">8,000–120,000</span>
@@ -341,12 +869,6 @@ export function SettingsModal({
                     onChange={(event) => setNumber("ai_chunk_char_limit", event.target.value)}
                   />
                 </label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button size="sm" busy={busy === "test"} onClick={testConnection}>
-                    Test Connection
-                  </Button>
-                  {connection ? <Badge tone="muted">{connection}</Badge> : null}
-                </div>
                 <div className="space-y-2">
                   <div className="rounded-lg border border-subtle bg-input p-3">
                     <Toggle

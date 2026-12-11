@@ -160,6 +160,7 @@ class LanguageEndToEndTests(unittest.TestCase):
         config.update({
             "output_dir": str(root),
             "ai_api_key": "test-key",
+            "ai_active_model": "gpt-4o-mini",
             "ai_chunk_char_limit": 8000,
             "ai_overwrite_existing": True,
         })

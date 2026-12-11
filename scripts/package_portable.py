@@ -27,7 +27,7 @@ ARCHIVE = DIST / "YTTranscript-v1.5.1-Portable-win64.zip"
 FORBIDDEN_DIRS = {
     "src", "docs", ".taste-skill", "build", "__pycache__", "tests", "temp", "node_modules",
 }
-FORBIDDEN_FILES = {"config.json", "prompts.json", "error.log", "archive.txt"}
+FORBIDDEN_FILES = {"config.json", "prompts.json", "error.log", "archive.txt", "secrets.dat"}
 
 
 def assemble() -> None:
@@ -115,7 +115,7 @@ def audit_zip() -> None:
         assert bundle.testzip() is None, "ZIP failed its integrity test"
     forbidden_parts = ("/node_modules/", "/data/webview/", "/data/temp/", "/Output/")
     assert not any(part in name for name in names for part in forbidden_parts), "forbidden path in ZIP"
-    forbidden_names = {"config.json", "prompts.json", "error.log", "archive.txt"}
+    forbidden_names = {"config.json", "prompts.json", "error.log", "archive.txt", "secrets.dat"}
     assert not any(name.rsplit("/", 1)[-1] in forbidden_names for name in names), "user state in ZIP"
     stray_pyc = [name for name in names if name.endswith(".pyc") and "/_internal/" not in name]
     assert not stray_pyc, f"bytecode outside bundle in ZIP: {stray_pyc[:5]}"

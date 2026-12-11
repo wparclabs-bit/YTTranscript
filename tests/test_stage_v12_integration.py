@@ -47,6 +47,13 @@ EXPECTED_TS_METHODS = {
     "get_thumbnail_data_url",
     "test_ai_connection",
     "fetch_ai_models",
+    "upsert_ai_profile",
+    "delete_ai_profile",
+    "set_profile_api_key",
+    "clear_profile_api_key",
+    "set_active_ai_selection",
+    "toggle_saved_model",
+    "remove_recent_model",
     "update_ytdlp",
     "clear_archive",
     "open_output_folder",
@@ -96,7 +103,12 @@ class BridgeContractTests(unittest.TestCase):
             params("save_preset"),
             ["self", "preset_id", "system_prompt", "name", "file_tag"],
         )
-        self.assertEqual(params("test_ai_connection"), ["self", "base_url", "api_key", "model"])
+        self.assertEqual(params("test_ai_connection"), ["self", "args", "kwargs"])
+        self.assertEqual(params("fetch_ai_models"), ["self", "args", "kwargs"])
+        for name in ("upsert_ai_profile", "delete_ai_profile", "set_profile_api_key",
+                     "clear_profile_api_key", "set_active_ai_selection",
+                     "toggle_saved_model", "remove_recent_model"):
+            self.assertEqual(params(name), ["self", "args", "kwargs"], name)
         self.assertEqual(params("export_single_pdf"), ["self", "md_path"])
         self.assertEqual(params("open_result_folder"), ["self", "path"])
         self.assertEqual(params("open_external_url"), ["self", "url"])

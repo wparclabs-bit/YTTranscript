@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 import { FilePlus2, FolderOpen, Sparkles, Trash2, X } from "lucide-react";
 import { getBridge } from "../lib/bridge";
-import type { Preset, TranscriptItem } from "../lib/types";
+import type { Config, Preset, TranscriptItem } from "../lib/types";
+import { AiModelSwitcher } from "../components/AiModelSwitcher";
 import { Badge, Button, SectionHeading, Select, Toggle } from "../components/ui";
 
 type ManualSummarizeProps = {
   presets: Preset[];
+  config: Config;
+  onConfigChanged: (config: Config) => void;
+  onOpenAiSettings: () => void;
   onPresetsChanged: (presets: Preset[]) => void;
   onJobStarted: () => void;
   onToast: (message: string) => void;
@@ -13,6 +17,9 @@ type ManualSummarizeProps = {
 
 export function ManualSummarize({
   presets,
+  config,
+  onConfigChanged,
+  onOpenAiSettings,
   onPresetsChanged,
   onJobStarted,
   onToast,
@@ -214,6 +221,12 @@ export function ManualSummarize({
           <div>
             <h3 className="text-[13px] font-semibold text-ink">Options</h3>
             <div className="mt-3 space-y-3">
+              <AiModelSwitcher
+                config={config}
+                onConfigChanged={onConfigChanged}
+                onOpenSettings={onOpenAiSettings}
+                onToast={onToast}
+              />
               <Toggle
                 checked={overwrite}
                 onChange={setOverwrite}

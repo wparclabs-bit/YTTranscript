@@ -15,6 +15,8 @@ from typing import Any, Callable, Iterator, Optional
 from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN, resolve_output_dir
 from html_exporter import HtmlExportResult, export_markdown_to_html
 from pdf_exporter import PdfExportResult, export_markdown_to_pdf
+import secret_vault
+from secret_safety import sanitize as _sanitize_secret
 from summarizer import repair_mermaid, summarize_file
 
 
@@ -60,10 +62,16 @@ class JobController:
 
 
 def scrub(message: Any, config: dict[str, Any]) -> str:
-    """Remove the API key from any string before it reaches a log or status."""
-    text = str(message if message is not None else "")
-    key = str(config.get("ai_api_key") or "").strip()
-    return text.replace(key, "[REDACTED]") if key else text
+    """Remove every known API key from a string before log/status output."""
+    secrets: list[str] = []
+    legacy = str((config or {}).get("ai_api_key") or "").strip()
+    if legacy:
+        secrets.append(legacy)
+    try:
+        secrets.extend(secret_vault.list_active_secrets())
+    except Exception:
+        pass
+    return _sanitize_secret(message, "", extra_secrets=secrets)
 
 
 def post_download_window(

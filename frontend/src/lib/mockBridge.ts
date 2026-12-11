@@ -7,6 +7,8 @@ import {
   thumbnailDataUrl,
 } from "./mockData";
 import type {
+  AiConnectionPayload,
+  AiProfile,
   Bootstrap,
   Bridge,
   BundleExportResult,
@@ -607,27 +609,244 @@ export class MockBridge implements Bridge {
     return ok({ data_url: thumbnailDataUrl(item.channel) });
   }
 
+  private mockHint(key: string): string {
+    if (!key) return "";
+    if (key.length < 6) return "••••";
+    return `${key.slice(0, 4)}••••`;
+  }
+
+  private syncAiMirrors(): void {
+    const active = this.config.ai_profiles.find((p) => p.id === this.config.ai_active_profile_id);
+    if (active) {
+      this.config.ai_api_base_url = active.base_url;
+      this.config.ai_model = this.config.ai_active_model || active.default_model;
+    }
+  }
+
+  private mockProfileById(profileId?: string): AiProfile | undefined {
+    return (
+      this.config.ai_profiles.find((p) => p.id === profileId) ??
+      this.config.ai_profiles.find((p) => p.id === this.config.ai_active_profile_id) ??
+      this.config.ai_profiles[0]
+    );
+  }
+
   async test_ai_connection(
-    baseUrl: string,
-    apiKey: string,
-    model: string,
-  ): Promise<Envelope<{ ok: boolean; message: string; status_code: number | null }>> {
+    payload: AiConnectionPayload = {},
+  ): Promise<
+    Envelope<{ ok: boolean; message: string; status_code: number | null; profile_id?: string; model?: string }>
+  > {
     if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
     await delay(700);
+    const profile = this.mockProfileById(payload.profile_id);
+    const baseUrl = payload.base_url || profile?.base_url || "";
+    const model = payload.model || this.config.ai_active_model || profile?.default_model || "";
+    if (!model.trim()) {
+      return ok({
+        ok: false,
+        message: "No model selected. Fetch models or enter a model ID in Settings -> AI.",
+        status_code: null,
+      });
+    }
     if (!baseUrl.trim()) return ok({ ok: false, message: "API base URL is required.", status_code: null });
     this.log("OK", "ai", `Connection verified for ${model} at ${baseUrl}.`);
-    return ok({ ok: true, message: `Connected — ${model} responded.`, status_code: 200 });
+    if (profile) {
+      this.config.ai_recent_models = [
+        { profile_id: profile.id, model, last_used_at: new Date().toISOString() },
+        ...this.config.ai_recent_models.filter(
+          (entry) => !(entry.profile_id === profile.id && entry.model === model),
+        ),
+      ].slice(0, 20);
+    }
+    return ok({
+      ok: true,
+      message: `Connected — ${model} responded.`,
+      status_code: 200,
+      profile_id: profile?.id,
+      model,
+    });
   }
 
   async fetch_ai_models(
-    baseUrl: string,
-    apiKey: string,
-  ): Promise<Envelope<{ ok: boolean; models: string[]; message: string; status_code: number | null }>> {
+    payload: AiConnectionPayload = {},
+  ): Promise<
+    Envelope<{ ok: boolean; models: string[]; message: string; status_code: number | null; profile_id?: string }>
+  > {
     if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
     await delay(700);
+    const profile = this.mockProfileById(payload.profile_id);
     const models = ["gpt-4o-mini", "gpt-4o", "o3-mini", "claude-sonnet-4", "llama-3.3-70b"];
     this.log("OK", "ai", `Fetched ${models.length} models from the provider.`);
-    return ok({ ok: true, models, message: `Found ${models.length} models.`, status_code: 200 });
+    return ok({
+      ok: true,
+      models,
+      message: `Found ${models.length} models.`,
+      status_code: 200,
+      profile_id: profile?.id,
+    });
+  }
+
+  async upsert_ai_profile(
+    payload: Partial<AiProfile>,
+  ): Promise<Envelope<{ profile: AiProfile; profiles: AiProfile[]; config: Config }>> {
+    await delay(60);
+    const kind = payload.kind ?? "openai_compatible";
+    const existing = payload.id
+      ? this.config.ai_profiles.find((p) => p.id === payload.id)
+      : undefined;
+    let profile: AiProfile;
+    if (existing) {
+      profile = {
+        ...existing,
+        label: payload.label ?? existing.label,
+        kind: payload.kind ?? existing.kind,
+        base_url: payload.base_url ?? existing.base_url,
+        default_model: payload.default_model ?? existing.default_model,
+        requires_key: payload.requires_key ?? existing.requires_key,
+      };
+      this.config.ai_profiles = this.config.ai_profiles.map((p) => (p.id === profile.id ? profile : p));
+    } else {
+      const slug = (payload.label || kind).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "profile";
+      let id = payload.id || slug;
+      let counter = 2;
+      while (this.config.ai_profiles.some((p) => p.id === id)) {
+        id = `${slug}-${counter}`;
+        counter += 1;
+      }
+      profile = {
+        id,
+        label: payload.label || "New Profile",
+        kind,
+        base_url: payload.base_url || "https://api.openai.com/v1",
+        default_model: payload.default_model ?? "",
+        requires_key: payload.requires_key ?? true,
+        api_key_status: "missing",
+        api_key_hint: "",
+      };
+      this.config.ai_profiles = [...this.config.ai_profiles, profile];
+    }
+    this.syncAiMirrors();
+    return ok({ profile: clone(profile), profiles: clone(this.config.ai_profiles), config: clone(this.config) });
+  }
+
+  async delete_ai_profile(
+    profileId: string,
+  ): Promise<Envelope<{ profile_id: string; profiles: AiProfile[]; config: Config }>> {
+    await delay(60);
+    if (this.config.ai_profiles.length <= 1) return err("Cannot delete the last Provider Profile");
+    if (!this.config.ai_profiles.some((p) => p.id === profileId)) {
+      return err(`Unknown Provider Profile: ${profileId}`);
+    }
+    this.config.ai_profiles = this.config.ai_profiles.filter((p) => p.id !== profileId);
+    this.config.ai_saved_models = this.config.ai_saved_models.filter((m) => m.profile_id !== profileId);
+    this.config.ai_recent_models = this.config.ai_recent_models.filter((m) => m.profile_id !== profileId);
+    if (this.config.ai_active_profile_id === profileId) {
+      const first = this.config.ai_profiles[0];
+      this.config.ai_active_profile_id = first.id;
+      this.config.ai_active_model = first.default_model;
+    }
+    this.syncAiMirrors();
+    return ok({
+      profile_id: profileId,
+      profiles: clone(this.config.ai_profiles),
+      config: clone(this.config),
+    });
+  }
+
+  async set_profile_api_key(
+    profileId: string,
+    apiKey: string,
+  ): Promise<
+    Envelope<{
+      ok: boolean;
+      profile_id: string;
+      api_key_status: "configured" | "missing" | "locked_other_pc";
+      api_key_hint: string;
+      profile: AiProfile;
+      profiles: AiProfile[];
+      config: Config;
+    }>
+  > {
+    await delay(60);
+    const profile = this.config.ai_profiles.find((p) => p.id === profileId);
+    if (!profile) return err(`Unknown Provider Profile: ${profileId}`);
+    if (apiKey.trim()) {
+      profile.api_key_status = "configured";
+      profile.api_key_hint = this.mockHint(apiKey);
+    } else {
+      profile.api_key_status = "missing";
+      profile.api_key_hint = "";
+    }
+    return ok({
+      ok: true,
+      profile_id: profileId,
+      api_key_status: profile.api_key_status ?? "missing",
+      api_key_hint: profile.api_key_hint ?? "",
+      profile: clone(profile),
+      profiles: clone(this.config.ai_profiles),
+      config: clone(this.config),
+    });
+  }
+
+  async clear_profile_api_key(profileId: string) {
+    return this.set_profile_api_key(profileId, "");
+  }
+
+  async set_active_ai_selection(
+    profileId: string,
+    model = "",
+  ): Promise<Envelope<{ config: Config; profile: AiProfile; profiles: AiProfile[] }>> {
+    await delay(60);
+    const profile = this.config.ai_profiles.find((p) => p.id === profileId);
+    if (!profile) return err(`Unknown Provider Profile: ${profileId}`);
+    this.config.ai_active_profile_id = profileId;
+    this.config.ai_active_model = model || profile.default_model;
+    this.syncAiMirrors();
+    return ok({
+      config: clone(this.config),
+      profile: clone(profile),
+      profiles: clone(this.config.ai_profiles),
+    });
+  }
+
+  async toggle_saved_model(
+    profileId: string,
+    model: string,
+    label?: string,
+  ): Promise<Envelope<{ saved: boolean; saved_models: Config["ai_saved_models"]; config: Config }>> {
+    await delay(40);
+    const exists = this.config.ai_saved_models.some(
+      (m) => m.profile_id === profileId && m.model === model,
+    );
+    if (exists) {
+      this.config.ai_saved_models = this.config.ai_saved_models.filter(
+        (m) => !(m.profile_id === profileId && m.model === model),
+      );
+    } else {
+      const profile = this.mockProfileById(profileId);
+      this.config.ai_saved_models = [
+        ...this.config.ai_saved_models,
+        {
+          id: `${profileId}::${model}`,
+          profile_id: profileId,
+          model,
+          label: label || `${profile?.label ?? profileId} · ${model}`,
+          pinned_at: new Date().toISOString(),
+        },
+      ];
+    }
+    return ok({ saved: !exists, saved_models: clone(this.config.ai_saved_models), config: clone(this.config) });
+  }
+
+  async remove_recent_model(
+    profileId: string,
+    model: string,
+  ): Promise<Envelope<{ recent_models: Config["ai_recent_models"]; config: Config }>> {
+    await delay(40);
+    this.config.ai_recent_models = this.config.ai_recent_models.filter(
+      (m) => !(m.profile_id === profileId && m.model === model),
+    );
+    return ok({ recent_models: clone(this.config.ai_recent_models), config: clone(this.config) });
   }
 
   async update_ytdlp(): Promise<Envelope<{ started: boolean }>> {

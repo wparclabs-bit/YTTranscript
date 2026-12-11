@@ -1,3 +1,41 @@
+export type AiProviderKind = "openai_compatible" | "anthropic" | "gemini";
+
+export type AiApiKeyStatus = "configured" | "missing" | "locked_other_pc";
+
+/** Non-secret Provider Profile metadata. Keys never appear here (ADR 0009). */
+export type AiProfile = {
+  id: string;
+  label: string;
+  kind: AiProviderKind;
+  base_url: string;
+  default_model: string;
+  requires_key: boolean;
+  api_key_status?: AiApiKeyStatus;
+  api_key_hint?: string;
+};
+
+export type AiSavedModel = {
+  id: string;
+  profile_id: string;
+  model: string;
+  label: string;
+  pinned_at: string;
+};
+
+export type AiRecentModel = {
+  profile_id: string;
+  model: string;
+  last_used_at: string;
+};
+
+export type AiConnectionPayload = {
+  profile_id?: string;
+  kind?: AiProviderKind;
+  base_url?: string;
+  model?: string;
+  transient_api_key?: string;
+};
+
 export type Config = {
   cooldown_min_sec: number;
   cooldown_max_sec: number;
@@ -8,8 +46,14 @@ export type Config = {
   strip_non_speech: boolean;
   paragraph_pause_sec: number;
   ai_auto_summarize: boolean;
+  config_schema_version: number;
+  ai_profiles: AiProfile[];
+  ai_active_profile_id: string;
+  ai_active_model: string;
+  ai_saved_models: AiSavedModel[];
+  ai_recent_models: AiRecentModel[];
+  /** Legacy mirrors synced from the active profile; no key field exists. */
   ai_api_base_url: string;
-  ai_api_key: string;
   ai_model: string;
   ai_selected_preset: string;
   ai_chunk_char_limit: number;
@@ -229,14 +273,61 @@ export type Bridge = {
   read_library_document(path: string): Promise<Envelope<DocumentResponse>>;
   get_thumbnail_data_url(path: string): Promise<Envelope<{ data_url: string | null }>>;
   test_ai_connection(
-    baseUrl: string,
-    apiKey: string,
-    model: string,
-  ): Promise<Envelope<{ ok: boolean; message: string; status_code: number | null }>>;
+    payload: AiConnectionPayload,
+  ): Promise<
+    Envelope<{ ok: boolean; message: string; status_code: number | null; profile_id?: string; model?: string }>
+  >;
   fetch_ai_models(
-    baseUrl: string,
+    payload: AiConnectionPayload,
+  ): Promise<
+    Envelope<{ ok: boolean; models: string[]; message: string; status_code: number | null; profile_id?: string }>
+  >;
+  upsert_ai_profile(
+    payload: Partial<AiProfile>,
+  ): Promise<Envelope<{ profile: AiProfile; profiles: AiProfile[]; config: Config }>>;
+  delete_ai_profile(
+    profileId: string,
+  ): Promise<Envelope<{ profile_id: string; profiles: AiProfile[]; config: Config }>>;
+  set_profile_api_key(
+    profileId: string,
     apiKey: string,
-  ): Promise<Envelope<{ ok: boolean; models: string[]; message: string; status_code: number | null }>>;
+  ): Promise<
+    Envelope<{
+      ok: boolean;
+      profile_id: string;
+      api_key_status: AiApiKeyStatus;
+      api_key_hint: string;
+      profile: AiProfile;
+      profiles: AiProfile[];
+      config: Config;
+    }>
+  >;
+  clear_profile_api_key(
+    profileId: string,
+  ): Promise<
+    Envelope<{
+      ok: boolean;
+      profile_id: string;
+      api_key_status: AiApiKeyStatus;
+      api_key_hint: string;
+      profile: AiProfile;
+      profiles: AiProfile[];
+      config: Config;
+    }>
+  >;
+  set_active_ai_selection(
+    profileId: string,
+    model?: string,
+  ): Promise<Envelope<{ config: Config; profile: AiProfile; profiles: AiProfile[] }>>;
+  toggle_saved_model(
+    profileId: string,
+    model: string,
+    label?: string,
+  ): Promise<Envelope<{ saved: boolean; saved_models: AiSavedModel[]; config: Config }>>;
+  remove_recent_model(
+    profileId: string,
+    model: string,
+  ): Promise<Envelope<{ recent_models: AiRecentModel[]; config: Config }>>;
   update_ytdlp(): Promise<Envelope<{ started: boolean }>>;
   clear_archive(): Promise<Envelope<{ archive_count: number }>>;
   open_output_folder(): Promise<Envelope<{ path: string }>>;

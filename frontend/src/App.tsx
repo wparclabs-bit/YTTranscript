@@ -351,6 +351,13 @@ export default function App() {
                   setSettingsSection("transcription");
                   setSettingsOpen(true);
                 }}
+                onConfigChanged={(config) =>
+                  setBootstrap((current) => (current ? { ...current, config } : current))
+                }
+                onOpenAiSettings={() => {
+                  setSettingsSection("ai");
+                  setSettingsOpen(true);
+                }}
               />
             ) : null}
             {view === "pipeline" ? (
@@ -371,6 +378,14 @@ export default function App() {
             {view === "manual" ? (
               <ManualSummarize
                 presets={bootstrap.presets}
+                config={bootstrap.config}
+                onConfigChanged={(config) =>
+                  setBootstrap((current) => (current ? { ...current, config } : current))
+                }
+                onOpenAiSettings={() => {
+                  setSettingsSection("ai");
+                  setSettingsOpen(true);
+                }}
                 onPresetsChanged={(presets) => setBootstrap((current) => (current ? { ...current, presets } : current))}
                 onJobStarted={() => {
                   setLogs([]);

@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+import ai_providers
+import config_manager
 import diagram_dispatcher
 import exporters
 import flowchart_render
@@ -28,15 +30,18 @@ import html_exporter
 import library_index
 import pdf_exporter
 import prompt_manager
+import secret_vault
 import summarizer
 import updater
 import ytdlp_engine as engine
 from caption_parser import build_paragraphs, parse_caption_file
 from config_manager import (
     ARCHIVE_PATH,
+    PROVIDER_KINDS,
     atomic_write_text,
     ensure_layout,
     load_config,
+    normalize_config,
     read_archive,
     resolve_output_dir,
     save_config,
@@ -92,7 +97,20 @@ class UiBridge:
         thread_factory: Callable[..., Any] | None = None,
         probe_sink: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
-        self.config: dict[str, Any] = dict(config) if config is not None else load_config()[0]
+        # Normalize (schema v2): a legacy raw ai_api_key in a passed config is
+        # captured as an in-memory transient secret for scrubbing/provider
+        # resolution only — it is stripped from self.config and never
+        # returned to the frontend.
+        self._transient_secrets: set[str] = set()
+        if config is not None:
+            legacy_key = str(dict(config).get("ai_api_key") or "").strip()
+            if legacy_key:
+                self._transient_secrets.add(legacy_key)
+            self.config: dict[str, Any] = normalize_config(dict(config))[0]
+        else:
+            self.config = load_config()[0]
+        self._secret_cache: list[str] = []
+        self._refresh_secret_cache()
         self._window = window
         self.job_controller = job_controller or JobController()
         self._emit_sink = emit
@@ -109,8 +127,73 @@ class UiBridge:
         self.events: list[dict[str, Any]] = []
 
     # -- envelopes / events --------------------------------------------------
-    def _scrub(self, value: Any) -> str:
-        return sanitize(value, str(self.config.get("ai_api_key") or ""))
+    def _refresh_secret_cache(self) -> None:
+        try:
+            self._secret_cache = list(secret_vault.list_active_secrets())
+        except Exception:
+            self._secret_cache = []
+
+    def _scrub_secrets(self, extra: Any = None) -> list[str]:
+        secrets: list[str] = []
+        candidates: list[Any] = [
+            *sorted(getattr(self, "_transient_secrets", set())),
+            *getattr(self, "_secret_cache", []),
+        ]
+        if extra:
+            candidates.append(extra)
+        for candidate in candidates:
+            text = str(candidate or "").strip()
+            if text and text not in secrets:
+                secrets.append(text)
+        return secrets
+
+    def _scrub(self, value: Any, extra_secret: Any = None) -> str:
+        return sanitize(value, "", extra_secrets=self._scrub_secrets(extra_secret))
+
+    # -- write-only AI profile helpers (ADR 0009) ----------------------------
+    def _safe_profile(self, profile: dict[str, Any]) -> dict[str, Any]:
+        safe = {k: v for k, v in dict(profile or {}).items()
+                if k not in ("ai_api_key", "api_key", "transient_api_key")}
+        profile_id = str(safe.get("id") or "")
+        try:
+            status, hint = secret_vault.get_status_and_hint(profile_id)
+        except Exception:
+            status, hint = "missing", ""
+        if status == "locked_other_pc":
+            hint = ""  # write-only contract: no hint for locked entries
+        safe["api_key_status"] = status
+        safe["api_key_hint"] = hint if status == "configured" else ""
+        return safe
+
+    def _safe_config(self, config: dict[str, Any] | None = None) -> dict[str, Any]:
+        safe = normalize_config(dict(config or self.config))[0]
+        safe.pop("ai_api_key", None)
+        safe["ai_profiles"] = [self._safe_profile(p) for p in safe.get("ai_profiles") or []]
+        return safe
+
+    def _persist_config(self) -> dict[str, Any]:
+        saved = save_config(dict(self.config))
+        self.config = dict(saved)
+        self._refresh_secret_cache()
+        return saved
+
+    def _current_selection(self, config: dict[str, Any] | None = None) -> tuple[str, str]:
+        cfg = config or self.config
+        return (
+            str(cfg.get("ai_active_profile_id") or ""),
+            str(cfg.get("ai_active_model") or ""),
+        )
+
+    def _record_recent_model(self, profile_id: Any, model: Any) -> None:
+        pid = str(profile_id or "").strip()
+        mdl = str(model or "").strip()
+        if not pid or not mdl:
+            return
+        config_manager.record_recent_model(self.config, pid, mdl)
+        try:
+            self._persist_config()
+        except Exception:
+            pass
 
     @staticmethod
     def _ok(data: Any = None) -> dict[str, Any]:
@@ -242,7 +325,7 @@ class UiBridge:
         return self._ok({
             "version": self.VERSION,
             "ytdlp_version": version,
-            "config": dict(self.config),
+            "config": self._safe_config(),
             "presets": prompt_manager.load_presets(),
             "archive_count": len(read_archive()),
             "active_job": self.job_controller.active_job,
@@ -253,11 +336,252 @@ class UiBridge:
         if not isinstance(patch, dict):
             return self._err("Settings patch must be an object")
         try:
+            patch = dict(patch)
+            # Write-only contract: a stray legacy key in a patch is migrated
+            # to the vault for the active profile and never echoed back.
+            legacy_key = str(patch.pop("ai_api_key", "") or "")
             merged = dict(self.config)
             merged.update(patch)
+            merged.pop("ai_api_key", None)
             saved = save_config(merged)
             self.config = dict(saved)
-            return self._ok({"config": saved})
+            if legacy_key.strip():
+                self._transient_secrets.add(legacy_key)
+                try:
+                    secret_vault.set_secret(
+                        str(saved.get("ai_active_profile_id") or ""), legacy_key
+                    )
+                except Exception:
+                    pass
+                self._refresh_secret_cache()
+            return self._ok({"config": self._safe_config(saved)})
+        except Exception as exc:
+            return self._err(exc)
+
+    # -- Provider Profiles / Saved & Recent Models (ADR 0009) -----------------
+    @staticmethod
+    def _payload_from(args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
+        payload: dict[str, Any] = {}
+        if args and isinstance(args[0], dict):
+            payload.update(args[0])
+        elif len(args) >= 2 and isinstance(args[1], dict):
+            payload.update(args[1])
+            payload.setdefault("id", args[0])
+        elif args and isinstance(args[0], str):
+            payload["id"] = args[0]
+        if kwargs:
+            payload.update(kwargs)
+        return payload
+
+    def _find_profile(self, profile_id: Any) -> dict[str, Any] | None:
+        wanted = str(profile_id or "").strip()
+        for profile in self.config.get("ai_profiles") or []:
+            if isinstance(profile, dict) and profile.get("id") == wanted:
+                return profile
+        return None
+
+    def upsert_ai_profile(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            payload = self._payload_from(args, kwargs)
+            transient = str(
+                payload.pop("transient_api_key", "") or payload.pop("api_key", "") or ""
+            )
+            kind = str(payload.get("kind") or "openai_compatible").strip()
+            if kind not in PROVIDER_KINDS:
+                kind = "openai_compatible"
+            template = next(
+                (t for t in config_manager.PROVIDER_TEMPLATES if t["kind"] == kind),
+                config_manager.PROVIDER_TEMPLATES[0],
+            )
+            profiles = [dict(p) for p in (self.config.get("ai_profiles") or []) if isinstance(p, dict)]
+            profile_id = str(payload.get("id") or payload.get("profile_id") or "").strip()
+            existing = next((p for p in profiles if p.get("id") == profile_id), None) if profile_id else None
+            if existing is not None:
+                for key in ("label", "kind", "base_url", "default_model", "requires_key"):
+                    if key in payload:
+                        existing[key] = payload[key]
+                existing["kind"] = kind if "kind" in payload else existing.get("kind", kind)
+                profile = existing
+            else:
+                if not profile_id:
+                    profile_id = config_manager.unique_profile_id(
+                        payload.get("label") or template["label"], profiles
+                    )
+                profile = {
+                    "id": profile_id,
+                    "label": str(payload.get("label") or template["label"]).strip() or template["label"],
+                    "kind": kind,
+                    "base_url": str(payload.get("base_url") or template["base_url"]).strip() or template["base_url"],
+                    "default_model": str(payload.get("default_model") or template["default_model"]).strip()
+                                     or template["default_model"],
+                    "requires_key": payload.get("requires_key", template["requires_key"]),
+                }
+                profiles.append(profile)
+            self.config["ai_profiles"] = profiles
+            if self._find_profile(self.config.get("ai_active_profile_id")) is None:
+                self.config["ai_active_profile_id"] = profile_id
+            saved = self._persist_config()
+            if transient.strip():
+                self._transient_secrets.add(transient)
+                secret_vault.set_secret(profile_id, transient)
+                self._refresh_secret_cache()
+            safe_profiles = [self._safe_profile(p) for p in saved.get("ai_profiles") or []]
+            safe_profile = next((p for p in safe_profiles if p.get("id") == profile_id), {})
+            return self._ok({
+                "profile": safe_profile,
+                "profiles": safe_profiles,
+                "config": self._safe_config(saved),
+            })
+        except Exception as exc:
+            return self._err(exc)
+
+    def delete_ai_profile(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            payload = self._payload_from(args, kwargs)
+            profile_id = str(payload.get("profile_id") or payload.get("id") or "").strip()
+            profiles = [dict(p) for p in (self.config.get("ai_profiles") or []) if isinstance(p, dict)]
+            if len(profiles) <= 1:
+                return self._err("Cannot delete the last Provider Profile")
+            if self._find_profile(profile_id) is None:
+                return self._err(f"Unknown Provider Profile: {profile_id}")
+            profiles = [p for p in profiles if p.get("id") != profile_id]
+            self.config["ai_profiles"] = profiles
+            self.config["ai_saved_models"] = [
+                item for item in (self.config.get("ai_saved_models") or [])
+                if not (isinstance(item, dict) and item.get("profile_id") == profile_id)
+            ]
+            self.config["ai_recent_models"] = [
+                item for item in (self.config.get("ai_recent_models") or [])
+                if not (isinstance(item, dict) and item.get("profile_id") == profile_id)
+            ]
+            if str(self.config.get("ai_active_profile_id") or "") == profile_id:
+                self.config["ai_active_profile_id"] = profiles[0]["id"]
+                self.config["ai_active_model"] = str(profiles[0].get("default_model") or "")
+            try:
+                secret_vault.clear_secret(profile_id)
+            except Exception:
+                pass
+            self._refresh_secret_cache()
+            saved = self._persist_config()
+            return self._ok({
+                "profile_id": profile_id,
+                "profiles": [self._safe_profile(p) for p in saved.get("ai_profiles") or []],
+                "config": self._safe_config(saved),
+            })
+        except Exception as exc:
+            return self._err(exc)
+
+    def set_profile_api_key(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            profile_id = ""
+            api_key = ""
+            if args and isinstance(args[0], dict):
+                payload = dict(args[0])
+                profile_id = str(payload.get("profile_id") or payload.get("id") or "")
+                api_key = str(payload.get("api_key") or payload.get("transient_api_key") or "")
+            elif len(args) >= 2:
+                profile_id, api_key = str(args[0] or ""), str(args[1] or "")
+            elif args:
+                profile_id = str(args[0] or "")
+            profile_id = str(kwargs.get("profile_id") or profile_id).strip()
+            api_key = str(kwargs.get("api_key") or kwargs.get("transient_api_key") or api_key)
+            if self._find_profile(profile_id) is None:
+                return self._err(f"Unknown Provider Profile: {profile_id}")
+            if api_key.strip():
+                self._transient_secrets.add(api_key)
+                hint = secret_vault.set_secret(profile_id, api_key)
+                self._refresh_secret_cache()
+                status = "configured"
+            else:
+                secret_vault.clear_secret(profile_id)
+                self._refresh_secret_cache()
+                hint, status = "", "missing"
+            safe = self._safe_config()
+            safe_profile = next(
+                (p for p in safe.get("ai_profiles") or [] if p.get("id") == profile_id), {}
+            )
+            return self._ok({
+                "ok": True,
+                "profile_id": profile_id,
+                "api_key_status": safe_profile.get("api_key_status", status),
+                "api_key_hint": safe_profile.get("api_key_hint", hint),
+                "profile": safe_profile,
+                "profiles": safe.get("ai_profiles") or [],
+                "config": safe,
+            })
+        except Exception as exc:
+            return self._err(exc)
+
+    def clear_profile_api_key(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        payload = self._payload_from(args, kwargs)
+        profile_id = str(payload.get("profile_id") or payload.get("id") or "")
+        return self.set_profile_api_key(profile_id, "")
+
+    def set_active_ai_selection(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            profile_id = ""
+            model = ""
+            if args and isinstance(args[0], dict):
+                payload = dict(args[0])
+                profile_id = str(payload.get("profile_id") or payload.get("id") or "")
+                model = str(payload.get("model") or "")
+            elif args:
+                profile_id = str(args[0] or "")
+                model = str(args[1] or "") if len(args) > 1 else ""
+            profile_id = str(kwargs.get("profile_id") or profile_id).strip()
+            model = str(kwargs.get("model") or model).strip()
+            profile = self._find_profile(profile_id)
+            if profile is None:
+                return self._err(f"Unknown Provider Profile: {profile_id}")
+            self.config["ai_active_profile_id"] = profile_id
+            self.config["ai_active_model"] = model or str(profile.get("default_model") or "")
+            saved = self._persist_config()
+            safe = self._safe_config(saved)
+            return self._ok({
+                "config": safe,
+                "profile": next(
+                    (p for p in safe.get("ai_profiles") or [] if p.get("id") == profile_id), {}
+                ),
+                "profiles": safe.get("ai_profiles") or [],
+            })
+        except Exception as exc:
+            return self._err(exc)
+
+    def toggle_saved_model(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            payload = self._payload_from(args, kwargs)
+            profile_id = str(payload.get("profile_id") or "")
+            model = str(payload.get("model") or "")
+            if len(args) >= 2 and isinstance(args[0], str):
+                profile_id, model = str(args[0]), str(args[1])
+            label = payload.get("label")
+            if len(args) >= 3 and isinstance(args[2], str):
+                label = args[2]
+            saved_now = config_manager.toggle_saved_model(self.config, profile_id, model, label)
+            saved = self._persist_config()
+            safe = self._safe_config(saved)
+            return self._ok({
+                "saved": bool(saved_now),
+                "saved_models": safe.get("ai_saved_models") or [],
+                "config": safe,
+            })
+        except Exception as exc:
+            return self._err(exc)
+
+    def remove_recent_model(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            payload = self._payload_from(args, kwargs)
+            profile_id = str(payload.get("profile_id") or "")
+            model = str(payload.get("model") or "")
+            if len(args) >= 2 and isinstance(args[0], str):
+                profile_id, model = str(args[0]), str(args[1])
+            config_manager.remove_recent_model(self.config, profile_id, model)
+            saved = self._persist_config()
+            safe = self._safe_config(saved)
+            return self._ok({
+                "recent_models": safe.get("ai_recent_models") or [],
+                "config": safe,
+            })
         except Exception as exc:
             return self._err(exc)
 
@@ -425,13 +749,21 @@ class UiBridge:
                     )
 
                     def work(saved_path: Path = saved) -> None:
+                        def _on_summary(path: Path) -> None:
+                            produced.append(str(path))
+                            # Record the snapshot selection used by this batch.
+                            self._record_recent_model(
+                                config.get("ai_active_profile_id"),
+                                config.get("ai_active_model"),
+                            )
+
                         run_post_download_ai(
                             saved_path, config,
                             preset_key=config.get("ai_selected_preset"),
                             progress_cb=lambda msg: self._log("AI", "summary", msg),
                             log_cb=lambda msg: self._log("WARN" if str(msg).startswith("[WARN]") else "AI", "summary", msg),
                             cancel_event=self._cancel_event,
-                            on_summary=lambda path: produced.append(str(path)),
+                            on_summary=_on_summary,
                         )
                         self.emit("library_updated", {"reason": "auto-summary"})
 
@@ -508,13 +840,17 @@ class UiBridge:
             config["ai_export_pdf"] = bool(export_pdf)
             config = save_config(config)
             self.config = dict(config)
+            # Snapshot the AI selection for this job; later Settings changes
+            # must not affect the already-running summary.
+            ai_selection = self._current_selection(config)
             preset = prompt_manager.get_preset(preset_id)
             saved_prompt = preset["system_prompt"] if preset else ""
             unsaved = effective_custom_prompt(custom_prompt_text or "", saved_prompt)
             self._ai_cancel_event.clear()
             self._stage("summary", "summarizing", total=len(paths or []))
             self._spawn(lambda: self._run_summary(
-                list(paths or []), config, preset_id, unsaved, bool(overwrite), bool(export_pdf)
+                list(paths or []), config, preset_id, unsaved, bool(overwrite), bool(export_pdf),
+                ai_selection=ai_selection,
             ))
             return self._ok({"started": True, "total": len(paths or [])})
         except Exception as exc:
@@ -538,6 +874,7 @@ class UiBridge:
         custom_prompt: str | None,
         overwrite: bool,
         export_pdf: bool,
+        ai_selection: tuple[str, str] | None = None,
     ) -> None:
         counts = {"success": 0, "skipped": 0, "failed": 0, "cancelled": 0}
         produced: list[str] = []
@@ -594,6 +931,9 @@ class UiBridge:
                             "WARN", "html",
                             getattr(exported, "message", "HTML export failed"),
                         )
+            if counts.get("success", 0) > 0:
+                selection = ai_selection or self._current_selection(config)
+                self._record_recent_model(selection[0], selection[1])
             final = "cancelled" if self._ai_cancel_event.is_set() else "done"
             extra = self._result_location(produced) if final == "done" else {}
             self._stage("summary", final, status=final, total=len(results),
@@ -1022,31 +1362,88 @@ class UiBridge:
             return self._err(exc)
 
     # -- maintenance & AI testing -------------------------------------------
-    def test_ai_connection(self, base_url: str, api_key: str, model: str) -> dict[str, Any]:
+    def _resolve_bridge_provider(self, args: tuple[Any, ...], kwargs: dict[str, Any]):
+        """Resolve test/fetch arguments into a ResolvedProviderConfig.
+
+        Accepts a payload dict ``{profile_id, kind?, base_url?, model?,
+        transient_api_key?}`` (saved key resolved in Python), keyword
+        arguments, or the legacy positional ``(base_url, api_key, model)``
+        form. Returns ``(resolved, transient_key_or_none)``.
+        """
+        payload: dict[str, Any] = {}
+        transient: Any = kwargs.get("transient_api_key")
+        if args and isinstance(args[0], dict):
+            payload = dict(args[0])
+            transient = payload.get("transient_api_key", transient)
+        elif kwargs.get("payload") and isinstance(kwargs["payload"], dict):
+            payload = dict(kwargs["payload"])
+            transient = payload.get("transient_api_key", transient)
+        profile_id = kwargs.get("profile_id") or payload.get("profile_id") or payload.get("id")
+        if payload or profile_id or transient is not None or kwargs.get("kind") \
+                or kwargs.get("base_url") or kwargs.get("model"):
+            merged = dict(payload)
+            for key in ("kind", "base_url", "model", "profile_id"):
+                if kwargs.get(key):
+                    merged[key] = kwargs[key]
+            resolved = ai_providers.resolve_provider_config(
+                self.config,
+                profile_id=profile_id,
+                kind=merged.get("kind") or kwargs.get("kind"),
+                base_url=merged.get("base_url") or kwargs.get("base_url"),
+                model=merged.get("model") or kwargs.get("model"),
+                transient_api_key=transient,
+                payload=merged,
+            )
+            return resolved, (str(transient) if transient is not None else None)
+        # Legacy positional form: (base_url, api_key, model?)
+        base_url = str(args[0] or "") if args else ""
+        api_key = str(args[1] or "") if len(args) > 1 else ""
+        model = str(args[2] or "") if len(args) > 2 else ""
+        resolved = ai_providers.ResolvedProviderConfig(
+            profile_id="legacy",
+            kind="openai_compatible",
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
+            requires_key=False,
+            label="Provider",
+        )
+        return resolved, (api_key or None)
+
+    def test_ai_connection(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         if self.job_controller.is_active():
             return self._err(f"Another job is active ({self.job_controller.active_job})")
         try:
-            result = summarizer.test_connection(base_url, api_key, model)
-            safe_config = dict(self.config, ai_api_key=api_key)
+            resolved, transient = self._resolve_bridge_provider(args, kwargs)
+            if transient:
+                self._transient_secrets.add(transient)
+            result = summarizer.test_connection(resolved)
+            if result.ok and self._find_profile(resolved.profile_id) is not None:
+                self._record_recent_model(resolved.profile_id, resolved.model)
             return self._ok({
                 "ok": bool(result.ok),
-                "message": scrub(result.message, safe_config),
+                "message": self._scrub(result.message, transient),
                 "status_code": result.status_code,
+                "profile_id": resolved.profile_id,
+                "model": resolved.model,
             })
         except Exception as exc:
             return self._err(exc)
 
-    def fetch_ai_models(self, base_url: str, api_key: str) -> dict[str, Any]:
+    def fetch_ai_models(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         if self.job_controller.is_active():
             return self._err(f"Another job is active ({self.job_controller.active_job})")
         try:
-            result = summarizer.fetch_models(base_url, api_key)
-            safe_config = dict(self.config, ai_api_key=api_key)
+            resolved, transient = self._resolve_bridge_provider(args, kwargs)
+            if transient:
+                self._transient_secrets.add(transient)
+            result = summarizer.fetch_models(resolved)
             return self._ok({
                 "ok": bool(result.ok),
                 "models": list(result.models),
-                "message": scrub(result.message, safe_config),
+                "message": self._scrub(result.message, transient),
                 "status_code": result.status_code,
+                "profile_id": resolved.profile_id,
             })
         except Exception as exc:
             return self._err(exc)

@@ -121,19 +121,23 @@ Use **Manual Summarize** for transcript **File(s)** or a **Folder** (including l
 
 The Settings modal groups four sections: **AI Provider**, **Transcription & Archive**, **Prompt Presets**, and **Engine & Appearance**. The right pane scrolls so every control is reachable at 1024×700.
 
-- **AI Provider** — API base URL, masked key with Show/Hide, editable model + **Fetch Models**, chunk limit, **Test Connection**, and **Also export PDF**.
+- **AI Provider** — multiple **Provider Profiles** (OpenAI-compatible, Anthropic, Gemini) with quick-add templates, a write-only encrypted API key per profile, editable model + **Fetch Models**, **Saved & Recent Models**, chunk limit, **Test Connection**, and **Also export PDF**.
 - **Transcription & Archive** — cooldown range, archive skip + **Open archive.txt** / clear (2-step), non-speech stripping, paragraph pause, cookies path, output folder.
 - **Prompt Presets** - master-detail editor for all six presets with `Customized` badges, Save/Reset Default/Reset All.
 - **Engine & Appearance** — `yt-dlp` version + SHA-256-verified update, Dark/Light theme, and the portable-storage note.
 
-- **API Base URL** — point at any OpenAI-compatible endpoint, e.g.:
+- **Provider Profiles** — add OpenAI, NVIDIA NIM, Anthropic Claude, Google Gemini, OpenRouter, Ollama (Local) or a Custom OpenAI-compatible profile, then set its base URL and protocol. Templates ship with a **blank default model** — save your key, then **Fetch Models** and pick one. Switch the active profile/model in the Settings list, or in one click from the **AI Provider / Model** switcher on the New Batch and Manual Summarize views.
+- **API Base URL** — point at any provider endpoint, e.g.:
   - OpenAI `https://api.openai.com/v1`
+  - NVIDIA NIM `https://integrate.api.nvidia.com/v1`
   - OpenRouter `https://openrouter.ai/api/v1`
-  - Gemini (OpenAI compatibility) `https://generativelanguage.googleapis.com/v1beta/openai`
+  - Anthropic `https://api.anthropic.com/v1` (native `x-api-key` protocol)
+  - Gemini `https://generativelanguage.googleapis.com/v1beta` (native `x-goog-api-key` header protocol)
   - Local Ollama `http://localhost:11434/v1` or LM Studio `http://localhost:1234/v1`
-- **API Key** — masked by default with a **Show/Hide** toggle. Local servers accept a blank key. Your key is never written to logs, status messages, or the distributed archive.
-- **Model** — any model id offered by the chosen provider (default `gpt-4o-mini`).
-- **Test Connection** — a tiny background probe that verifies URL, auth, and model together without freezing the UI.
+- **API Key** — **write-only and encrypted**: keys are stored in `data/secrets.dat` encrypted with Windows DPAPI and are never stored in `data/config.json`, never shown again (no Show/Hide — only a `Configured · sk-p••••` status with **Replace**/**Clear**), and never written to logs, status messages, or the distributed archive. Local servers accept no key. **USB portability note:** profiles and saved/recent models travel with the folder, but DPAPI keys are bound to the Windows user/PC that saved them; on another machine they show as *Locked to another PC* and simply need re-pasting (nothing else is lost).
+- **Saved & Recent Models** — pin favorite `(profile, model)` combos and reuse automatically recorded recent ones from Settings or the one-click switcher; Remove clears an entry without touching credentials.
+- **Model** — any model id offered by the chosen provider (default `gpt-4o-mini`), or pick from **Fetch Models**.
+- **Test Connection** — a tiny background probe that verifies URL, auth, and model together without freezing the UI; a successful test is recorded in Recent Models.
 - **Chunk Char Limit** — clamped to `8,000–120,000` on save; the clamped value is shown back in the field.
 - **`[x] Also export PDF`** — enabled by default.
 
@@ -157,7 +161,7 @@ Only genuinely unsupported Mermaid types (`gantt`, `gitGraph`, `journey`, `pie`,
 
 - Nothing is written to `%APPDATA%`, `LocalAppData`, `ProgramData`, or the Windows Registry.
 - Bundled fonts load from the bundle (and may be registered privately for native dialogs); no system font install occurs.
-- Settings, prompts, archive, WebView2 profile (`data/webview/`), logs, and outputs live beside `YTTranscript.exe`. The release ZIP contains **no** config, prompts, API keys, WebView2 profile, screenshots, or generated output.
+- Settings, prompts, archive, WebView2 profile (`data/webview/`), logs, and outputs live beside `YTTranscript.exe`. API keys live only in the DPAPI-encrypted `data/secrets.dat` (never in `data/config.json`). The release ZIP contains **no** config, prompts, `secrets.dat`, API keys, WebView2 profile, screenshots, or generated output.
 
 ---
 

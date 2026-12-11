@@ -12,6 +12,17 @@
 
 ---
 
+## In progress (unreleased) — Multi-Provider AI Profiles + DPAPI Vault
+
+Implemented on branch `feat/multi-provider-secure-vault` per
+[`docs/adr/0009-multi-provider-profiles-and-dpapi-vault.md`](docs/adr/0009-multi-provider-profiles-and-dpapi-vault.md):
+multiple Provider Profiles (OpenAI-compatible, Anthropic, Gemini), Saved/Recent Models,
+and write-only API keys encrypted with Windows DPAPI in `data/secrets.dat` (schema v2,
+legacy v1 auto-migration). **No version bump, tag, or release checksum yet** — pending
+manual Windows UI QA, then the mandatory release chain. Prompt Presets are unchanged.
+
+---
+
 ## Current release baseline — v1.4.0 (shipped)
 
 v1.4.0 completes the **offline editorial diagram suite**. A summary that asks for a diagram keeps

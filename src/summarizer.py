@@ -15,8 +15,16 @@ from typing import Any, Callable, Optional
 
 import requests
 
+import ai_providers
 import flowchart_render
 import diagram_skills
+from ai_providers import (
+    ConnectionTestResult,
+    FetchModelsResult,
+    ProviderCancelled,
+    ProviderError,
+    ResolvedProviderConfig,
+)
 from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN, atomic_write_text, normalize_config, resolve_output_dir
 from exporters import build_summary_path, discover_transcripts
 from flowchart_spec import (
@@ -90,16 +98,9 @@ YAML_ESCAPE_RE = re.compile(r"\\(.)")
 YAML_UNESCAPE = {"n": "\n", "r": "\r", "t": "\t"}
 
 
-class ProviderError(RuntimeError):
-    """Clean, secret-free provider failure with an optional HTTP status code."""
-
-    def __init__(self, message: str, status_code: Optional[int] = None) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-
-
-class _Cancelled(RuntimeError):
-    """Internal control-flow signal for cancellation."""
+# ProviderError / cancellation are defined in ai_providers (the seam) and
+# re-exported here so existing callers and tests keep working.
+_Cancelled = ProviderCancelled
 
 
 @dataclass
@@ -131,23 +132,8 @@ class SummaryResult:
     message: str = ""
 
 
-@dataclass
-class ConnectionTestResult:
-    """Outcome of the Settings 'Test Connection' probe."""
-
-    ok: bool
-    message: str
-    status_code: Optional[int] = None
-
-
-@dataclass
-class FetchModelsResult:
-    """Outcome of an OpenAI-compatible ``/models`` discovery request."""
-
-    ok: bool
-    models: list[str]
-    message: str
-    status_code: Optional[int] = None
+# ConnectionTestResult / FetchModelsResult are defined in ai_providers and
+# imported above (same classes, kept importable from summarizer).
 
 
 # ---------------------------------------------------------------------------
@@ -155,8 +141,8 @@ class FetchModelsResult:
 # ---------------------------------------------------------------------------
 
 def _sanitize_error(text: Any, api_key: Any) -> str:
-    """Backward-compatible alias of :func:`secret_safety.sanitize`."""
-    return _scrub(text, str(api_key or ""))
+    """Scrub with the explicit key plus every active vault secret."""
+    return _scrub(text, str(api_key or ""), extra_secrets=ai_providers.scrub_secrets_for(api_key))
 
 
 def _is_cancelled(cancel_event: Any) -> bool:
@@ -197,73 +183,51 @@ def _build_models_url(base_url: str) -> str:
 
 
 def fetch_models(
-    base_url: str,
-    api_key: str = "",
-    timeout: tuple[int, int] | int = MODELS_TIMEOUT,
+    base_url: Any = "",
+    api_key: Any = "",
+    timeout: Any = MODELS_TIMEOUT,
+    *,
+    config: dict[str, Any] | None = None,
+    profile_id: Any = None,
+    kind: Any = None,
+    model: Any = None,
+    transient_api_key: Any = None,
 ) -> FetchModelsResult:
-    """Discover model IDs from a standard ``/models`` endpoint; never leak the key."""
-    key = str(api_key or "").strip()
-    try:
-        url = _build_models_url(base_url)
-    except ValueError as exc:
-        return FetchModelsResult(False, [], _sanitize_error(exc, key))
+    """Discover model IDs via the provider seam; never leak the key.
 
-    headers = {"Accept": "application/json"}
-    if key:
-        headers["Authorization"] = f"Bearer {key}"
-    try:
-        response = requests.get(url, headers=headers, timeout=timeout)
-        try:
-            status_code = int(response.status_code)
-        except (TypeError, ValueError, AttributeError):
-            status_code = None
-        if status_code is not None and status_code >= 400:
-            detail = _sanitize_error(getattr(response, "text", ""), key)
-            message = f"Provider returned HTTP {status_code}"
-            return FetchModelsResult(
-                False, [], f"{message}: {detail}".rstrip(": ") if detail else message, status_code
-            )
-
-        try:
-            payload = response.json()
-        except (ValueError, TypeError) as exc:
-            return FetchModelsResult(
-                False, [], _sanitize_error(f"Malformed model list: {exc}", key), status_code
-            )
-
-        if isinstance(payload, dict):
-            raw = payload.get("data")
-            if raw is None:
-                raw = payload.get("models")
-        elif isinstance(payload, list):
-            raw = payload
-        else:
-            raw = None
-        if not isinstance(raw, list):
-            return FetchModelsResult(
-                False, [], "Malformed model list: expected a list of models.", status_code
-            )
-
-        models: list[str] = []
-        seen: set[str] = set()
-        for item in raw:
-            model_id = item.get("id") if isinstance(item, dict) else item
-            model_id = str(model_id or "").strip()
-            if model_id.startswith("models/"):
-                model_id = model_id[len("models/"):].strip()
-            if not model_id or model_id in seen:
-                continue
-            seen.add(model_id)
-            models.append(model_id)
-        models.sort(key=str.lower)
-        if not models:
-            return FetchModelsResult(False, [], "No models were returned by the provider.", status_code)
-        return FetchModelsResult(True, models, f"Found {len(models)} model(s).", status_code)
-    except requests.exceptions.RequestException as exc:
-        return FetchModelsResult(False, [], _sanitize_error(f"Network error: {exc}", key))
-    except Exception as exc:
-        return FetchModelsResult(False, [], _sanitize_error(f"Model request failed: {exc}", key))
-
+    Accepts the legacy ``fetch_models(base_url, api_key)`` string form, a
+    ``ResolvedProviderConfig``, a payload dict, or a profile selection
+    resolved against ``config`` (saved key resolved in Python).
+    """
+    if isinstance(base_url, ResolvedProviderConfig):
+        return ai_providers.fetch_models_for(base_url, timeout)
+    if isinstance(base_url, dict):
+        resolved = ai_providers.resolve_provider_config(
+            config, profile_id=profile_id, kind=kind, model=model,
+            transient_api_key=transient_api_key, payload=dict(base_url),
+        )
+        return ai_providers.fetch_models_for(resolved, timeout)
+    if profile_id or config is not None or kind or transient_api_key is not None:
+        resolved = ai_providers.resolve_provider_config(
+            config,
+            profile_id=profile_id,
+            kind=kind,
+            base_url=str(base_url or "") or None,
+            model=model,
+            api_key=str(api_key) if isinstance(api_key, str) and api_key else None,
+            transient_api_key=transient_api_key,
+        )
+        return ai_providers.fetch_models_for(resolved, timeout)
+    resolved = ResolvedProviderConfig(
+        profile_id="legacy",
+        kind="openai_compatible",
+        base_url=str(base_url or ""),
+        model=str(model or ""),
+        api_key=str(api_key or ""),
+        requires_key=False,
+        label="Provider",
+    )
+    return ai_providers.fetch_models_for(resolved, timeout)
 
 def _headers(api_key: Any) -> dict[str, str]:
     """Local providers (Ollama/LM Studio) need no Authorization header."""
@@ -274,106 +238,82 @@ def _headers(api_key: Any) -> dict[str, str]:
     return headers
 
 
+def _as_resolved(endpoint_or_resolved: Any, api_key: Any = "", model: Any = "") -> ResolvedProviderConfig:
+    """Adapt the legacy (endpoint, api_key, model) triple or a Resolved snapshot."""
+    if isinstance(endpoint_or_resolved, ResolvedProviderConfig):
+        return endpoint_or_resolved
+    if isinstance(endpoint_or_resolved, dict):
+        return ai_providers.resolve_provider_config(
+            payload=dict(endpoint_or_resolved),
+            api_key=str(api_key) if isinstance(api_key, str) and api_key else None,
+        )
+    endpoint = str(endpoint_or_resolved or "").strip()
+    base_url = endpoint[: -len("/chat/completions")] if endpoint.endswith("/chat/completions") else endpoint
+    return ResolvedProviderConfig(
+        profile_id="legacy",
+        kind="openai_compatible",
+        base_url=base_url,
+        model=str(model or "").strip(),
+        api_key=str(api_key or ""),
+        requires_key=False,
+        label="Provider",
+    )
+
+
 def _chat_completion(
-    endpoint: str,
+    endpoint: Any,
     api_key: str,
     model: str,
     system_prompt: str,
     user_text: str,
     *,
-    timeout: tuple[int, int] = SUMMARIZE_TIMEOUT,
+    timeout: Any = SUMMARIZE_TIMEOUT,
     max_tokens: Optional[int] = None,
     cancel_event: Any = None,
     max_retries: int = 3,
     backoff_sec: float = 0.5,
     temperature: float | None = None,
 ) -> str:
-    """POST one chat completion with bounded retry; return clean message text."""
-    payload: dict[str, Any] = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_text},
-        ],
-    }
-    if temperature is not None:
-        payload["temperature"] = temperature
-    if max_tokens is not None:
-        payload["max_tokens"] = max_tokens
-    headers = _headers(api_key)
+    """POST one chat completion through the provider seam (ADR 0009).
 
-    attempt = 0
-    while True:
-        if _is_cancelled(cancel_event):
-            raise _Cancelled()
-        attempt += 1
-        try:
-            response = requests.post(
-                endpoint, json=payload, headers=headers, timeout=timeout
-            )
-        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as exc:
-            if attempt <= max_retries:
-                if _is_cancelled(cancel_event):
-                    raise _Cancelled()
-                time.sleep(backoff_sec * attempt)
-                continue
-            raise ProviderError(_sanitize_error(f"Network error: {exc}", api_key))
-        except requests.exceptions.RequestException as exc:
-            raise ProviderError(_sanitize_error(f"Request failed: {exc}", api_key))
-
-        status = getattr(response, "status_code", None)
-        try:
-            status_code = int(status) if status is not None else None
-        except (TypeError, ValueError):
-            status_code = None
-
-        if status_code in FATAL_STATUSES:
-            detail = _sanitize_error(getattr(response, "text", ""), api_key)
-            message = f"Provider returned HTTP {status_code}"
-            raise ProviderError(f"{message}: {detail}".rstrip(": ") if detail else message, status_code)
-        if status_code in TRANSIENT_STATUSES:
-            if attempt <= max_retries:
-                if _is_cancelled(cancel_event):
-                    raise _Cancelled()
-                time.sleep(backoff_sec * attempt)
-                continue
-            raise ProviderError(
-                f"Provider returned HTTP {status_code} after {attempt} attempts.",
-                status_code,
-            )
-        if status_code is not None and status_code >= 400:
-            raise ProviderError(f"Provider returned HTTP {status_code}.", status_code)
-
-        try:
-            data = response.json()
-            content = data["choices"][0]["message"]["content"]
-        except (ValueError, TypeError, KeyError, IndexError) as exc:
-            raise ProviderError(
-                _sanitize_error(f"Malformed provider response: {exc}", api_key), status_code
-            )
-        if not isinstance(content, str) or not content.strip():
-            raise ProviderError("Provider returned an empty response.", status_code)
-        return content.strip()
-
+    ``endpoint`` may be a legacy URL string or a ``ResolvedProviderConfig``
+    snapshot; legacy callers and test doubles patching this function keep the
+    same positional contract.
+    """
+    resolved = _as_resolved(endpoint, api_key, model)
+    return ai_providers.chat_completion(
+        resolved,
+        system_prompt,
+        user_text,
+        timeout=timeout,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        cancel_event=cancel_event,
+        max_retries=max_retries,
+        backoff_sec=backoff_sec,
+    )
 
 def repair_mermaid(source: str, error: str, config: dict[str, Any]) -> Optional[str]:
     """One-shot, best-effort LLM repair of invalid Mermaid syntax."""
-    key = str(config.get("ai_api_key") or "").strip()
-    if not key:
-        return None  # local providers without a key are skipped, never blocking export
+    try:
+        resolved = ai_providers.resolve_provider_config(config)
+    except Exception:
+        return None
+    if not resolved.api_key:
+        return None  # no key (or locked vault entry): never block export
     system = (
         "Fix the Mermaid syntax error below. Return ONLY valid flowchart TD code "
         "with max 10 nodes, no markdown fences, no commentary."
     )
     user = (
-        f"Mermaid syntax error:\n{_sanitize_error(error, key)[:500]}\n\n"
+        f"Mermaid syntax error:\n{_sanitize_error(error, resolved.api_key)[:500]}\n\n"
         f"Broken source:\n{source[:2000]}"
     )
     try:
         return _chat_completion(
-            build_endpoint(config.get("ai_api_base_url", "")),
-            key,
-            str(config.get("ai_model") or "gpt-4o-mini"),
+            resolved,
+            resolved.api_key,
+            resolved.model,
             system,
             user,
             timeout=(10, 15),
@@ -384,39 +324,53 @@ def repair_mermaid(source: str, error: str, config: dict[str, Any]) -> Optional[
     except Exception:
         return None
 
-
 def test_connection(
-    base_url: Any,
-    api_key: Any,
-    model: Any,
-    timeout: tuple[int, int] = PROBE_TIMEOUT,
+    base_url: Any = "",
+    api_key: Any = "",
+    model: Any = "",
+    timeout: Any = PROBE_TIMEOUT,
     *,
     cancel_event: Any = None,
+    config: dict[str, Any] | None = None,
+    profile_id: Any = None,
+    kind: Any = None,
+    transient_api_key: Any = None,
 ) -> ConnectionTestResult:
-    """Probe endpoint, auth and model together with a tiny completion request."""
-    probe_text = "Reply with OK."
-    try:
-        _chat_completion(
-            build_endpoint(base_url),
-            str(api_key or ""),
-            str(model or "").strip() or "gpt-4o-mini",
-            "Reply with exactly: OK. Do not add anything else.",
-            probe_text,
-            timeout=timeout,
-            max_tokens=16,
-            cancel_event=cancel_event,
-            max_retries=1,
-        )
-    except _Cancelled:
-        return ConnectionTestResult(False, "Connection test cancelled.")
-    except ProviderError as exc:
-        return ConnectionTestResult(
-            False, _sanitize_error(exc, api_key), getattr(exc, "status_code", None)
-        )
-    except Exception as exc:  # defensive: never leak an unexpected exception
-        return ConnectionTestResult(False, _sanitize_error(exc, api_key))
-    return ConnectionTestResult(True, "Connection OK — the model responded.", 200)
+    """Probe endpoint, auth and model together via the provider seam.
 
+    Accepts the legacy ``test_connection(base_url, api_key, model)`` form, a
+    payload dict, or a profile selection resolved against ``config`` (the
+    saved key is resolved in Python and never returned).
+    """
+    if isinstance(base_url, ResolvedProviderConfig):
+        return ai_providers.test_connection_for(base_url, timeout, cancel_event=cancel_event)
+    if isinstance(base_url, dict):
+        resolved = ai_providers.resolve_provider_config(
+            config, profile_id=profile_id, kind=kind, model=model,
+            transient_api_key=transient_api_key, payload=dict(base_url),
+        )
+        return ai_providers.test_connection_for(resolved, timeout, cancel_event=cancel_event)
+    if profile_id or config is not None or kind or transient_api_key is not None:
+        resolved = ai_providers.resolve_provider_config(
+            config,
+            profile_id=profile_id,
+            kind=kind,
+            base_url=str(base_url or "") or None,
+            model=str(model or "") or None,
+            api_key=str(api_key) if isinstance(api_key, str) and api_key else None,
+            transient_api_key=transient_api_key,
+        )
+        return ai_providers.test_connection_for(resolved, timeout, cancel_event=cancel_event)
+    resolved = ResolvedProviderConfig(
+        profile_id="legacy",
+        kind="openai_compatible",
+        base_url=str(base_url or ""),
+        model=str(model or "").strip(),
+        api_key=str(api_key or ""),
+        requires_key=False,
+        label="Provider",
+    )
+    return ai_providers.test_connection_for(resolved, timeout, cancel_event=cancel_event)
 
 # ---------------------------------------------------------------------------
 # Transcript markdown reader
@@ -1008,9 +962,13 @@ def summarize_file(
     """
     source = Path(transcript_path)
     normalized, _ = normalize_config(config)
-    api_key = normalized["ai_api_key"]
-    model = normalized["ai_model"]
-    base_url = normalized["ai_api_base_url"]
+    # Legacy in-memory configs may still carry a raw key; treat it as a
+    # transient key for this call only (never persisted here).
+    legacy_transient_key = str(config.get("ai_api_key") or "") if isinstance(config, dict) else ""
+    api_key = legacy_transient_key
+    # Canonical v2 selection; the resolved snapshot below replaces both
+    # model and endpoint for every LLM call (mirrors are never read here).
+    model = normalized["ai_active_model"]
     limit = _effective_limit(normalized)
     should_overwrite = normalized["ai_overwrite_existing"] if overwrite is None else bool(overwrite)
 
@@ -1060,7 +1018,21 @@ def summarize_file(
     if _is_cancelled(cancel_event):
         return result("cancelled", None, 0, "Cancelled before summarization started.")
 
-    endpoint = build_endpoint(base_url)
+    # Resolve + snapshot the active Provider Profile exactly once for this
+    # job: switching profiles in Settings mid-job cannot affect this run.
+    # A locked_other_pc vault entry surfaces as an actionable ProviderError.
+    try:
+        resolved = ai_providers.resolve_provider_config(
+            normalized,
+            transient_api_key=legacy_transient_key if isinstance(config, dict) and "ai_api_key" in config else None,
+        )
+    except ProviderError as exc:
+        message = _sanitize_error(exc, api_key)
+        _emit(log_cb, message, api_key)
+        return result("error", None, 0, message)
+    api_key = resolved.api_key
+    model = resolved.model
+    endpoint: Any = resolved
     try:
         if len(parsed.body_text) <= limit:
             if flowchart_mode:

@@ -17,6 +17,7 @@ import config_manager  # noqa: E402
 import library_index  # noqa: E402
 import pdf_exporter  # noqa: E402
 import prompt_manager  # noqa: E402
+import secret_vault  # noqa: E402
 import summarizer  # noqa: E402
 import ui_bridge  # noqa: E402
 
@@ -154,6 +155,13 @@ class BridgeBootstrapTests(unittest.TestCase):
         )
         self.save_mock = self.patcher.start()
         self.addCleanup(self.patcher.stop)
+        # Isolated vault holding the same sentinel key the legacy config had.
+        self.vault_patch = patch.object(
+            secret_vault, "VAULT_PATH", Path(self.temporary.name) / "data" / "secrets.dat"
+        )
+        self.vault_patch.start()
+        self.addCleanup(self.vault_patch.stop)
+        secret_vault.set_secret("openai-default", "sk-stage1-secret")
 
     def test_bridge_bootstrap_and_settings_clamp_all_17_keys(self):
         bridge = ui_bridge.UiBridge(config=self.config)
@@ -163,7 +171,16 @@ class BridgeBootstrapTests(unittest.TestCase):
         self.assertEqual(data["version"], "1.5.1")
         self.assertIn("ytdlp_version", data)
         self.assertEqual(set(data["config"]), CONFIG_KEYS)
-        self.assertEqual(data["config"]["ai_api_key"], "sk-stage1-secret")
+        # Write-only contract (ADR 0009): the raw key is ABSENT everywhere;
+        # only status + 4-char hint reach the frontend.
+        self.assertNotIn("ai_api_key", data["config"])
+        self.assertNotIn("sk-stage1-secret", json.dumps(data))
+        active = next(
+            p for p in data["config"]["ai_profiles"]
+            if p["id"] == data["config"]["ai_active_profile_id"]
+        )
+        self.assertEqual(active["api_key_status"], "configured")
+        self.assertEqual(active["api_key_hint"], "sk-s••••")
         self.assertEqual(len(data["presets"]), len(config_manager.AI_PRESET_IDS))
         self.assertIsInstance(data["archive_count"], int)
         self.assertIn("Output", data["output_dir"])
@@ -178,7 +195,8 @@ class BridgeBootstrapTests(unittest.TestCase):
         self.assertTrue(result["ok"], result)
         saved = result["data"]["config"]
         self.assertEqual(set(saved), CONFIG_KEYS)
-        self.assertEqual(len(saved), 17)
+        self.assertNotIn("ai_api_key", saved)
+        self.assertNotIn("sk-stage1-secret", json.dumps(result))
         self.assertGreaterEqual(saved["cooldown_min_sec"], 1)
         self.assertGreaterEqual(saved["cooldown_max_sec"], saved["cooldown_min_sec"])
         self.assertGreaterEqual(saved["paragraph_pause_sec"], 0)

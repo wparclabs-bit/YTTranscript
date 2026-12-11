@@ -84,6 +84,7 @@ YTTranscript.exe (PyInstaller onedir)
 | `src/html_exporter.py` | **v1.5.0:** one self-contained offline `.html` per summary - inline CSS/JS, paired light/dark vector SVG diagrams through the dispatcher seam, collapsible TOC, copy buttons, metadata header, print stylesheet, atomic write |
 | `src/obsidian_exporter.py` | **v1.7.0 Stage 2:** one Obsidian-ready `.md` per summary into `<vault>/<subfolder>/` - YAML frontmatter (title/channel/video_id/source_url/preset/exported_at/tags), referenced local images copied into `<subfolder>/assets/` with links rewritten, atomic writes, structured `ObsidianExportResult` (never raises) |
 | `src/notion_exporter.py` | **v1.7.0 Stage 2:** Notion REST (`2022-06-28`) via `requests` only - markdown → blocks (headings/paragraphs with bold/italic/code/links, lists, quotes, dividers, fenced code incl. `mermaid` → `plain text`), 2000-char rich-text splits, 100-block create/PATCH batching, database title-property discovery, `test_notion_connection`; token resolved from the DPAPI vault (`integration:notion`) and scrubbed from every message |
+| `src/watchlist_manager.py` | **v1.7.0 Stage 3:** watched-playlist/channel store at `data/watchlist.json` (schema v1, atomic saves, corrupt-file fallback) + sync engine - metadata-only listing via `ytdlp_engine.list_watch_source`, diffed against `data/archive.txt` and per-item `dismissed_video_ids`; downloads reuse the batch pipeline unchanged |
 | `src/updater.py` | `yt-dlp.exe` version check, SHA-256 verification, atomic replace; **v1.7.0 Stage 1:** additive read-only app-version check (`check_for_app_update`, GitHub Releases, `(5, 10)` timeout, never logs/downloads) — see §10 |
 
 ### Frontend (`frontend/src`)
@@ -91,7 +92,7 @@ YTTranscript.exe (PyInstaller onedir)
 | Path | Responsibility |
 |---|---|
 | `App.tsx` | Shell, theme, view routing, event subscription |
-| `views/NewBatch.tsx`, `views/LivePipeline.tsx`, `views/ManualSummarize.tsx`, `views/DocumentStudio.tsx`, `views/SettingsModal.tsx` | The five Studio surfaces |
+| `views/NewBatch.tsx`, `views/LivePipeline.tsx`, `views/ManualSummarize.tsx`, `views/Watchlist.tsx`, `views/DocumentStudio.tsx`, `views/SettingsModal.tsx` | The six Studio surfaces (Watchlist added in v1.7.0 Stage 3) |
 | `components/MarkdownView.tsx` | Markdown renderer; routes `language-yt-flowchart-json` and `language-mermaid`; strips hybrid chrome |
 | `components/MermaidDiagram.tsx` | Editorial-first viewer: asks the bridge, falls back to bundled Mermaid (`mermaid@^11`) |
 | `components/FlowchartDiagram.tsx` | Dedicated `yt-flowchart-json` viewer |
@@ -215,6 +216,7 @@ fallback) only when the block is unsupported or malformed.
 | Shell / OS | `open_output_folder`, `open_result_folder`, `open_archive_file`, `open_path`, `reveal_in_explorer`, `open_external_url`, `read_clipboard`, `pick_url_txt_file`, `pick_cookies_file`, `pick_transcript_files`, `pick_transcript_folder` |
 | Maintenance | `update_ytdlp`, `clear_archive`, `emit`, `set_window`, `shutdown` |
 | App updates (v1.7.0) | `check_app_update`, `dismiss_app_update` (`open_external_url` is hardened: http(s) only, no embedded credentials/whitespace) |
+| Watchlist (v1.7.0) | `list_watchlist`, `add_watch_item`, `update_watch_item`, `delete_watch_item`, `dismiss_watch_videos`, `sync_watchlist(item_id?)` (sync synchronous under the `sync` job lock; state also rides `get_bootstrap()` as `watchlist`/`watchlist_new_count`) |
 
 Every method returns the `{"ok": bool, "data"?: …, "error"?: str}` envelope and every path argument
 is validated against the configured `Output/` root (or an explicitly picked root) before reading or
@@ -368,3 +370,45 @@ writing.
   manual (`UiBridge._run_summary`) paths when the toggles are on. Failures
   (missing vault/token, offline, rate-limited) emit one scrubbed `[WARN]`
   and never mark a successful summary failed.
+
+---
+
+## 12. Watched channels & playlists sync (ADR 0010, v1.7.0 Stage 3)
+
+- **Store:** `src/watchlist_manager.py` persists
+  `{version: 1, items: [{id (wl-…), label, url, kind: playlist|channel,
+  max_items (1–100, default 25), enabled, last_checked_at, last_new_count,
+  dismissed_video_ids, new_videos}]}` at `data/watchlist.json` — portable
+  user state like `archive.txt`/`secrets.dat` (gitignored, excluded by
+  `scripts/package_portable.py` `FORBIDDEN_FILES`/`audit_zip`, never
+  created by a read). Saves are atomic (`config_manager.atomic_write_text`);
+  a missing/corrupt/misshapen file loads as an empty store and bad items
+  are dropped/clamped on load. URLs must be youtube.com playlist/channel
+  links; duplicate URLs are rejected.
+- **Listing (metadata-only):** `ytdlp_engine.list_watch_source(url,
+  max_items, cookies_path)` runs the external `bin/yt-dlp.exe` with
+  `--flat-playlist --dump-single-json --playlist-end N` through `base_args`
+  (throttling flags + the configured cookies file when present, so
+  private/unlisted sources such as Watch Later work), `CREATE_NO_WINDOW`,
+  UTF-8 pipes. `parse_flat_playlist` normalizes playlist and channel
+  payloads to `{video_id, title, url, channel, duration_sec, upload_date}`
+  and never raises on malformed entries. No media or captions download.
+- **Diff & sync:** `check_watch_item` subtracts `data/archive.txt`
+  (`config_manager.read_archive`) and the item's `dismissed_video_ids` from
+  the discovered IDs, persists the unseen remainder as `new_videos` with a
+  fresh `last_checked_at`, and returns a structured result (per-item
+  failures never abort the sweep, except HTTP 429 which halts it via
+  `RateLimitError`). `check_all_watch_items` is sequential and skips
+  disabled items. Bridge `sync_watchlist(item_id?)` runs synchronously
+  under the `sync` single-job lock, emits `syncing_watchlist`/`done` stages
+  and a `watchlist_updated` event.
+- **Queueing:** the Watchlist view's selection is capped at
+  `max_batch_size` with a visible `Selected: X / N max per batch` counter;
+  unselected videos simply stay in `new_videos` for the next run (no silent
+  loss). **Download & Summarize Selected** sends the chosen watch URLs
+  through the existing `start_download_batch` pipeline (archive skip,
+  sequential processing, cooldowns, 429 halt, configured auto-summarize /
+  preset / PDF settings all unchanged) and only then marks them dismissed;
+  **Mark as Seen** dismisses without downloading. `get_bootstrap()` carries
+  `watchlist` + `watchlist_new_count` so the Rail badge is correct at
+  startup; the full mock bridge (`?demo=watchlist`) mirrors every method.

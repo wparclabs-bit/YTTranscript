@@ -13,6 +13,12 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 - **Direct vector PDF:** SVG → PDF without rasterization, automatic A4 Portrait/Landscape sizing, one page per diagram (≈200 KB for a 9-node diagram, text selectable).
 - **Obsidian without plugins:** each summary is one hybrid `.md` with a deterministic Mermaid preview above a collapsed `yt-flowchart-json` source; the Studio shows only the live vector viewer.
 
+### v1.7.0 workflow suite (pre-release, on `feat/v1.7.0-workflow-suite`)
+
+- **In-app update checker:** optional startup check against GitHub Releases (Settings → Engine → **Check for Updates** for a manual check) with release notes and a dismissible "new version available" pill. It never downloads or installs anything — the existing SHA-256-verified `yt-dlp.exe` updater is unchanged.
+- **Obsidian & Notion export:** one-click **Export to Obsidian** writes a vault-ready Markdown note with YAML frontmatter plus its local images under `assets/`; **Export to Notion** creates a page from the summary via the Notion API. Both live in Settings → **Exports** with optional auto-export after each summary. The Notion integration token is stored only in the DPAPI vault (`data/secrets.dat`), write-only — it never appears in `config.json`, the UI, or logs.
+- **Watchlist sync:** watch YouTube playlists and channels (Rail → **Watchlist**), hit **Check** or **Check All** to discover new uploads with a metadata-only scan (your configured cookies file is honored, so private/unlisted playlists work), then select up to your batch cap — e.g. `Selected: 3 / 10 max per batch` — and **Download & Summarize Selected**, or **Mark as Seen** to dismiss without downloading. Already-downloaded and dismissed videos never reappear as new, and the Rail badge counts unseen videos across restarts. Watched sources live in `data/watchlist.json` (portable, never committed or shipped in the ZIP).
+
 ### v1.6.0 highlights
 
 - **Multi-provider AI:** named Provider Profiles for OpenAI-compatible endpoints (OpenAI, NVIDIA NIM, OpenRouter, Ollama/LM Studio, custom), Anthropic and Google Gemini (native header auth), with Fetch Models per profile.

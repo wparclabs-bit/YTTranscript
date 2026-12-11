@@ -140,6 +140,23 @@ class RealBridge implements Bridge {
     return this.call("test_notion_connection", payload);
   }
   export_summary_to_notion(mdPath: string) { return this.call("export_summary_to_notion", mdPath); }
+  list_watchlist() { return this.call("list_watchlist"); }
+  add_watch_item(payload: { url: string; label?: string; max_items?: number }) {
+    return this.call("add_watch_item", payload);
+  }
+  update_watch_item(
+    itemId: string,
+    patch: Partial<Pick<import("./types").WatchItem, "label" | "url" | "kind" | "max_items" | "enabled">>,
+  ) {
+    return this.call("update_watch_item", itemId, patch);
+  }
+  delete_watch_item(itemId: string) { return this.call("delete_watch_item", itemId); }
+  dismiss_watch_videos(itemId: string, videoIds: string[]) {
+    return this.call("dismiss_watch_videos", itemId, videoIds);
+  }
+  sync_watchlist(itemId: string | null = null) {
+    return this.call("sync_watchlist", itemId);
+  }
   update_ytdlp() { return this.call("update_ytdlp"); }
   clear_archive() { return this.call("clear_archive"); }
   open_output_folder() { return this.call("open_output_folder"); }

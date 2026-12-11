@@ -16,6 +16,7 @@ import { NewBatch } from "./views/NewBatch";
 import { LivePipeline } from "./views/LivePipeline";
 import { DocumentStudio } from "./views/DocumentStudio";
 import { ManualSummarize } from "./views/ManualSummarize";
+import { Watchlist } from "./views/Watchlist";
 import { SettingsModal } from "./views/SettingsModal";
 
 type Theme = "dark" | "light";
@@ -63,6 +64,7 @@ export default function App() {
   const [thumbnails, setThumbnails] = useState<Record<string, string | null>>({});
   const [appUpdate, setAppUpdate] = useState<AppUpdateResult | null>(null);
   const [locallyDismissedUpdate, setLocallyDismissedUpdate] = useState("");
+  const [watchlistNewCount, setWatchlistNewCount] = useState(0);
 
   const toastTimer = useRef<number | undefined>(undefined);
   const queryRef = useRef(query);
@@ -113,6 +115,10 @@ export default function App() {
       if (cancelled) return;
       if (boot.ok && boot.data) {
         setBootstrap(boot.data);
+        setWatchlistNewCount(
+          boot.data.watchlist_new_count ??
+            (boot.data.watchlist ?? []).reduce((sum, item) => sum + item.new_videos.length, 0),
+        );
         if (!bootstrapped.current) {
           setAutoSummarize(boot.data.config.ai_auto_summarize);
           setPresetId(boot.data.config.ai_selected_preset);
@@ -149,6 +155,10 @@ export default function App() {
         if (!logsExpandedRef.current) setUnread((value) => value + 1);
       } else if (event.type === "library_updated") {
         void loadLibrary();
+      } else if (event.type === "watchlist_updated") {
+        void bridge.list_watchlist().then((result) => {
+          if (result.ok && result.data) setWatchlistNewCount(result.data.new_count);
+        });
       }
     });
     return unsubscribe;
@@ -206,6 +216,8 @@ export default function App() {
       setView("pipeline");
     } else if (demo === "logs") {
       setLogsExpanded(true);
+    } else if (demo === "watchlist") {
+      setView("watchlist");
     }
   }, [bootstrap, bridge]);
 
@@ -329,6 +341,8 @@ export default function App() {
         theme={theme}
         thumbnails={thumbnails}
         appUpdateVersion={showUpdatePill ? appUpdate?.latest_version : null}
+        watchlistNewCount={watchlistNewCount}
+        onWatchlist={() => setView("watchlist")}
         onOpenAppUpdate={() => {
           setSettingsSection("engine");
           setSettingsOpen(true);
@@ -423,6 +437,18 @@ export default function App() {
                 onClearLogs={() => setLogs([])}
                 onNewBatch={() => setView("batch")}
                 onOpenResult={openResultFolder}
+              />
+            ) : null}
+            {view === "watchlist" ? (
+              <Watchlist
+                config={bootstrap.config}
+                jobActive={Boolean(job && ["running", "paused", "cancelling"].includes(job.status))}
+                onJobStarted={() => {
+                  setLogs([]);
+                  setView("pipeline");
+                }}
+                onWatchlistChanged={setWatchlistNewCount}
+                onToast={notify}
               />
             ) : null}
             {view === "manual" ? (

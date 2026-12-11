@@ -93,4 +93,4 @@ py -3.12 scripts/package_portable.py
 
 ## 7. Next tasks
 
-See [`ROADMAP.md`](ROADMAP.md) and [`docs/V1_7_IMPLEMENTATION_PLAN.md`](docs/V1_7_IMPLEMENTATION_PLAN.md). v1.7.0 is in progress on `feat/v1.7.0-workflow-suite` (ADR 0010): Stage 1 (In-App Update Checker) and Stage 2 (Obsidian & Notion Export, DPAPI `integration:notion` token) are done; next is Stage 3 (Watched Channels & Playlists Sync). No version bump, tag or push without explicit approval.
+See [`ROADMAP.md`](ROADMAP.md) and [`docs/V1_7_IMPLEMENTATION_PLAN.md`](docs/V1_7_IMPLEMENTATION_PLAN.md). v1.7.0 implementation is complete on `feat/v1.7.0-workflow-suite` (ADR 0010): Stage 1 (In-App Update Checker), Stage 2 (Obsidian & Notion Export, DPAPI `integration:notion` token) and Stage 3 (Watched Channels & Playlists Sync — `src/watchlist_manager.py`, `data/watchlist.json` gitignored/ZIP-excluded) are all done at 531/531 tests. Next: manual Windows QA for v1.7.0 (see `docs/HANDOFF.md` checkpoint), then version bump & release. No version bump, tag or push without explicit approval.

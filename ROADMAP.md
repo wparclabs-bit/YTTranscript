@@ -5,8 +5,8 @@
 | Item | Value |
 |---|---|
 | Current release | **v1.6.0** (merge `b1a15d3`, annotated tag `v1.6.0`) |
-| Next milestone | **v1.7.0 workflow suite — Stages 1–2 DONE, Stage 3 next** on `feat/v1.7.0-workflow-suite` (see [Milestone v1.7.0](#milestone-v170-workflow-suite-in-progress) and [`docs/V1_7_IMPLEMENTATION_PLAN.md`](docs/V1_7_IMPLEMENTATION_PLAN.md); ADR 0010) |
-| Test baseline | **502/502** (`py -3.12 -m unittest discover -s tests -p "test*.py"`) |
+| Next milestone | **v1.7.0 workflow suite — implementation complete (Stages 1–3 DONE), pending manual Windows QA, then version bump & release** on `feat/v1.7.0-workflow-suite` (see [Milestone v1.7.0](#milestone-v170-workflow-suite-in-progress) and [`docs/V1_7_IMPLEMENTATION_PLAN.md`](docs/V1_7_IMPLEMENTATION_PLAN.md); ADR 0010) |
+| Test baseline | **531/531** (`py -3.12 -m unittest discover -s tests -p "test*.py"`) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser, ffmpeg or network dependency for rendering or export |
 | Tag rule | `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
@@ -207,13 +207,14 @@ and quick exports from the library rail.
 
 ---
 
-## Milestone v1.7.0 (workflow suite, in progress)
+## Milestone v1.7.0 (workflow suite — implementation complete, pending manual QA & release)
 
 **Theme:** App updates, Obsidian/Notion export, watched channels/playlists sync.
 Decision record: [`docs/adr/0010-v17-workflow-suite-updates-export-watchlist.md`](docs/adr/0010-v17-workflow-suite-updates-export-watchlist.md);
 stage checklist: [`docs/V1_7_IMPLEMENTATION_PLAN.md`](docs/V1_7_IMPLEMENTATION_PLAN.md).
 Implemented in three checkpointed stages on `feat/v1.7.0-workflow-suite`
-(no version bump/tag/push until the final release approval):
+(all stages DONE 2026-12-11; no version bump/tag/push until manual QA passes
+and the release is explicitly approved):
 
 - **Stage 1 — In-App Update Checker (Feature #5): DONE (2026-12-11).** GitHub
   Releases (`releases/latest`) check with a `(5, 10)` timeout, structured
@@ -227,10 +228,14 @@ Implemented in three checkpointed stages on `feat/v1.7.0-workflow-suite`
   Integration Token strictly in the DPAPI vault (`integration:notion`,
   write-only, 4-char hint, never in `config.json`); Settings → Exports +
   Studio one-click actions; warn-only auto-export. **502/502** tests.
-- **Stage 3 — Watched Channels & Playlists Sync (Feature #2): NEXT — next session.**
-  Metadata-only `--flat-playlist` polling via `yt-dlp.exe`, persisted in
-  `data/watchlist.json` (gitignored, ZIP-excluded), diffed against
-  `data/archive.txt`, still capped at 10 new videos per run.
+- **Stage 3 — Watched Channels & Playlists Sync (Feature #2): DONE (2026-12-11).**
+  Metadata-only `--flat-playlist` listing via `yt-dlp.exe` (configured cookies
+  honored for private/unlisted sources), persisted in `data/watchlist.json`
+  (gitignored, ZIP-excluded), diffed against `data/archive.txt` + dismissed
+  IDs, sequential under the `sync` job lock with a 429 halt; Watchlist view +
+  Rail unseen-count badge; selection capped at `max_batch_size` per batch
+  with unselected videos left listed; downloads reuse the existing batch
+  pipeline unchanged. **531/531** tests.
 
 ---
 
@@ -248,13 +253,13 @@ only after v1.5.0 ships, and write an ADR before implementation.
   comparison or master guide with per-source citations under `Output/<Channel or Meta>/Summary/`.
 - **Obsidian / Notion export.** Vault-ready folder with frontmatter and backlinks; Notion pages via
   a user-supplied integration token stored only in portable config. Preview before writing.
-  *(Scheduled in v1.7.0 Stage 2 — see ADR 0010; token goes to the DPAPI vault, not config.)*
+  *(Shipped in v1.7.0 Stage 2 — see ADR 0010; token goes to the DPAPI vault, not config.)*
 - **Watched channels / playlists sync.** Persist sources and a `data/sync_state.json` marker; fetch
   only uploads newer than the last run, still capped at 10 videos per run with the shared lock.
-  *(Scheduled in v1.7.0 Stage 3 — ADR 0010 uses `data/watchlist.json`, gitignored and ZIP-excluded.)*
+  *(Shipped in v1.7.0 Stage 3 — ADR 0010 uses `data/watchlist.json`, gitignored and ZIP-excluded.)*
 - **In-app update checker + preset packs.** GitHub Releases check with release notes (never
   auto-install), and JSON preset-pack export/import with schema version and merge strategies.
-  *(Update checker scheduled in v1.7.0 Stage 1; preset packs remain deferred.)*
+  *(Update checker shipped in v1.7.0 Stage 1; preset packs remain deferred.)*
 
 ---
 

@@ -1,5 +1,8 @@
 import {
   DEFAULT_CONFIG,
+  DEFAULT_WATCHLIST,
+  DEMO_CHANNEL_VIDEOS,
+  DEMO_PLAYLIST_VIDEOS,
   DOCUMENTS,
   LIBRARY_ITEMS,
   MOCK_TRANSCRIPTS,
@@ -31,6 +34,10 @@ import type {
   ObsidianExportResult,
   Preset,
   TranscriptItem,
+  WatchItem,
+  WatchItemPayload,
+  WatchlistPayload,
+  WatchSyncResult,
   YtEvent,
 } from "./types";
 
@@ -119,6 +126,7 @@ export class MockBridge implements Bridge {
   private config: Config = clone(DEFAULT_CONFIG);
   private presets: Preset[] = clone(PRESETS);
   private items: LibraryItem[] = clone(LIBRARY_ITEMS);
+  private watchlist: WatchItem[] = clone(DEFAULT_WATCHLIST);
   private documents: Record<string, string> = { ...DOCUMENTS };
   private archiveCount = 18;
   private activeJob: string | null = null;
@@ -175,6 +183,8 @@ export class MockBridge implements Bridge {
       archive_count: this.archiveCount,
       active_job: this.activeJob,
       output_dir: "D:\\WingAI\\Projects\\YT-Transcript\\Output",
+      watchlist: clone(this.watchlist),
+      watchlist_new_count: this.watchlist.reduce((sum, item) => sum + item.new_videos.length, 0),
     });
   }
 
@@ -1007,6 +1017,149 @@ export class MockBridge implements Bridge {
       status_code: 200,
       blocks_count: 0,
     });
+  }
+
+  private watchlistPayload(): WatchlistPayload {
+    return {
+      items: clone(this.watchlist),
+      new_count: this.watchlist.reduce((sum, item) => sum + item.new_videos.length, 0),
+    };
+  }
+
+  private mockWatchKind(url: string): "playlist" | "channel" | null {
+    if (!/^https?:\/\//i.test(url)) return null;
+    try {
+      const host = new URL(url).hostname.toLowerCase();
+      if (host !== "youtu.be" && !host.endsWith("youtube.com")) return null;
+    } catch {
+      return null;
+    }
+    if (/[?&]list=|\/playlist/.test(url)) return "playlist";
+    if (/\/(channel|c|user|@)/.test(url)) return "channel";
+    return null;
+  }
+
+  private mockClampMaxItems(value: unknown): number {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return 25;
+    return Math.min(100, Math.max(1, Math.round(number)));
+  }
+
+  async list_watchlist(): Promise<Envelope<WatchlistPayload>> {
+    await delay(60);
+    return ok(this.watchlistPayload());
+  }
+
+  async add_watch_item(payload: {
+    url: string;
+    label?: string;
+    max_items?: number;
+  }): Promise<Envelope<WatchItemPayload>> {
+    await delay(80);
+    const url = (payload.url ?? "").trim();
+    const kind = this.mockWatchKind(url);
+    if (!kind) {
+      return err("URL must be a YouTube playlist or channel link (for example https://www.youtube.com/playlist?list=... or https://www.youtube.com/@channel/videos)");
+    }
+    if (this.watchlist.some((item) => item.url.toLowerCase() === url.toLowerCase())) {
+      return err("This source is already on your watchlist");
+    }
+    const item: WatchItem = {
+      id: `wl-${Math.random().toString(16).slice(2, 10)}`,
+      label: (payload.label ?? "").trim() || url,
+      url,
+      kind,
+      max_items: this.mockClampMaxItems(payload.max_items ?? 25),
+      enabled: true,
+      last_checked_at: "",
+      last_new_count: 0,
+      dismissed_video_ids: [],
+      new_videos: [],
+    };
+    this.watchlist = [...this.watchlist, item];
+    this.log("OK", "watchlist", `Now watching: ${item.label}`);
+    this.emit("watchlist_updated", { reason: "add" });
+    return ok({ item: clone(item), ...this.watchlistPayload() });
+  }
+
+  async update_watch_item(
+    itemId: string,
+    patch: Partial<Pick<WatchItem, "label" | "url" | "kind" | "max_items" | "enabled">>,
+  ): Promise<Envelope<WatchItemPayload>> {
+    await delay(60);
+    const item = this.watchlist.find((entry) => entry.id === itemId);
+    if (!item) return err(`Unknown watch item: ${itemId}`);
+    if (patch.url !== undefined) {
+      const kind = this.mockWatchKind(patch.url.trim());
+      if (!kind) return err("URL must be a YouTube playlist or channel link");
+      item.url = patch.url.trim();
+      item.kind = kind;
+    }
+    if (patch.label !== undefined) item.label = patch.label.trim() || item.url;
+    if (patch.max_items !== undefined) item.max_items = this.mockClampMaxItems(patch.max_items);
+    if (patch.enabled !== undefined) item.enabled = Boolean(patch.enabled);
+    this.emit("watchlist_updated", { reason: "update" });
+    return ok({ item: clone(item), ...this.watchlistPayload() });
+  }
+
+  async delete_watch_item(itemId: string): Promise<Envelope<WatchlistPayload>> {
+    await delay(60);
+    if (!this.watchlist.some((item) => item.id === itemId)) {
+      return err(`Unknown watch item: ${itemId}`);
+    }
+    this.watchlist = this.watchlist.filter((item) => item.id !== itemId);
+    this.log("WARN", "watchlist", "Removed a watched source.");
+    this.emit("watchlist_updated", { reason: "delete" });
+    return ok(this.watchlistPayload());
+  }
+
+  async dismiss_watch_videos(
+    itemId: string,
+    videoIds: string[],
+  ): Promise<Envelope<WatchItemPayload>> {
+    await delay(60);
+    const item = this.watchlist.find((entry) => entry.id === itemId);
+    if (!item) return err(`Unknown watch item: ${itemId}`);
+    for (const id of videoIds) {
+      if (/^[A-Za-z0-9_-]{11}$/.test(id) && !item.dismissed_video_ids.includes(id)) {
+        item.dismissed_video_ids.push(id);
+      }
+    }
+    item.new_videos = item.new_videos.filter((v) => !item.dismissed_video_ids.includes(v.video_id));
+    item.last_new_count = item.new_videos.length;
+    this.emit("watchlist_updated", { reason: "dismiss" });
+    return ok({ item: clone(item), ...this.watchlistPayload() });
+  }
+
+  async sync_watchlist(itemId: string | null = null): Promise<Envelope<WatchSyncResult>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    await delay(420);
+    const targets = itemId
+      ? this.watchlist.filter((item) => item.id === itemId)
+      : this.watchlist.filter((item) => item.enabled);
+    if (itemId && targets.length === 0) return err(`Unknown watch item: ${itemId}`);
+    const results = targets.map((item) => {
+      const canned = item.kind === "playlist" ? DEMO_PLAYLIST_VIDEOS : DEMO_CHANNEL_VIDEOS;
+      const unseen = canned.filter(
+        (video) =>
+          !item.dismissed_video_ids.includes(video.video_id) &&
+          !item.new_videos.some((existing) => existing.video_id === video.video_id),
+      );
+      item.new_videos = [...item.new_videos, ...unseen];
+      item.last_new_count = item.new_videos.length;
+      item.last_checked_at = new Date().toISOString();
+      this.log("OK", "watchlist", `${item.label}: ${item.new_videos.length} new video(s).`);
+      return {
+        item_id: item.id,
+        ok: true,
+        error: "",
+        new_videos: clone(item.new_videos),
+        new_count: item.new_videos.length,
+        halted: false,
+      };
+    });
+    this.emit("watchlist_updated", { reason: "sync" });
+    return ok({ results, halted: false, ...this.watchlistPayload() });
   }
 
   async update_ytdlp(): Promise<Envelope<{ started: boolean }>> {

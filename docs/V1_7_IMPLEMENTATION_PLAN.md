@@ -3,10 +3,12 @@
 **Branch:** `feat/v1.7.0-workflow-suite` (from clean `main` @ `9be7551`, v1.6.0).
 **Decision record:** [`adr/0010-v17-workflow-suite-updates-export-watchlist.md`](adr/0010-v17-workflow-suite-updates-export-watchlist.md).
 **Baseline:** 444/444 backend tests at branch cut; **471/471** after Stage 1;
-**502/502** after Stage 2, `npm run typecheck` + `npm run build` PASS, real
+**502/502** after Stage 2; **531/531** after Stage 3,
+`npm run typecheck` + `npm run build` PASS, real
 smoke `mode:"real", ready:true, version:"1.6.0", configKeys:32, errors:[]`
 (30 schema-v2 config keys + the 2 write-only Notion token status fields in
-the safe bootstrap payload).
+the safe bootstrap payload). **All three stages are implemented; v1.7.0 is
+pending manual Windows QA and the release approval (version bump, tag, push).**
 
 Status markers: `[ ]` todo · `[IN PROGRESS]` · `[DONE]`.
 One stage per session; update this file, `docs/PROGRESS.md`, `docs/HANDOFF.md`
@@ -187,21 +189,60 @@ export writes exactly that one note plus its referenced assets).
 
 ---
 
-## Stage 3 — Watched Channels & YouTube Playlists Sync (Feature #2) — `[ ]`
+## Stage 3 — Watched Channels & YouTube Playlists Sync (Feature #2) — `[DONE]`
 
-Architecture: ADR 0010 §3. Not started.
+Architecture: ADR 0010 §3. Final feature stage for v1.7.0.
 
-- [ ] `data/watchlist.json` store (gitignored; ZIP-excluded via
+- [x] `data/watchlist.json` store (gitignored; ZIP-excluded via
   `scripts/package_portable.py` forbidden-file audits) holding sources +
-  last-seen markers.
-- [ ] Metadata-only `--flat-playlist` polling via external `bin/yt-dlp.exe`
-  under the single-job lock, sequential, ≤10 new videos/run, diffed against
-  `data/archive.txt`; downloads reuse the existing batch pipeline unchanged.
-- [ ] Bridge + frontend watchlist management/sync views, mock parity, tests.
+  last-seen markers (`src/watchlist_manager.py`, schema
+  `{version: 1, items: [...]}` with `id|label|url|kind|max_items|enabled|
+  last_checked_at|last_new_count|dismissed_video_ids|new_videos`; atomic
+  saves via `config_manager.atomic_write_text`; corrupt/misshapen files fall
+  back to an empty store and loading never creates the file).
+- [x] Metadata-only listing in `src/ytdlp_engine.py`
+  (`list_watch_source`: `--flat-playlist --dump-single-json
+  --playlist-end <1–100>` through `base_args`, so the configured cookies
+  file is honored for private/unlisted sources; `parse_flat_playlist` for
+  playlist and channel payloads). Sync runs sequentially under the
+  `sync` job lock, diffs against `data/archive.txt` + per-item
+  `dismissed_video_ids`, halts the sweep on HTTP 429; downloads reuse
+  `start_download_batch` unchanged (frontend selection capped at
+  `max_batch_size` with a visible counter, unselected videos stay listed).
+- [x] Bridge (`list_watchlist`, `add_watch_item`, `update_watch_item`,
+  `delete_watch_item`, `dismiss_watch_videos`, `sync_watchlist(item_id?)`;
+  state also in `get_bootstrap()` as `watchlist`/`watchlist_new_count` and
+  pushed via `watchlist_updated` events) + frontend Watchlist view, Rail
+  nav item with unseen-count badge, full mock parity (`?demo=watchlist`),
+  tests.
 
-Entry points for Session 3: `src/ytdlp_engine.py` (flag building,
-`CREATE_NO_WINDOW`, UTF-8), `src/config_manager.py` (`read_archive`),
-`src/orchestration.py` (`JobController`), Stage 2's continuity docs.
+**Stage 3 completion notes (2026-12-11):**
+
+- Files changed: `src/watchlist_manager.py` (new), `src/ytdlp_engine.py`
+  (additive listing section), `src/ui_bridge.py` (bootstrap keys + 6
+  methods + `syncing_watchlist` stage label), `.gitignore` +
+  `scripts/package_portable.py` (`watchlist.json` excluded alongside
+  `secrets.dat`), `frontend/src/lib/{types,bridge,mockBridge,mockData}.ts`,
+  `frontend/src/views/Watchlist.tsx` (new),
+  `frontend/src/components/Rail.tsx`, `frontend/src/App.tsx`,
+  `tests/test_watchlist_manager.py` (new, 29 tests),
+  `tests/test_stage_v12_integration.py` (method set + signatures),
+  `ROADMAP.md`, `docs/{V1_7_IMPLEMENTATION_PLAN,PROGRESS,HANDOFF,ARCHITECTURE}.md`,
+  `README.md`, `AGENTS.md` §7.
+- Verification: `py_compile` OK; **531/531** backend tests (502 + 29 new);
+  `npm run typecheck` + `npm run build` PASS; real smoke `mode:"real",
+  ready:true, version:"1.6.0", configKeys:32, errors:[]`, exit 0, no
+  `error.log`, and no `data/watchlist.json` created by the read-only
+  bootstrap. Packaging exclusion verified for both `watchlist.json` and
+  `secrets.dat` (`.gitignore` + `FORBIDDEN_FILES` + `audit_zip`).
+- Secure-by-default details: sync never downloads media/captions; the
+  configured cookies file is passed only when it exists (`base_args`);
+  unseen videos persist in the store so the Rail badge survives restarts;
+  queueing selected videos marks them dismissed only after the batch
+  starts successfully (the archive is the second line of defence).
+- **v1.7.0 implementation is complete.** Next: manual Windows QA
+  (see `docs/HANDOFF.md` checkpoint), then — only with explicit approval —
+  the version bump to 1.7.0, mandatory release chain, tag and push.
 
 ---
 

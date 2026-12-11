@@ -9,6 +9,7 @@ import {
   PauseCircle,
   PlayCircle,
   Plus,
+  Rss,
   Search,
   Settings,
   Sun,
@@ -32,10 +33,12 @@ type RailProps = {
   theme: Theme;
   thumbnails: Record<string, string | null>;
   appUpdateVersion?: string | null;
+  watchlistNewCount?: number;
   onOpenAppUpdate?: () => void;
   onSelect: (item: LibraryItem) => void;
   onNewBatch: () => void;
   onManual: () => void;
+  onWatchlist: () => void;
   onOpenPipeline: () => void;
   onQueryChange: (value: string) => void;
   onChannelChange: (value: string) => void;
@@ -78,10 +81,12 @@ export function Rail({
   theme,
   thumbnails,
   appUpdateVersion,
+  watchlistNewCount = 0,
   onOpenAppUpdate,
   onSelect,
   onNewBatch,
   onManual,
+  onWatchlist,
   onOpenPipeline,
   onQueryChange,
   onChannelChange,
@@ -169,6 +174,27 @@ export function Rail({
         >
           <Wand2 className="h-4 w-4" />
           Manual Summarize
+        </button>
+        <button
+          onClick={onWatchlist}
+          aria-label={
+            watchlistNewCount > 0
+              ? `Watchlist, ${watchlistNewCount} new video${watchlistNewCount === 1 ? "" : "s"} found`
+              : "Watchlist"
+          }
+          className={`flex h-9 w-full items-center gap-2 rounded-lg border px-3 text-[13px] font-medium transition-colors duration-150 ${
+            view === "watchlist"
+              ? "border-strong bg-hover text-ink"
+              : "border-transparent text-secondary hover:bg-hover hover:text-ink"
+          }`}
+        >
+          <Rss className="h-4 w-4" />
+          Watchlist
+          {watchlistNewCount > 0 ? (
+            <span className="ml-auto inline-flex min-w-[20px] items-center justify-center rounded-full bg-accent px-1.5 py-[1px] text-[10.5px] font-semibold leading-[14px] tabular-nums text-[#1b1310]">
+              {watchlistNewCount}
+            </span>
+          ) : null}
         </button>
       </div>
 

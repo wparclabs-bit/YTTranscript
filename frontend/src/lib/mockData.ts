@@ -1,4 +1,4 @@
-import type { Config, LibraryItem, Preset, TranscriptItem } from "./types";
+import type { Config, LibraryItem, Preset, TranscriptItem, WatchItem, WatchVideo } from "./types";
 
 export const DEFAULT_CONFIG: Config = {
   cooldown_min_sec: 45,
@@ -511,6 +511,79 @@ export const MOCK_TRANSCRIPTS: TranscriptItem[] = LIBRARY_ITEMS.filter(
   channel: item.channel,
   date: item.date,
 }));
+
+export const DEMO_PLAYLIST_VIDEOS: WatchVideo[] = [
+  {
+    video_id: "newvideo001",
+    title: "Agentic Workflows, Explained — Patterns That Ship",
+    url: "https://www.youtube.com/watch?v=newvideo001",
+    channel: "Tech Talks",
+    duration_sec: 754,
+    upload_date: "2026-12-10",
+  },
+  {
+    video_id: "newvideo002",
+    title: "Local-First Apps Without the Sync Headache",
+    url: "https://www.youtube.com/watch?v=newvideo002",
+    channel: "Tech Talks",
+    duration_sec: 1123,
+    upload_date: "2026-12-09",
+  },
+  {
+    video_id: "newvideo003",
+    title: "Designing Resilient Systems (Live Session)",
+    url: "https://www.youtube.com/watch?v=newvideo003",
+    channel: "Tech Talks",
+    duration_sec: 2410,
+    upload_date: "2026-12-08",
+  },
+];
+
+export const DEMO_CHANNEL_VIDEOS: WatchVideo[] = [
+  {
+    video_id: "chanvid0001",
+    title: "Why Offline-First Beats Cloud Sync for Creators",
+    url: "https://www.youtube.com/watch?v=chanvid0001",
+    channel: "Tech Talks",
+    duration_sec: 486,
+    upload_date: "2026-12-11",
+  },
+  {
+    video_id: "chanvid0002",
+    title: "Shipping a Portable Windows App, Start to Finish",
+    url: "https://www.youtube.com/watch?v=chanvid0002",
+    channel: "Tech Talks",
+    duration_sec: 1502,
+    upload_date: "2026-12-07",
+  },
+];
+
+export const DEFAULT_WATCHLIST: WatchItem[] = [
+  {
+    id: "wl-demo-playlist",
+    label: "AI Deep Dives",
+    url: "https://www.youtube.com/playlist?list=PLdemoAI123456",
+    kind: "playlist",
+    max_items: 25,
+    enabled: true,
+    last_checked_at: "2026-12-10T09:30:00+00:00",
+    last_new_count: 3,
+    dismissed_video_ids: ["dismissed01"],
+    new_videos: DEMO_PLAYLIST_VIDEOS,
+  },
+  {
+    id: "wl-demo-channel",
+    label: "@TechTalks",
+    url: "https://www.youtube.com/@TechTalks/videos",
+    kind: "channel",
+    max_items: 25,
+    enabled: true,
+    last_checked_at: "",
+    last_new_count: 0,
+    dismissed_video_ids: [],
+    new_videos: [],
+  },
+];
 
 export function presetById(presets: Preset[], id: string): Preset {
   return presets.find((preset) => preset.id === id) ?? presets[0];

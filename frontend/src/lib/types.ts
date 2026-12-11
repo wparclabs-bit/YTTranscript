@@ -166,6 +166,55 @@ export type Bootstrap = {
   archive_count: number;
   active_job: string | null;
   output_dir: string;
+  watchlist?: WatchItem[];
+  watchlist_new_count?: number;
+};
+
+/** One unseen video discovered on a watched source (metadata only). */
+export type WatchVideo = {
+  video_id: string;
+  title: string;
+  url: string;
+  channel: string;
+  duration_sec: number | null;
+  upload_date: string;
+};
+
+export type WatchItemKind = "playlist" | "channel";
+
+/** A watched playlist/channel plus its cached unseen new videos. */
+export type WatchItem = {
+  id: string;
+  label: string;
+  url: string;
+  kind: WatchItemKind;
+  max_items: number;
+  enabled: boolean;
+  last_checked_at: string;
+  last_new_count: number;
+  dismissed_video_ids: string[];
+  new_videos: WatchVideo[];
+};
+
+export type WatchlistPayload = {
+  items: WatchItem[];
+  new_count: number;
+};
+
+export type WatchItemPayload = WatchlistPayload & { item: WatchItem };
+
+export type WatchCheckResult = {
+  item_id: string;
+  ok: boolean;
+  error: string;
+  new_videos: WatchVideo[];
+  new_count: number;
+  halted: boolean;
+};
+
+export type WatchSyncResult = WatchlistPayload & {
+  results: WatchCheckResult[];
+  halted: boolean;
 };
 
 export type TranscriptItem = {
@@ -408,6 +457,22 @@ export type Bridge = {
     payload: NotionConnectionPayload,
   ): Promise<Envelope<NotionConnectionResult>>;
   export_summary_to_notion(mdPath: string): Promise<Envelope<NotionExportResult>>;
+  list_watchlist(): Promise<Envelope<WatchlistPayload>>;
+  add_watch_item(payload: {
+    url: string;
+    label?: string;
+    max_items?: number;
+  }): Promise<Envelope<WatchItemPayload>>;
+  update_watch_item(
+    itemId: string,
+    patch: Partial<Pick<WatchItem, "label" | "url" | "kind" | "max_items" | "enabled">>,
+  ): Promise<Envelope<WatchItemPayload>>;
+  delete_watch_item(itemId: string): Promise<Envelope<WatchlistPayload>>;
+  dismiss_watch_videos(
+    itemId: string,
+    videoIds: string[],
+  ): Promise<Envelope<WatchItemPayload>>;
+  sync_watchlist(itemId?: string | null): Promise<Envelope<WatchSyncResult>>;
   update_ytdlp(): Promise<Envelope<{ started: boolean }>>;
   clear_archive(): Promise<Envelope<{ archive_count: number }>>;
   open_output_folder(): Promise<Envelope<{ path: string }>>;
@@ -427,5 +492,5 @@ export type Bridge = {
   readonly mode: "real" | "mock";
 };
 
-export type ViewId = "batch" | "pipeline" | "document" | "manual";
+export type ViewId = "batch" | "pipeline" | "document" | "manual" | "watchlist";
 export type SettingsSection = "ai" | "transcription" | "presets" | "engine" | "exports";

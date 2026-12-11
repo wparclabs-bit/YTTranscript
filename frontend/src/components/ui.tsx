@@ -40,7 +40,7 @@ export function Button({
       disabled={disabled || busy}
       {...props}
     >
-      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : icon}
+      {busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : icon}
       {children}
     </button>
   );

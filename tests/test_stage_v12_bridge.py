@@ -21,7 +21,11 @@ import secret_vault  # noqa: E402
 import summarizer  # noqa: E402
 import ui_bridge  # noqa: E402
 
-CONFIG_KEYS = set(config_manager.DEFAULT_CONFIG)
+# Safe bootstrap/save payloads add the write-only Notion token fields (Stage 2).
+CONFIG_KEYS = set(config_manager.DEFAULT_CONFIG) | {
+    "notion_token_status",
+    "notion_token_hint",
+}
 JPG_BYTES = b"\xff\xd8\xff\xe0" + b"fake-jpeg" * 4
 PDF_BYTES = b"%PDF-1.4\n%fake\n"
 
@@ -168,7 +172,7 @@ class BridgeBootstrapTests(unittest.TestCase):
         bootstrap = bridge.get_bootstrap()
         self.assertTrue(bootstrap["ok"], bootstrap)
         data = bootstrap["data"]
-        self.assertEqual(data["version"], "1.6.0")
+        self.assertEqual(data["version"], "1.7.0")
         self.assertIn("ytdlp_version", data)
         self.assertEqual(set(data["config"]), CONFIG_KEYS)
         # Write-only contract (ADR 0009): the raw key is ABSENT everywhere;

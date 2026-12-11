@@ -5,22 +5,27 @@
 | Item | Value |
 |---|---|
 | Current release | **v1.6.0** (merge `b1a15d3`, annotated tag `v1.6.0`) |
-| Next milestone | **None scheduled** - pick from the [deferred backlog](#deferred-backlog) and write an ADR first |
-| Test baseline | **444/444** (`py -3.12 -m unittest discover -s tests -p "test*.py"`) |
+| Next milestone | **v1.7.0 workflow suite — implementation complete (Stages 1–3 DONE), pending manual Windows QA, then version bump & release** on `feat/v1.7.0-workflow-suite` (see [Milestone v1.7.0](#milestone-v170-workflow-suite-in-progress) and [`docs/V1_7_IMPLEMENTATION_PLAN.md`](docs/V1_7_IMPLEMENTATION_PLAN.md); ADR 0010) |
+| Test baseline | **531/531** (`py -3.12 -m unittest discover -s tests -p "test*.py"`) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser, ffmpeg or network dependency for rendering or export |
 | Tag rule | `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
 ---
 
-## Current release — v1.6.0 (shipped)
+## Current release — v1.7.0 (shipped)
 
-Multi-Provider AI Profiles + DPAPI Vault per
-[`docs/adr/0009-multi-provider-profiles-and-dpapi-vault.md`](docs/adr/0009-multi-provider-profiles-and-dpapi-vault.md):
-multiple Provider Profiles (OpenAI-compatible incl. NVIDIA NIM, Anthropic, Gemini),
-Saved/Recent Models with a Quick Switcher, blank default models (Fetch Models first),
-and write-only API keys encrypted with Windows DPAPI in `data/secrets.dat` (schema v2,
-legacy v1 auto-migration). Prompt Presets are unchanged. Manual Windows QA passed;
-444/444 tests; portable ZIP 76,994,119 bytes (see `CHANGELOG.md` for the SHA-256).
+Workflow Suite per
+[`docs/adr/0010-v17-workflow-suite-updates-export-watchlist.md`](docs/adr/0010-v17-workflow-suite-updates-export-watchlist.md):
+in-app update checker (GitHub Releases, never auto-installs; the SHA-256-verified
+`yt-dlp.exe` updater is untouched), Obsidian vault export (YAML frontmatter + asset
+copy) and Notion export (REST via `requests` only; Integration Token strictly in the
+DPAPI vault under `integration:notion`, write-only), and watched channels/playlists
+sync (`data/watchlist.json`, metadata-only `--flat-playlist` checks honoring the
+configured cookies file, archive+dismissed diffing, downloads reuse the batch
+pipeline). Config schema v2 now has 30 keys (safe payload 32). Manual Windows QA
+passed before release; 531/531 tests; portable ZIP 77,058,977 bytes (see
+`CHANGELOG.md` for the SHA-256). v1.6.0 (multi-provider profiles + DPAPI vault,
+ADR 0009) remains the previous release.
 
 ---
 
@@ -207,6 +212,38 @@ and quick exports from the library rail.
 
 ---
 
+## Milestone v1.7.0 (workflow suite, shipped)
+
+**Theme:** App updates, Obsidian/Notion export, watched channels/playlists sync.
+Decision record: [`docs/adr/0010-v17-workflow-suite-updates-export-watchlist.md`](docs/adr/0010-v17-workflow-suite-updates-export-watchlist.md);
+stage checklist: [`docs/V1_7_IMPLEMENTATION_PLAN.md`](docs/V1_7_IMPLEMENTATION_PLAN.md).
+Implemented in three checkpointed stages on `feat/v1.7.0-workflow-suite`
+(all stages DONE 2026-12-11; manual Windows QA passed, then released as v1.7.0
+via version bump, `--no-ff` merge, annotated tag, and the mandatory release chain):
+
+- **Stage 1 — In-App Update Checker (Feature #5): DONE (2026-12-11).** GitHub
+  Releases (`releases/latest`) check with a `(5, 10)` timeout, structured
+  `up_to_date | update_available | error` result, GitHub-repo release-URL
+  allowlist, startup-check + dismissed-version config, Settings → Engine
+  App Updates card and a dismissible update pill. Never auto-installs;
+  the existing SHA-256-verified `yt-dlp.exe` updater is untouched.
+- **Stage 2 — Obsidian Vault & Notion Export (Feature #4): DONE (2026-12-11).**
+  Local Markdown + YAML frontmatter + asset copy for Obsidian; Notion REST
+  via `requests` (markdown → blocks, 2000-char/100-block limits) with the
+  Integration Token strictly in the DPAPI vault (`integration:notion`,
+  write-only, 4-char hint, never in `config.json`); Settings → Exports +
+  Studio one-click actions; warn-only auto-export. **502/502** tests.
+- **Stage 3 — Watched Channels & Playlists Sync (Feature #2): DONE (2026-12-11).**
+  Metadata-only `--flat-playlist` listing via `yt-dlp.exe` (configured cookies
+  honored for private/unlisted sources), persisted in `data/watchlist.json`
+  (gitignored, ZIP-excluded), diffed against `data/archive.txt` + dismissed
+  IDs, sequential under the `sync` job lock with a 429 halt; Watchlist view +
+  Rail unseen-count badge; selection capped at `max_batch_size` per batch
+  with unselected videos left listed; downloads reuse the existing batch
+  pipeline unchanged. **531/531** tests.
+
+---
+
 ## Deferred backlog
 
 Carried forward from the pre-v1.4 plan (`docs/ROADMAP.md` history). **Not scheduled** — pick one
@@ -221,10 +258,13 @@ only after v1.5.0 ships, and write an ADR before implementation.
   comparison or master guide with per-source citations under `Output/<Channel or Meta>/Summary/`.
 - **Obsidian / Notion export.** Vault-ready folder with frontmatter and backlinks; Notion pages via
   a user-supplied integration token stored only in portable config. Preview before writing.
+  *(Shipped in v1.7.0 Stage 2 — see ADR 0010; token goes to the DPAPI vault, not config.)*
 - **Watched channels / playlists sync.** Persist sources and a `data/sync_state.json` marker; fetch
   only uploads newer than the last run, still capped at 10 videos per run with the shared lock.
+  *(Shipped in v1.7.0 Stage 3 — ADR 0010 uses `data/watchlist.json`, gitignored and ZIP-excluded.)*
 - **In-app update checker + preset packs.** GitHub Releases check with release notes (never
   auto-install), and JSON preset-pack export/import with schema version and merge strategies.
+  *(Update checker shipped in v1.7.0 Stage 1; preset packs remain deferred.)*
 
 ---
 

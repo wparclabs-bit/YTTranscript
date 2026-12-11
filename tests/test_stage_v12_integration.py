@@ -54,6 +54,20 @@ EXPECTED_TS_METHODS = {
     "set_active_ai_selection",
     "toggle_saved_model",
     "remove_recent_model",
+    "check_app_update",
+    "dismiss_app_update",
+    "pick_obsidian_vault_dir",
+    "export_summary_to_obsidian",
+    "set_notion_token",
+    "clear_notion_token",
+    "test_notion_connection",
+    "export_summary_to_notion",
+    "list_watchlist",
+    "add_watch_item",
+    "update_watch_item",
+    "delete_watch_item",
+    "dismiss_watch_videos",
+    "sync_watchlist",
     "update_ytdlp",
     "clear_archive",
     "open_output_folder",
@@ -112,6 +126,20 @@ class BridgeContractTests(unittest.TestCase):
         self.assertEqual(params("export_single_pdf"), ["self", "md_path"])
         self.assertEqual(params("open_result_folder"), ["self", "path"])
         self.assertEqual(params("open_external_url"), ["self", "url"])
+        self.assertEqual(params("check_app_update"), ["self", "force"])
+        self.assertEqual(params("dismiss_app_update"), ["self", "version"])
+        self.assertEqual(params("pick_obsidian_vault_dir"), ["self"])
+        self.assertEqual(params("export_summary_to_obsidian"), ["self", "summary_path"])
+        self.assertEqual(params("export_summary_to_notion"), ["self", "summary_path"])
+        self.assertEqual(params("clear_notion_token"), ["self"])
+        self.assertEqual(params("set_notion_token"), ["self", "args", "kwargs"])
+        self.assertEqual(params("test_notion_connection"), ["self", "args", "kwargs"])
+        self.assertEqual(params("list_watchlist"), ["self"])
+        self.assertEqual(params("add_watch_item"), ["self", "payload"])
+        self.assertEqual(params("update_watch_item"), ["self", "item_id", "patch"])
+        self.assertEqual(params("delete_watch_item"), ["self", "item_id"])
+        self.assertEqual(params("dismiss_watch_videos"), ["self", "item_id", "video_ids"])
+        self.assertEqual(params("sync_watchlist"), ["self", "item_id"])
 
 
 class AsyncPdfExportTests(unittest.TestCase):

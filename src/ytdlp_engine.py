@@ -250,6 +250,121 @@ def expand_playlists(
     return ids[:cap]
 
 
+def detect_container_kind(url: str) -> str:
+    """Classify a container URL: ``playlist``, ``channel`` or ``""``."""
+    text = str(url or "")
+    if "?list=" in text or "&list=" in text or "/playlist" in text:
+        return "playlist"
+    if CHANNEL_RE.search(text):
+        return "channel"
+    return ""
+
+
+def _normalize_upload_date(value: Any) -> str:
+    text = str(value or "").strip()
+    if re.fullmatch(r"\d{8}", text):
+        return f"{text[:4]}-{text[4:6]}-{text[6:]}"
+    if re.match(r"\d{4}-\d{2}-\d{2}", text):
+        return text[:10]
+    return ""
+
+
+def _flat_entry_video(entry: Any) -> dict[str, Any] | None:
+    """Normalize one --flat-playlist entry, or None when it has no video id."""
+    if not isinstance(entry, dict):
+        return None
+    video_id = str(entry.get("id") or "").strip()
+    if not VIDEO_ID_RE.fullmatch(video_id):
+        match = VIDEO_ID_RE.search(str(entry.get("url") or "")) or VIDEO_ID_RE.search(
+            str(entry.get("webpage_url") or "")
+        )
+        video_id = match.group(0) if match else ""
+    if not VIDEO_ID_RE.fullmatch(video_id):
+        return None
+    raw_url = str(entry.get("url") or entry.get("webpage_url") or "").strip()
+    if raw_url.startswith("/"):
+        url = "https://www.youtube.com" + raw_url
+    elif raw_url and "://" not in raw_url and "watch?v=" in raw_url:
+        url = "https://www.youtube.com/" + raw_url.lstrip("/")
+    elif raw_url.startswith("http"):
+        url = raw_url
+    else:
+        url = youtube_url(video_id)
+    duration = entry.get("duration")
+    duration_sec: int | None = None
+    if isinstance(duration, (int, float)) and not isinstance(duration, bool) and duration >= 0:
+        duration_sec = int(round(duration))
+    return {
+        "video_id": video_id,
+        "title": str(entry.get("title") or video_id).strip() or video_id,
+        "url": url,
+        "channel": str(entry.get("channel") or entry.get("uploader") or "").strip(),
+        "duration_sec": duration_sec,
+        "upload_date": _normalize_upload_date(entry.get("upload_date")),
+    }
+
+
+def parse_flat_playlist(payload: Any) -> dict[str, Any]:
+    """Parse a ``--flat-playlist --dump-single-json`` payload (playlist or channel).
+
+    Returns ``{"title": str, "videos": [{video_id, title, url, channel,
+    duration_sec, upload_date}]}``; never raises on malformed payloads.
+    """
+    if not isinstance(payload, dict):
+        return {"title": "", "videos": []}
+    title = str(payload.get("title") or payload.get("channel") or "").strip()
+    videos: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    entries = payload.get("entries")
+    if isinstance(entries, list):
+        for entry in entries:
+            video = _flat_entry_video(entry)
+            if video and video["video_id"] not in seen:
+                seen.add(video["video_id"])
+                videos.append(video)
+    return {"title": title, "videos": videos}
+
+
+def list_watch_source(
+    url: str,
+    *,
+    max_items: int = 25,
+    cookies_path: str = "",
+    on_status: StatusCallback | None = None,
+) -> dict[str, Any]:
+    """List a watched playlist/channel's recent videos without downloading.
+
+    Metadata-only ``--flat-playlist --dump-single-json --playlist-end N``
+    call (ADR 0010 §3). Honors the configured cookies file so private or
+    unlisted sources (e.g. Watch Later) work. Raises ``RateLimitError`` on
+    HTTP 429 and ``RuntimeError`` on any other listing failure.
+    """
+    try:
+        limit = int(max_items)
+    except (TypeError, ValueError):
+        limit = 25
+    limit = max(1, min(limit, 100))
+    args = [
+        *base_args(cookies_path),
+        "--flat-playlist",
+        "--dump-single-json",
+        "--playlist-end",
+        str(limit),
+        str(url or "").strip(),
+    ]
+    result = run_ytdlp(args, on_status=on_status)
+    if result.returncode != 0:
+        detail = _last_error_line(result.stderr or "") or f"yt-dlp exited with {result.returncode}"
+        raise RuntimeError(detail)
+    try:
+        payload = json.loads(result.stdout or "{}")
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"yt-dlp returned invalid JSON: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise RuntimeError("yt-dlp returned an unexpected listing payload")
+    return parse_flat_playlist(payload)
+
+
 def resolve_queue(
     text: str,
     *,

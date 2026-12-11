@@ -1,6 +1,6 @@
-# ARCHITECTURE — YTTranscript v1.6.0
+# ARCHITECTURE — YTTranscript v1.7.0
 
-**Status:** v1.6.0 architecture, released on `main` (annotated tag `v1.6.0`). Forward plan lives in
+**Status:** v1.7.0 architecture, released on `main` (annotated tag `v1.7.0`). Forward plan lives in
 [`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage history in
 [`PROGRESS.md`](PROGRESS.md).
 
@@ -82,14 +82,17 @@ YTTranscript.exe (PyInstaller onedir)
 |---|---|
 | `src/pdf_exporter.py` | Pure-Python PDF: Story for prose, **vector slots** for editorial diagrams, PNG Mermaid fallback, header block, atomic save |
 | `src/html_exporter.py` | **v1.5.0:** one self-contained offline `.html` per summary - inline CSS/JS, paired light/dark vector SVG diagrams through the dispatcher seam, collapsible TOC, copy buttons, metadata header, print stylesheet, atomic write |
-| `src/updater.py` | `yt-dlp.exe` version check, SHA-256 verification, atomic replace |
+| `src/obsidian_exporter.py` | **v1.7.0 Stage 2:** one Obsidian-ready `.md` per summary into `<vault>/<subfolder>/` - YAML frontmatter (title/channel/video_id/source_url/preset/exported_at/tags), referenced local images copied into `<subfolder>/assets/` with links rewritten, atomic writes, structured `ObsidianExportResult` (never raises) |
+| `src/notion_exporter.py` | **v1.7.0 Stage 2:** Notion REST (`2022-06-28`) via `requests` only - markdown → blocks (headings/paragraphs with bold/italic/code/links, lists, quotes, dividers, fenced code incl. `mermaid` → `plain text`), 2000-char rich-text splits, 100-block create/PATCH batching, database title-property discovery, `test_notion_connection`; token resolved from the DPAPI vault (`integration:notion`) and scrubbed from every message |
+| `src/watchlist_manager.py` | **v1.7.0 Stage 3:** watched-playlist/channel store at `data/watchlist.json` (schema v1, atomic saves, corrupt-file fallback) + sync engine - metadata-only listing via `ytdlp_engine.list_watch_source`, diffed against `data/archive.txt` and per-item `dismissed_video_ids`; downloads reuse the batch pipeline unchanged |
+| `src/updater.py` | `yt-dlp.exe` version check, SHA-256 verification, atomic replace; **v1.7.0 Stage 1:** additive read-only app-version check (`check_for_app_update`, GitHub Releases, `(5, 10)` timeout, never logs/downloads) — see §10 |
 
 ### Frontend (`frontend/src`)
 
 | Path | Responsibility |
 |---|---|
 | `App.tsx` | Shell, theme, view routing, event subscription |
-| `views/NewBatch.tsx`, `views/LivePipeline.tsx`, `views/ManualSummarize.tsx`, `views/DocumentStudio.tsx`, `views/SettingsModal.tsx` | The five Studio surfaces |
+| `views/NewBatch.tsx`, `views/LivePipeline.tsx`, `views/ManualSummarize.tsx`, `views/Watchlist.tsx`, `views/DocumentStudio.tsx`, `views/SettingsModal.tsx` | The six Studio surfaces (Watchlist added in v1.7.0 Stage 3) |
 | `components/MarkdownView.tsx` | Markdown renderer; routes `language-yt-flowchart-json` and `language-mermaid`; strips hybrid chrome |
 | `components/MermaidDiagram.tsx` | Editorial-first viewer: asks the bridge, falls back to bundled Mermaid (`mermaid@^11`) |
 | `components/FlowchartDiagram.tsx` | Dedicated `yt-flowchart-json` viewer |
@@ -208,9 +211,12 @@ fallback) only when the block is unsupported or malformed.
 | Presets | `list_presets`, `save_preset`, `reset_preset`, `reset_all_presets` |
 | Library / Studio | `get_library`, `read_library_document`, `get_thumbnail_data_url` |
 | Diagrams | `render_flowchart`, `render_mermaid_editorial`, `export_flowchart_svg`, `export_flowchart_html` |
-| Export | `export_single_pdf` |
+| Export | `export_single_pdf`, `export_markdown_to_html`, `export_document_bundle` |
+| Exports (v1.7.0) | `pick_obsidian_vault_dir`, `export_summary_to_obsidian`, `set_notion_token`, `clear_notion_token`, `test_notion_connection`, `export_summary_to_notion` (exports synchronous under the `summary` job lock, returning the vault path / Notion page URL in `data`) |
 | Shell / OS | `open_output_folder`, `open_result_folder`, `open_archive_file`, `open_path`, `reveal_in_explorer`, `open_external_url`, `read_clipboard`, `pick_url_txt_file`, `pick_cookies_file`, `pick_transcript_files`, `pick_transcript_folder` |
 | Maintenance | `update_ytdlp`, `clear_archive`, `emit`, `set_window`, `shutdown` |
+| App updates (v1.7.0) | `check_app_update`, `dismiss_app_update` (`open_external_url` is hardened: http(s) only, no embedded credentials/whitespace) |
+| Watchlist (v1.7.0) | `list_watchlist`, `add_watch_item`, `update_watch_item`, `delete_watch_item`, `dismiss_watch_videos`, `sync_watchlist(item_id?)` (sync synchronous under the `sync` job lock; state also rides `get_bootstrap()` as `watchlist`/`watchlist_new_count`) |
 
 Every method returns the `{"ok": bool, "data"?: …, "error"?: str}` envelope and every path argument
 is validated against the configured `Output/` root (or an explicitly picked root) before reading or
@@ -223,7 +229,7 @@ writing.
 - **Offline UI:** zero CDN fonts/scripts/styles; Mermaid, fonts and assets are bundled.
 - **Portable storage:** no `%APPDATA%`, `LocalAppData`, `ProgramData` or registry writes.
 - **Secret safety:** API keys and bearer tokens never reach logs, events, `job_state` or `error.log`.
-- **Write-only credentials (ADR 0009):** keys live only in the DPAPI vault (`data/secrets.dat`, gitignored, excluded from the ZIP); `data/config.json` (schema v2) holds non-secret Provider Profiles (`ai_profiles`, `ai_active_profile_id`, `ai_active_model`) and Saved/Recent Models only. `get_bootstrap`/`save_settings` return `api_key_status` + `api_key_hint` (`sk-p••••`), never a raw key; there is no Show/Hide for a saved key. Moving the folder to another PC keeps all profiles/history and flags keys `locked_other_pc` for re-entry.
+- **Write-only credentials (ADR 0009):** keys live only in the DPAPI vault (`data/secrets.dat`, gitignored, excluded from the ZIP); `data/config.json` (schema v2) holds non-secret Provider Profiles (`ai_profiles`, `ai_active_profile_id`, `ai_active_model`) and Saved/Recent Models only. `get_bootstrap`/`save_settings` return `api_key_status` + `api_key_hint` (`sk-p••••`), never a raw key; there is no Show/Hide for a saved key. Moving the folder to another PC keeps all profiles/history and flags keys `locked_other_pc` for re-entry. The v1.7.0 Notion Integration Token follows the identical contract under the vault entry `integration:notion`: `config.json`/`save_config`/`save_settings` strip any stray token field, payloads carry only `notion_token_status`/`notion_token_hint` (blank hint unless `configured`), there is no Show/Hide, and `ntn_`/`secret_` shapes are scrubbed by `secret_safety.TOKEN_RE` plus the active-secret cache in `UiBridge._scrub` and `orchestration.scrub`.
 - **Single job:** one `JobController` lock across downloads, summaries, PDF/HTML export, transcription, sync and `yt-dlp` updates.
 - **Anti-429:** sequential processing, 10-video cap, archive skip, `--sleep-requests 1.5 --sleep-subtitles 5`, randomized 45–75 s cooldown, halt-and-notify on 429.
 - **Pure-Python export:** no `ffmpeg`, Node, Deno, Playwright or browser at runtime.
@@ -269,3 +275,140 @@ writing.
   a write-only key control (Replace/Clear, no Show/Hide), Fetch Models, Pin/Save Model and a
   Saved & Recent Models list. `AiModelSwitcher` (NewBatch + ManualSummarize) switches the active
   profile/model in one click, including a locked/missing-key warning.
+
+---
+
+## 10. In-app update checker (ADR 0010, v1.7.0 Stage 1)
+
+- **Flow:** `App.tsx` fires `bridge.check_app_update(false)` after bootstrap
+  when `app_update_check_on_startup` is on (fire-and-forget; rendering never
+  waits). `UiBridge.check_app_update(force)` passes the canonical
+  `UiBridge.VERSION` to `updater.check_for_app_update()`, which performs one
+  bounded `GET` (`timeout=(5, 10)`) against
+  `api.github.com/repos/wparclabs-bit/YTTranscript/releases/latest`.
+  Settings → Engine → **App Updates** calls it with `force=True` and renders
+  the same result; both views share `AppUpdateResult` state via `App.tsx`.
+- **Result contract:** `AppUpdateResult{status: up_to_date | update_available |
+  error, current_version, latest_version, release_url, release_notes_excerpt
+  (≤500 chars), published_at, checked_at, message}`. The checker **never
+  raises and never writes `error.log`** — offline/timeout/403/429/malformed
+  payloads become `status="error"`. It takes **no job lock** (read-only,
+  writes nothing) and never downloads or executes a binary; installation is
+  manual via the validated GitHub release page.
+- **Trust boundary:** tags must parse as strict `vX.Y.Z` (numeric tuple
+  compare, so `v1.10.0 > v1.6.0`); draft/prerelease payloads are not stable
+  updates; `release_url` is only returned for
+  `https://github.com/wparclabs-bit/YTTranscript/releases/...`
+  (`is_github_release_url`), otherwise `status="error"` with an empty URL.
+  A missing `html_url` is constructed from the validated tag, never trusted.
+  `open_external_url` stays generic for library/Markdown links but rejects
+  non-http(s), credential-bearing, port-invalid and whitespace URLs.
+- **Config/UI:** `app_update_check_on_startup` (default `true`) and
+  `app_update_dismissed_version` (default `""`) in schema v2 (24 keys).
+  `dismiss_app_update(version)` persists the dismissal; the bottom-centre
+  pill (`App.tsx`) and the Rail "vX available" pill show only for
+  `update_available` versions differing from the dismissed one.
+- **yt-dlp updater untouched:** `API_URL`, `TIMEOUT = 20`,
+  `verify_and_replace` and its SHA-256 flow are byte-identical; a regression
+  test in `tests/test_app_update_checker.py` pins them.
+
+---
+
+## 11. Obsidian & Notion export (ADR 0010, v1.7.0 Stage 2)
+
+- **Obsidian (local-only):** `obsidian_exporter.export_summary_to_obsidian()`
+  reads one summary `.md`, strips any stale frontmatter, and writes
+  `<vault>/<subfolder>/<stem>.md` atomically with YAML frontmatter
+  (`title`, `channel`, `video_id`, `source_url`, `preset`, `exported_at`,
+  `tags: [youtube, transcript-summary]`; summary header fields win over
+  stale frontmatter). Referenced local images (thumbnail, diagram
+  sidecars) are copied into `<subfolder>/assets/` and their links rewritten
+  to `assets/<name>`; remote targets and missing files are left untouched.
+  A missing vault or a traversing subfolder is a structured
+  `ObsidianExportResult{ok:false}` — the exporter never raises.
+- **Notion (opt-in network):** `notion_exporter` talks to
+  `https://api.notion.com/v1` with `Notion-Version: 2022-06-28` and a
+  `(5, 15)` timeout, retrying transient statuses/network errors with the
+  `ai_providers.py` backoff policy and scrubbing the token from every error.
+  `markdown_to_notion_blocks()` converts headings, paragraphs (bold /
+  italic / code / link inline annotations), bulleted/numbered lists,
+  quotes, dividers and fenced code (`mermaid` and unknown languages become
+  `plain text` so content is preserved). Hard limits: rich-text segments
+  ≤2000 chars (code blocks split into multiple blocks), children batched
+  ≤100 per request — page creation carries the first 100, the rest go
+  through `PATCH /blocks/{id}/children`. Database parents discover their
+  title property with `GET /databases/{id}`. `test_notion_connection()`
+  verifies `GET /users/me` plus parent accessibility and never raises.
+- **Token storage (DPAPI, write-only):** the Integration Token is stored
+  only under the vault entry `integration:notion`
+  (`notion_exporter.NOTION_VAULT_KEY`). `set_notion_token`/`clear_notion_token`
+  accept a transient value from the UI; `get_bootstrap`/`save_settings`
+  return only `notion_token_status` (`configured|missing|locked_other_pc`)
+  and `notion_token_hint` (`ntn_••••`, blank unless configured) — there is
+  no Show/Hide and the token never enters `config.json` (both
+  `normalize_config` and `save_config` strip stray fields).
+  `secret_safety.TOKEN_RE` covers `ntn_`/`secret_` shapes, and the active
+  token joins the scrubber through `secret_vault.list_active_secrets()`
+  (bridge secret cache refreshed on set/clear).
+- **Bridge/UI:** `pick_obsidian_vault_dir` (folder dialog),
+  `export_summary_to_obsidian(summary_path)` and
+  `export_summary_to_notion(summary_path)` run synchronously under the
+  `summary` single-job lock after library-root source validation, returning
+  the exporter result dict (vault `path` / Notion `page_url`) in the
+  envelope; `test_notion_connection(payload)` mirrors `test_ai_connection`
+  and accepts a transient (unsaved) token without persisting it. Settings →
+  **Exports** holds the vault picker/subfolder/auto-export toggle and the
+  Notion parent ID/type + write-only token control + Test Connection;
+  Document Studio's Export menu has one-click Obsidian/Notion actions (the
+  Notion page link renders in the header on success). Config keys
+  (schema v2, 30 total): `obsidian_vault_dir`, `obsidian_subfolder`
+  (default `YTTranscript`), `obsidian_auto_export`, `notion_parent_id`
+  (id/UUID/URL-normalized), `notion_parent_type` (`page|database`),
+  `notion_auto_export`.
+- **Auto-export:** `orchestration.auto_export_after_summary()` runs after
+  successful summaries on both the download (`run_post_download_ai`) and
+  manual (`UiBridge._run_summary`) paths when the toggles are on. Failures
+  (missing vault/token, offline, rate-limited) emit one scrubbed `[WARN]`
+  and never mark a successful summary failed.
+
+---
+
+## 12. Watched channels & playlists sync (ADR 0010, v1.7.0 Stage 3)
+
+- **Store:** `src/watchlist_manager.py` persists
+  `{version: 1, items: [{id (wl-…), label, url, kind: playlist|channel,
+  max_items (1–100, default 25), enabled, last_checked_at, last_new_count,
+  dismissed_video_ids, new_videos}]}` at `data/watchlist.json` — portable
+  user state like `archive.txt`/`secrets.dat` (gitignored, excluded by
+  `scripts/package_portable.py` `FORBIDDEN_FILES`/`audit_zip`, never
+  created by a read). Saves are atomic (`config_manager.atomic_write_text`);
+  a missing/corrupt/misshapen file loads as an empty store and bad items
+  are dropped/clamped on load. URLs must be youtube.com playlist/channel
+  links; duplicate URLs are rejected.
+- **Listing (metadata-only):** `ytdlp_engine.list_watch_source(url,
+  max_items, cookies_path)` runs the external `bin/yt-dlp.exe` with
+  `--flat-playlist --dump-single-json --playlist-end N` through `base_args`
+  (throttling flags + the configured cookies file when present, so
+  private/unlisted sources such as Watch Later work), `CREATE_NO_WINDOW`,
+  UTF-8 pipes. `parse_flat_playlist` normalizes playlist and channel
+  payloads to `{video_id, title, url, channel, duration_sec, upload_date}`
+  and never raises on malformed entries. No media or captions download.
+- **Diff & sync:** `check_watch_item` subtracts `data/archive.txt`
+  (`config_manager.read_archive`) and the item's `dismissed_video_ids` from
+  the discovered IDs, persists the unseen remainder as `new_videos` with a
+  fresh `last_checked_at`, and returns a structured result (per-item
+  failures never abort the sweep, except HTTP 429 which halts it via
+  `RateLimitError`). `check_all_watch_items` is sequential and skips
+  disabled items. Bridge `sync_watchlist(item_id?)` runs synchronously
+  under the `sync` single-job lock, emits `syncing_watchlist`/`done` stages
+  and a `watchlist_updated` event.
+- **Queueing:** the Watchlist view's selection is capped at
+  `max_batch_size` with a visible `Selected: X / N max per batch` counter;
+  unselected videos simply stay in `new_videos` for the next run (no silent
+  loss). **Download & Summarize Selected** sends the chosen watch URLs
+  through the existing `start_download_batch` pipeline (archive skip,
+  sequential processing, cooldowns, 429 halt, configured auto-summarize /
+  preset / PDF settings all unchanged) and only then marks them dismissed;
+  **Mark as Seen** dismisses without downloading. `get_bootstrap()` carries
+  `watchlist` + `watchlist_new_count` so the Rail badge is correct at
+  startup; the full mock bridge (`?demo=watchlist`) mirrors every method.

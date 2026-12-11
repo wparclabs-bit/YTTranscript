@@ -47,6 +47,7 @@ export function DocumentStudio({
   const [rsPdf, setRsPdf] = useState(true);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [notionPageUrl, setNotionPageUrl] = useState<string | null>(null);
 
   const flowchartMatch = markdown?.match(/```yt-flowchart-json[ \t]*\r?\n([\s\S]*?)```/);
   const isFlowchart = tab === "summary" && Boolean(flowchartMatch);
@@ -58,6 +59,10 @@ export function DocumentStudio({
   }, [item?.id, item?.summaries.length]);
 
   const selectedSummary = item?.summaries[summaryIndex] ?? null;
+
+  useEffect(() => {
+    setNotionPageUrl(null);
+  }, [item?.id, selectedSummary?.md_path]);
   const docPath = useMemo(() => {
     if (!item) return null;
     if (tab === "summary" && selectedSummary) return selectedSummary.md_path;
@@ -104,6 +109,8 @@ export function DocumentStudio({
   const pdfRunning = job?.job === "summary" && job.stage === "exporting_pdf";
   const htmlRunning = job?.job === "summary" && job.stage === "exporting_html";
   const bundleRunning = job?.job === "summary" && job.stage === "exporting_bundle";
+  const obsidianRunning = job?.job === "summary" && job.stage === "exporting_obsidian";
+  const notionRunning = job?.job === "summary" && job.stage === "exporting_notion";
 
   const copyMarkdown = async () => {
     if (!markdown) return;
@@ -147,6 +154,34 @@ export function DocumentStudio({
       onToast("HTML reader export started");
     } else {
       onToast(result.error ?? "HTML export failed");
+    }
+  };
+
+  const exportObsidian = async () => {
+    if (!selectedSummary) return;
+    setBusyAction("obsidian");
+    const result = await bridge.export_summary_to_obsidian(selectedSummary.md_path);
+    setBusyAction(null);
+    if (result.ok) {
+      onToast(`Exported to Obsidian → ${result.data?.path ?? "vault"}`);
+      onLibraryChanged();
+    } else {
+      onToast(result.error ?? "Obsidian export failed");
+    }
+  };
+
+  const exportNotion = async () => {
+    if (!selectedSummary) return;
+    setBusyAction("notion");
+    const result = await bridge.export_summary_to_notion(selectedSummary.md_path);
+    setBusyAction(null);
+    if (result.ok) {
+      const pageUrl = result.data?.page_url || result.data?.url || "";
+      if (pageUrl) setNotionPageUrl(pageUrl);
+      onToast(pageUrl ? `Notion page created → ${pageUrl}` : "Notion page created");
+      onLibraryChanged();
+    } else {
+      onToast(result.error ?? "Notion export failed");
     }
   };
 
@@ -204,9 +239,13 @@ export function DocumentStudio({
     busyAction === "pdf" ||
     busyAction === "reader" ||
     busyAction === "bundle" ||
+    busyAction === "obsidian" ||
+    busyAction === "notion" ||
     pdfRunning ||
     htmlRunning ||
-    bundleRunning;
+    bundleRunning ||
+    obsidianRunning ||
+    notionRunning;
   const exportMenu = [
     {
       key: "pdf",
@@ -235,6 +274,20 @@ export function DocumentStudio({
       hint: "md + html + pdf",
       run: exportBundle,
       disabled: !selectedSummary || bundleRunning,
+    },
+    {
+      key: "obsidian",
+      label: "Export to Obsidian",
+      hint: "vault .md",
+      run: exportObsidian,
+      disabled: !selectedSummary || obsidianRunning,
+    },
+    {
+      key: "notion",
+      label: "Export to Notion",
+      hint: "page",
+      run: exportNotion,
+      disabled: !selectedSummary || notionRunning,
     },
   ];
 
@@ -269,6 +322,23 @@ export function DocumentStudio({
                   </>
                 ) : null}
                 {pdfPath ? <Badge tone="warning">PDF ready</Badge> : null}
+                {notionPageUrl ? (
+                  <>
+                    <span className="text-border-strong">·</span>
+                    <a
+                      href={notionPageUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-accent hover:text-accent-hover"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        void bridge.open_external_url(notionPageUrl);
+                      }}
+                    >
+                      Notion page <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </>
+                ) : null}
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">

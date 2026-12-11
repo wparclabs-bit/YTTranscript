@@ -6,8 +6,11 @@ import hashlib
 import os
 import re
 import subprocess
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlparse
 
 import requests
 
@@ -23,6 +26,18 @@ TIMEOUT = 20
 CHUNK_SIZE = 64 * 1024
 EXPECTED_ASSET = "yt-dlp.exe"
 CHECKSUM_RE = re.compile(r"^\s*([0-9a-fA-F]{64})\s+\*?(\S.*?)\s*$")
+
+# --- App update check (v1.7.0 Stage 1, ADR 0010) ---------------------------
+# Independent of the yt-dlp updater above: read-only, never downloads or
+# executes anything, never logs. APP_VERSION mirrors UiBridge.VERSION
+# (the bridge passes its canonical version explicitly on every check).
+APP_VERSION = "1.7.0"
+APP_REPO = "wparclabs-bit/YTTranscript"
+APP_RELEASES_API_URL = f"https://api.github.com/repos/{APP_REPO}/releases/latest"
+APP_RELEASE_URL_PREFIX = f"https://github.com/{APP_REPO}/releases/"
+APP_UPDATE_TIMEOUT = (5, 10)
+APP_NOTES_EXCERPT_LIMIT = 500
+SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$", re.IGNORECASE)
 
 StatusCallback = Callable[[str], None]
 
@@ -200,3 +215,162 @@ def verify_and_replace(on_status: StatusCallback | None = None) -> dict[str, Any
     except UpdaterError as exc:
         log_error("-", f"Updater: {exc}")
         raise
+
+
+# --- App update check (v1.7.0 Stage 1, ADR 0010) ---------------------------
+
+def parse_semver(value: Any) -> tuple[int, int, int] | None:
+    """Parse a strict ``vX.Y.Z`` tag (optional leading ``v``/suffix)."""
+    if not isinstance(value, str):
+        return None
+    match = SEMVER_RE.match(value.strip())
+    if not match:
+        return None
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+
+def _version_display(parsed: tuple[int, int, int]) -> str:
+    return ".".join(str(part) for part in parsed)
+
+
+def is_github_release_url(url: Any) -> bool:
+    """True only for canonical ``https://github.com/<repo>/releases/...`` URLs."""
+    if not isinstance(url, str):
+        return False
+    candidate = url.strip()
+    if not candidate or candidate != url or any(ch.isspace() for ch in candidate):
+        return False
+    try:
+        parsed = urlparse(candidate)
+        port = parsed.port
+    except ValueError:
+        return False
+    if parsed.scheme.lower() != "https" or (parsed.hostname or "").lower() != "github.com":
+        return False
+    if parsed.username or parsed.password or port is not None or parsed.fragment:
+        return False
+    return parsed.path.startswith(f"/{APP_REPO}/releases/")
+
+
+@dataclass(frozen=True)
+class AppUpdateResult:
+    """Structured outcome of one app-version check (never raises)."""
+
+    status: str  # "up_to_date" | "update_available" | "error"
+    current_version: str = ""
+    latest_version: str = ""
+    release_url: str = ""
+    release_notes_excerpt: str = ""
+    published_at: str = ""
+    checked_at: str = ""
+    message: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def check_for_app_update(current_version: str | None = None) -> AppUpdateResult:
+    """Check GitHub Releases for a newer YTTranscript; never raises, never logs.
+
+    Offline, timeout, rate-limit (403/429), malformed JSON/tags and
+    untrusted release URLs all return ``status="error"`` with an empty
+    ``release_url`` so no unvalidated URL ever reaches the UI.
+    """
+    checked_at = datetime.now(timezone.utc).isoformat()
+    current_raw = str(current_version or APP_VERSION).strip()
+    current_tuple = parse_semver(current_raw)
+    current_display = _version_display(current_tuple) if current_tuple else current_raw.lstrip("vV")
+
+    def error(message: str, latest: str = "", excerpt: str = "", published: str = "") -> AppUpdateResult:
+        return AppUpdateResult(
+            status="error",
+            current_version=current_display,
+            latest_version=latest,
+            release_url="",
+            release_notes_excerpt=excerpt,
+            published_at=published,
+            checked_at=checked_at,
+            message=message,
+        )
+
+    if current_tuple is None:
+        return error("Current app version could not be determined.")
+
+    headers = {
+        "User-Agent": f"YTTranscript-Portable/{current_display}",
+        "Accept": "application/vnd.github+json",
+    }
+    try:
+        response = requests.get(
+            APP_RELEASES_API_URL, headers=headers, timeout=APP_UPDATE_TIMEOUT
+        )
+    except requests.RequestException:
+        return error(
+            "Could not check for updates. You may be offline or GitHub is unreachable."
+        )
+
+    if response.status_code in (403, 429):
+        return error("GitHub rate limit reached while checking for updates. Try again later.")
+    if response.status_code != 200:
+        return error(f"GitHub returned HTTP {response.status_code} while checking for updates.")
+
+    try:
+        payload = response.json()
+    except ValueError:
+        return error("GitHub returned an invalid release response.")
+    if not isinstance(payload, dict):
+        return error("GitHub returned an invalid release response.")
+
+    tag = str(payload.get("tag_name") or "").strip()
+    latest_tuple = parse_semver(tag)
+    if latest_tuple is None:
+        return error("GitHub returned an unrecognized release version.")
+    latest_display = _version_display(latest_tuple)
+    published_at = str(payload.get("published_at") or "")
+    excerpt = " ".join(str(payload.get("body") or "").split())[:APP_NOTES_EXCERPT_LIMIT]
+
+    if payload.get("draft") or payload.get("prerelease"):
+        return AppUpdateResult(
+            status="up_to_date",
+            current_version=current_display,
+            latest_version=latest_display,
+            release_url="",
+            release_notes_excerpt=excerpt,
+            published_at=published_at,
+            checked_at=checked_at,
+            message="No new stable release available.",
+        )
+
+    html_url = str(payload.get("html_url") or "").strip()
+    if html_url:
+        if not is_github_release_url(html_url):
+            return error(
+                "GitHub returned an untrusted release link.",
+                latest=latest_display, excerpt=excerpt, published=published_at,
+            )
+        release_url = html_url
+    else:
+        # Constructed from the validated tag under the canonical prefix.
+        release_url = f"{APP_RELEASE_URL_PREFIX}tag/{tag}"
+
+    if latest_tuple > current_tuple:
+        return AppUpdateResult(
+            status="update_available",
+            current_version=current_display,
+            latest_version=latest_display,
+            release_url=release_url,
+            release_notes_excerpt=excerpt,
+            published_at=published_at,
+            checked_at=checked_at,
+            message=f"Update available: v{latest_display}",
+        )
+    return AppUpdateResult(
+        status="up_to_date",
+        current_version=current_display,
+        latest_version=latest_display,
+        release_url=release_url,
+        release_notes_excerpt=excerpt,
+        published_at=published_at,
+        checked_at=checked_at,
+        message=f"You are up to date (v{current_display}).",
+    )

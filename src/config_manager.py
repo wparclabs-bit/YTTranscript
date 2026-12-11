@@ -123,6 +123,19 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "ai_export_pdf": True,
     "ai_export_html": False,
     "ai_overwrite_existing": False,
+    # v1.7.0 app update checker (ADR 0010): opt-out startup check plus the
+    # last dismissed release version ("" = nothing dismissed).
+    "app_update_check_on_startup": True,
+    "app_update_dismissed_version": "",
+    # v1.7.0 Stage 2 exports (ADR 0010): non-secret Obsidian/Notion settings.
+    # The Notion Integration Token itself lives ONLY in the DPAPI vault
+    # (data/secrets.dat, entry "integration:notion") and is never stored here.
+    "obsidian_vault_dir": "",
+    "obsidian_subfolder": "YTTranscript",
+    "obsidian_auto_export": False,
+    "notion_parent_id": "",
+    "notion_parent_type": "page",
+    "notion_auto_export": False,
 }
 
 
@@ -174,6 +187,49 @@ def unique_profile_id(label: Any, existing: Any) -> str:
     while candidate in taken:
         candidate = f"{base}-{counter}"
         counter += 1
+    return candidate
+
+
+def normalize_notion_parent_id(value: Any) -> str:
+    """Normalize a Notion Page/Database ID pasted as id, UUID or page URL.
+
+    Returns the canonical hyphenated UUID form when a 32-hex id is found,
+    otherwise the stripped input (downstream validation reports it clearly).
+    """
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    candidate = raw
+    if "://" in candidate:
+        try:
+            from urllib.parse import urlparse
+
+            segments = [part for part in urlparse(candidate).path.split("/") if part]
+            if segments:
+                candidate = segments[-1]
+        except Exception:
+            pass
+    candidate = candidate.split("?")[0].split("#")[0].strip()
+    hyphenated = re.search(
+        r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+        candidate,
+    )
+    if hyphenated:
+        return hyphenated.group(0).lower()
+    compact = candidate.replace("-", "")
+    if re.fullmatch(r"[0-9a-fA-F]{32}", compact):
+        lowered = compact.lower()
+        return (
+            f"{lowered[:8]}-{lowered[8:12]}-{lowered[12:16]}"
+            f"-{lowered[16:20]}-{lowered[20:]}"
+        )
+    trailing = re.search(r"([0-9a-fA-F]{32})$", compact)
+    if trailing and len(compact) > 32:
+        lowered = trailing.group(1).lower()
+        return (
+            f"{lowered[:8]}-{lowered[8:12]}-{lowered[12:16]}"
+            f"-{lowered[16:20]}-{lowered[20:]}"
+        )
     return candidate
 
 
@@ -367,7 +423,7 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
         config["max_batch_size"] = HARD_MAX_BATCH
         warnings.append(f"max_batch_size exceeded the hard cap of {HARD_MAX_BATCH}; clamped")
 
-    for key in ("use_archive", "strip_non_speech", "ai_auto_summarize", "ai_export_pdf", "ai_export_html", "ai_overwrite_existing"):
+    for key in ("use_archive", "strip_non_speech", "ai_auto_summarize", "ai_export_pdf", "ai_export_html", "ai_overwrite_existing", "app_update_check_on_startup", "obsidian_auto_export", "notion_auto_export"):
         value = config[key]
         if isinstance(value, bool):
             continue
@@ -380,6 +436,38 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
         config[key] = str(config[key] or "").strip()
         if not config[key]:
             config[key] = DEFAULT_CONFIG[key]
+
+    dismissed_version = str(config.get("app_update_dismissed_version") or "").strip()
+    config["app_update_dismissed_version"] = (
+        dismissed_version
+        if re.fullmatch(r"v?\d+\.\d+\.\d+(?:[-+].*)?", dismissed_version, re.IGNORECASE)
+        else ""
+    )
+
+    # --- v1.7.0 Stage 2 export settings (ADR 0010) ---------------------------
+    # Non-secret only: a stray Notion token field is dropped, never stored.
+    if "notion_token" in raw or "notion_api_key" in raw:
+        warnings.append(
+            "notion token fields are never stored in config.json; "
+            "use the Exports token control (DPAPI vault)"
+        )
+    config.pop("notion_token", None)
+    config.pop("notion_api_key", None)
+    obsidian_vault_dir = str(config.get("obsidian_vault_dir") or "").strip()
+    config["obsidian_vault_dir"] = obsidian_vault_dir
+    raw_subfolder = str(config.get("obsidian_subfolder") or "").strip().replace("\\", "/")
+    safe_parts = [
+        part.strip()
+        for part in raw_subfolder.split("/")
+        if part.strip() and part.strip() not in (".", "..")
+        and not re.fullmatch(r"[A-Za-z]:", part.strip())
+    ]
+    config["obsidian_subfolder"] = (
+        "/".join(safe_parts) if safe_parts else DEFAULT_CONFIG["obsidian_subfolder"]
+    )
+    config["notion_parent_id"] = normalize_notion_parent_id(config.get("notion_parent_id"))
+    parent_type = str(config.get("notion_parent_type") or "").strip().lower()
+    config["notion_parent_type"] = parent_type if parent_type in ("page", "database") else "page"
 
     try:
         config["paragraph_pause_sec"] = float(config["paragraph_pause_sec"])
@@ -596,6 +684,9 @@ def save_config(config: dict[str, Any]) -> dict[str, Any]:
     legacy_key = str((config or {}).get("ai_api_key") or "") if isinstance(config, dict) else ""
     normalized, _ = normalize_config(config)
     normalized.pop("ai_api_key", None)
+    # Defense in depth: Notion tokens must never be serialized to config.json.
+    normalized.pop("notion_token", None)
+    normalized.pop("notion_api_key", None)
     if legacy_key.strip():
         try:
             import secret_vault

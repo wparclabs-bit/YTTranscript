@@ -1,5 +1,8 @@
 import {
   DEFAULT_CONFIG,
+  DEFAULT_WATCHLIST,
+  DEMO_CHANNEL_VIDEOS,
+  DEMO_PLAYLIST_VIDEOS,
   DOCUMENTS,
   LIBRARY_ITEMS,
   MOCK_TRANSCRIPTS,
@@ -9,6 +12,7 @@ import {
 import type {
   AiConnectionPayload,
   AiProfile,
+  AppUpdateResult,
   Bootstrap,
   Bridge,
   BundleExportResult,
@@ -23,8 +27,17 @@ import type {
   LogEvent,
   MermaidEditorialBatch,
   MermaidEditorialRender,
+  NotionConnectionPayload,
+  NotionConnectionResult,
+  NotionExportResult,
+  NotionTokenResult,
+  ObsidianExportResult,
   Preset,
   TranscriptItem,
+  WatchItem,
+  WatchItemPayload,
+  WatchlistPayload,
+  WatchSyncResult,
   YtEvent,
 } from "./types";
 
@@ -113,6 +126,7 @@ export class MockBridge implements Bridge {
   private config: Config = clone(DEFAULT_CONFIG);
   private presets: Preset[] = clone(PRESETS);
   private items: LibraryItem[] = clone(LIBRARY_ITEMS);
+  private watchlist: WatchItem[] = clone(DEFAULT_WATCHLIST);
   private documents: Record<string, string> = { ...DOCUMENTS };
   private archiveCount = 18;
   private activeJob: string | null = null;
@@ -162,19 +176,25 @@ export class MockBridge implements Bridge {
   async get_bootstrap(): Promise<Envelope<Bootstrap>> {
     await delay(80);
     return ok({
-      version: "1.6.0",
+      version: "1.7.0",
       ytdlp_version: this.ytdlpVersion,
       config: clone(this.config),
       presets: clone(this.presets),
       archive_count: this.archiveCount,
       active_job: this.activeJob,
       output_dir: "D:\\WingAI\\Projects\\YT-Transcript\\Output",
+      watchlist: clone(this.watchlist),
+      watchlist_new_count: this.watchlist.reduce((sum, item) => sum + item.new_videos.length, 0),
     });
   }
 
   async save_settings(patch: Partial<Config>): Promise<Envelope<{ config: Config }>> {
     await delay(60);
     const merged = { ...this.config, ...patch };
+    // Write-only parity: a stray token field is stripped, never stored/echoed.
+    const record = merged as unknown as Record<string, unknown>;
+    delete record.notion_token;
+    delete record.notion_api_key;
     merged.cooldown_min_sec = Math.max(1, Number(merged.cooldown_min_sec) || 1);
     merged.cooldown_max_sec = Math.max(merged.cooldown_min_sec, Number(merged.cooldown_max_sec) || merged.cooldown_min_sec);
     merged.paragraph_pause_sec = Math.max(0, Number(merged.paragraph_pause_sec) || 0);
@@ -849,6 +869,299 @@ export class MockBridge implements Bridge {
     return ok({ recent_models: clone(this.config.ai_recent_models), config: clone(this.config) });
   }
 
+  async check_app_update(force = false): Promise<Envelope<AppUpdateResult>> {
+    await delay(300);
+    const checked_at = new Date().toISOString();
+    if (force) {
+      // Manual "Check for Updates" in mock mode demos the update state; the
+      // silent startup check (`force=false`) reports up-to-date so the
+      // browser audit default view stays clean.
+      return ok({
+        status: "update_available",
+        current_version: "1.7.0",
+        latest_version: "1.8.0",
+        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.8.0",
+        release_notes_excerpt: "Mock release notes: next workflow milestone preview.",
+        published_at: "2026-12-11T10:00:00Z",
+        checked_at,
+        message: "Update available: v1.8.0",
+      });
+    }
+    return ok({
+      status: "up_to_date",
+      current_version: "1.7.0",
+      latest_version: "1.7.0",
+      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.7.0",
+      release_notes_excerpt: "",
+      published_at: "2026-12-11T10:00:00Z",
+      checked_at,
+      message: "You are up to date (v1.7.0).",
+    });
+  }
+
+  async dismiss_app_update(
+    version: string,
+  ): Promise<Envelope<{ dismissed_version: string; config: Config }>> {
+    await delay(60);
+    const dismissed = version.trim();
+    this.config = { ...this.config, app_update_dismissed_version: dismissed };
+    return ok({ dismissed_version: dismissed, config: clone(this.config) });
+  }
+
+  async pick_obsidian_vault_dir(): Promise<Envelope<{ path: string | null }>> {
+    await delay(80);
+    return ok({ path: "C:\\Users\\demo\\ObsidianVault" });
+  }
+
+  async export_summary_to_obsidian(mdPath: string): Promise<Envelope<ObsidianExportResult>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    await delay(220);
+    const vault = this.config.obsidian_vault_dir.trim();
+    if (!vault) {
+      return err("Obsidian vault folder is not configured. Pick one in Settings → Exports.");
+    }
+    const stem = mdPath.split(/[\\/]/).pop()?.replace(/\.md$/i, "") ?? "Summary";
+    const subfolder = this.config.obsidian_subfolder.trim() || "YTTranscript";
+    const path = `${vault}\\${subfolder}\\${stem}.md`;
+    this.log("OK", "obsidian", `Obsidian exported: ${path}`);
+    this.emit("library_updated", { reason: "obsidian" });
+    return ok({ ok: true, path, message: "Obsidian export complete.", assets: [] });
+  }
+
+  private notionTokenFields(): Pick<NotionTokenResult, "notion_token_status" | "notion_token_hint"> {
+    return {
+      notion_token_status: this.config.notion_token_status ?? "missing",
+      notion_token_hint: this.config.notion_token_status === "configured"
+        ? this.config.notion_token_hint ?? ""
+        : "",
+    };
+  }
+
+  async set_notion_token(token: string): Promise<Envelope<NotionTokenResult>> {
+    await delay(60);
+    if (token.trim()) {
+      // Mock parity with the DPAPI vault: only status + 4-char hint are kept.
+      this.config = {
+        ...this.config,
+        notion_token_status: "configured",
+        notion_token_hint: this.mockHint(token),
+      };
+    } else {
+      this.config = { ...this.config, notion_token_status: "missing", notion_token_hint: "" };
+    }
+    const fields = this.notionTokenFields();
+    return ok({ ok: true, ...fields, config: clone(this.config) });
+  }
+
+  async clear_notion_token(): Promise<Envelope<NotionTokenResult>> {
+    return this.set_notion_token("");
+  }
+
+  async test_notion_connection(
+    payload: NotionConnectionPayload = {},
+  ): Promise<Envelope<NotionConnectionResult>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    await delay(320);
+    const parentId = (payload.notion_parent_id || payload.parent_id || this.config.notion_parent_id || "").trim();
+    const parentType = payload.notion_parent_type || payload.parent_type || this.config.notion_parent_type || "page";
+    const hasToken = Boolean(payload.transient_notion_token?.trim())
+      || this.config.notion_token_status === "configured";
+    if (!hasToken) {
+      return ok({
+        ok: false,
+        message: "Notion token is missing. Add it in Settings → Exports.",
+        status_code: null,
+        parent_id: parentId,
+        parent_type: parentType,
+      });
+    }
+    if (!parentId) {
+      return ok({
+        ok: false,
+        message: "Notion Parent ID is missing. Add it in Settings → Exports.",
+        status_code: null,
+        parent_id: parentId,
+        parent_type: parentType,
+      });
+    }
+    const label = parentType === "database" ? "Database" : "Page";
+    this.log("OK", "notion", "Notion connection verified (mock).");
+    return ok({
+      ok: true,
+      message: `Connected — token valid and ${label} parent is accessible.`,
+      status_code: 200,
+      parent_id: parentId,
+      parent_type: parentType,
+    });
+  }
+
+  async export_summary_to_notion(mdPath: string): Promise<Envelope<NotionExportResult>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    await delay(420);
+    if (this.config.notion_token_status !== "configured") {
+      return err("Notion token is missing. Add it in Settings → Exports.");
+    }
+    if (!this.config.notion_parent_id.trim()) {
+      return err("Notion Parent ID is missing. Add it in Settings → Exports.");
+    }
+    const pageId = "mockpage0000000000000000000001";
+    const pageUrl = `https://www.notion.so/${pageId}`;
+    this.log("OK", "notion", `Notion page created: ${pageUrl}`);
+    this.emit("library_updated", { reason: "notion" });
+    return ok({
+      ok: true,
+      page_id: pageId,
+      page_url: pageUrl,
+      url: pageUrl,
+      message: `Notion page created from ${mdPath.split(/[\\/]/).pop() ?? "summary"}.`,
+      status_code: 200,
+      blocks_count: 0,
+    });
+  }
+
+  private watchlistPayload(): WatchlistPayload {
+    return {
+      items: clone(this.watchlist),
+      new_count: this.watchlist.reduce((sum, item) => sum + item.new_videos.length, 0),
+    };
+  }
+
+  private mockWatchKind(url: string): "playlist" | "channel" | null {
+    if (!/^https?:\/\//i.test(url)) return null;
+    try {
+      const host = new URL(url).hostname.toLowerCase();
+      if (host !== "youtu.be" && !host.endsWith("youtube.com")) return null;
+    } catch {
+      return null;
+    }
+    if (/[?&]list=|\/playlist/.test(url)) return "playlist";
+    if (/\/(channel|c|user|@)/.test(url)) return "channel";
+    return null;
+  }
+
+  private mockClampMaxItems(value: unknown): number {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return 25;
+    return Math.min(100, Math.max(1, Math.round(number)));
+  }
+
+  async list_watchlist(): Promise<Envelope<WatchlistPayload>> {
+    await delay(60);
+    return ok(this.watchlistPayload());
+  }
+
+  async add_watch_item(payload: {
+    url: string;
+    label?: string;
+    max_items?: number;
+  }): Promise<Envelope<WatchItemPayload>> {
+    await delay(80);
+    const url = (payload.url ?? "").trim();
+    const kind = this.mockWatchKind(url);
+    if (!kind) {
+      return err("URL must be a YouTube playlist or channel link (for example https://www.youtube.com/playlist?list=... or https://www.youtube.com/@channel/videos)");
+    }
+    if (this.watchlist.some((item) => item.url.toLowerCase() === url.toLowerCase())) {
+      return err("This source is already on your watchlist");
+    }
+    const item: WatchItem = {
+      id: `wl-${Math.random().toString(16).slice(2, 10)}`,
+      label: (payload.label ?? "").trim() || url,
+      url,
+      kind,
+      max_items: this.mockClampMaxItems(payload.max_items ?? 25),
+      enabled: true,
+      last_checked_at: "",
+      last_new_count: 0,
+      dismissed_video_ids: [],
+      new_videos: [],
+    };
+    this.watchlist = [...this.watchlist, item];
+    this.log("OK", "watchlist", `Now watching: ${item.label}`);
+    this.emit("watchlist_updated", { reason: "add" });
+    return ok({ item: clone(item), ...this.watchlistPayload() });
+  }
+
+  async update_watch_item(
+    itemId: string,
+    patch: Partial<Pick<WatchItem, "label" | "url" | "kind" | "max_items" | "enabled">>,
+  ): Promise<Envelope<WatchItemPayload>> {
+    await delay(60);
+    const item = this.watchlist.find((entry) => entry.id === itemId);
+    if (!item) return err(`Unknown watch item: ${itemId}`);
+    if (patch.url !== undefined) {
+      const kind = this.mockWatchKind(patch.url.trim());
+      if (!kind) return err("URL must be a YouTube playlist or channel link");
+      item.url = patch.url.trim();
+      item.kind = kind;
+    }
+    if (patch.label !== undefined) item.label = patch.label.trim() || item.url;
+    if (patch.max_items !== undefined) item.max_items = this.mockClampMaxItems(patch.max_items);
+    if (patch.enabled !== undefined) item.enabled = Boolean(patch.enabled);
+    this.emit("watchlist_updated", { reason: "update" });
+    return ok({ item: clone(item), ...this.watchlistPayload() });
+  }
+
+  async delete_watch_item(itemId: string): Promise<Envelope<WatchlistPayload>> {
+    await delay(60);
+    if (!this.watchlist.some((item) => item.id === itemId)) {
+      return err(`Unknown watch item: ${itemId}`);
+    }
+    this.watchlist = this.watchlist.filter((item) => item.id !== itemId);
+    this.log("WARN", "watchlist", "Removed a watched source.");
+    this.emit("watchlist_updated", { reason: "delete" });
+    return ok(this.watchlistPayload());
+  }
+
+  async dismiss_watch_videos(
+    itemId: string,
+    videoIds: string[],
+  ): Promise<Envelope<WatchItemPayload>> {
+    await delay(60);
+    const item = this.watchlist.find((entry) => entry.id === itemId);
+    if (!item) return err(`Unknown watch item: ${itemId}`);
+    for (const id of videoIds) {
+      if (/^[A-Za-z0-9_-]{11}$/.test(id) && !item.dismissed_video_ids.includes(id)) {
+        item.dismissed_video_ids.push(id);
+      }
+    }
+    item.new_videos = item.new_videos.filter((v) => !item.dismissed_video_ids.includes(v.video_id));
+    item.last_new_count = item.new_videos.length;
+    this.emit("watchlist_updated", { reason: "dismiss" });
+    return ok({ item: clone(item), ...this.watchlistPayload() });
+  }
+
+  async sync_watchlist(itemId: string | null = null): Promise<Envelope<WatchSyncResult>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    await delay(420);
+    const targets = itemId
+      ? this.watchlist.filter((item) => item.id === itemId)
+      : this.watchlist.filter((item) => item.enabled);
+    if (itemId && targets.length === 0) return err(`Unknown watch item: ${itemId}`);
+    const results = targets.map((item) => {
+      const canned = item.kind === "playlist" ? DEMO_PLAYLIST_VIDEOS : DEMO_CHANNEL_VIDEOS;
+      const unseen = canned.filter(
+        (video) =>
+          !item.dismissed_video_ids.includes(video.video_id) &&
+          !item.new_videos.some((existing) => existing.video_id === video.video_id),
+      );
+      item.new_videos = [...item.new_videos, ...unseen];
+      item.last_new_count = item.new_videos.length;
+      item.last_checked_at = new Date().toISOString();
+      this.log("OK", "watchlist", `${item.label}: ${item.new_videos.length} new video(s).`);
+      return {
+        item_id: item.id,
+        ok: true,
+        error: "",
+        new_videos: clone(item.new_videos),
+        new_count: item.new_videos.length,
+        halted: false,
+      };
+    });
+    this.emit("watchlist_updated", { reason: "sync" });
+    return ok({ results, halted: false, ...this.watchlistPayload() });
+  }
+
   async update_ytdlp(): Promise<Envelope<{ started: boolean }>> {
     if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
     this.activeJob = "update";
@@ -904,6 +1217,15 @@ export class MockBridge implements Bridge {
 
   async open_external_url(url: string): Promise<Envelope<{ opened: boolean; url: string }>> {
     if (!/^https?:\/\//i.test(url)) return err(`Refusing non-http(s) URL: ${url}`);
+    if (/\s/.test(url)) return err(`Refusing unsafe URL: ${url}`);
+    try {
+      const parsed = new URL(url);
+      if (parsed.username || parsed.password) {
+        return err(`Refusing URL with embedded credentials: ${url}`);
+      }
+    } catch {
+      return err(`Refusing unsafe URL: ${url}`);
+    }
     window.open(url, "_blank", "noopener,noreferrer");
     return ok({ opened: true, url });
   }

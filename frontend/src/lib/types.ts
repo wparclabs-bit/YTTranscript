@@ -60,6 +60,74 @@ export type Config = {
   ai_export_pdf: boolean;
   ai_export_html: boolean;
   ai_overwrite_existing: boolean;
+  app_update_check_on_startup: boolean;
+  app_update_dismissed_version: string;
+  obsidian_vault_dir: string;
+  obsidian_subfolder: string;
+  obsidian_auto_export: boolean;
+  notion_parent_id: string;
+  notion_parent_type: "page" | "database";
+  notion_auto_export: boolean;
+  /** Write-only Notion token fields (v1.7.0 Stage 2): status/hint only, never the token. */
+  notion_token_status?: AiApiKeyStatus;
+  notion_token_hint?: string;
+};
+
+export type NotionParentType = "page" | "database";
+
+/** Payload for `test_notion_connection`; a transient token is never saved by testing. */
+export type NotionConnectionPayload = {
+  notion_parent_id?: string;
+  notion_parent_type?: NotionParentType;
+  parent_id?: string;
+  parent_type?: NotionParentType;
+  transient_notion_token?: string;
+};
+
+export type NotionConnectionResult = {
+  ok: boolean;
+  message: string;
+  status_code: number | null;
+  parent_id: string;
+  parent_type: NotionParentType;
+};
+
+export type NotionTokenResult = {
+  ok: boolean;
+  notion_token_status: AiApiKeyStatus;
+  notion_token_hint: string;
+  config: Config;
+};
+
+export type ObsidianExportResult = {
+  ok: boolean;
+  path: string | null;
+  message: string;
+  assets: string[];
+};
+
+export type NotionExportResult = {
+  ok: boolean;
+  page_id: string;
+  page_url: string;
+  url: string;
+  message: string;
+  status_code: number | null;
+  blocks_count: number;
+};
+
+export type AppUpdateStatus = "up_to_date" | "update_available" | "error";
+
+/** Structured app-update check result (mirrors `updater.AppUpdateResult`). */
+export type AppUpdateResult = {
+  status: AppUpdateStatus;
+  current_version: string;
+  latest_version: string;
+  release_url: string;
+  release_notes_excerpt: string;
+  published_at: string;
+  checked_at: string;
+  message: string;
 };
 
 export type Preset = {
@@ -98,6 +166,55 @@ export type Bootstrap = {
   archive_count: number;
   active_job: string | null;
   output_dir: string;
+  watchlist?: WatchItem[];
+  watchlist_new_count?: number;
+};
+
+/** One unseen video discovered on a watched source (metadata only). */
+export type WatchVideo = {
+  video_id: string;
+  title: string;
+  url: string;
+  channel: string;
+  duration_sec: number | null;
+  upload_date: string;
+};
+
+export type WatchItemKind = "playlist" | "channel";
+
+/** A watched playlist/channel plus its cached unseen new videos. */
+export type WatchItem = {
+  id: string;
+  label: string;
+  url: string;
+  kind: WatchItemKind;
+  max_items: number;
+  enabled: boolean;
+  last_checked_at: string;
+  last_new_count: number;
+  dismissed_video_ids: string[];
+  new_videos: WatchVideo[];
+};
+
+export type WatchlistPayload = {
+  items: WatchItem[];
+  new_count: number;
+};
+
+export type WatchItemPayload = WatchlistPayload & { item: WatchItem };
+
+export type WatchCheckResult = {
+  item_id: string;
+  ok: boolean;
+  error: string;
+  new_videos: WatchVideo[];
+  new_count: number;
+  halted: boolean;
+};
+
+export type WatchSyncResult = WatchlistPayload & {
+  results: WatchCheckResult[];
+  halted: boolean;
 };
 
 export type TranscriptItem = {
@@ -328,6 +445,34 @@ export type Bridge = {
     profileId: string,
     model: string,
   ): Promise<Envelope<{ recent_models: AiRecentModel[]; config: Config }>>;
+  check_app_update(force?: boolean): Promise<Envelope<AppUpdateResult>>;
+  dismiss_app_update(
+    version: string,
+  ): Promise<Envelope<{ dismissed_version: string; config: Config }>>;
+  pick_obsidian_vault_dir(): Promise<Envelope<{ path: string | null }>>;
+  export_summary_to_obsidian(mdPath: string): Promise<Envelope<ObsidianExportResult>>;
+  set_notion_token(token: string): Promise<Envelope<NotionTokenResult>>;
+  clear_notion_token(): Promise<Envelope<NotionTokenResult>>;
+  test_notion_connection(
+    payload: NotionConnectionPayload,
+  ): Promise<Envelope<NotionConnectionResult>>;
+  export_summary_to_notion(mdPath: string): Promise<Envelope<NotionExportResult>>;
+  list_watchlist(): Promise<Envelope<WatchlistPayload>>;
+  add_watch_item(payload: {
+    url: string;
+    label?: string;
+    max_items?: number;
+  }): Promise<Envelope<WatchItemPayload>>;
+  update_watch_item(
+    itemId: string,
+    patch: Partial<Pick<WatchItem, "label" | "url" | "kind" | "max_items" | "enabled">>,
+  ): Promise<Envelope<WatchItemPayload>>;
+  delete_watch_item(itemId: string): Promise<Envelope<WatchlistPayload>>;
+  dismiss_watch_videos(
+    itemId: string,
+    videoIds: string[],
+  ): Promise<Envelope<WatchItemPayload>>;
+  sync_watchlist(itemId?: string | null): Promise<Envelope<WatchSyncResult>>;
   update_ytdlp(): Promise<Envelope<{ started: boolean }>>;
   clear_archive(): Promise<Envelope<{ archive_count: number }>>;
   open_output_folder(): Promise<Envelope<{ path: string }>>;
@@ -347,5 +492,5 @@ export type Bridge = {
   readonly mode: "real" | "mock";
 };
 
-export type ViewId = "batch" | "pipeline" | "document" | "manual";
-export type SettingsSection = "ai" | "transcription" | "presets" | "engine";
+export type ViewId = "batch" | "pipeline" | "document" | "manual" | "watchlist";
+export type SettingsSection = "ai" | "transcription" | "presets" | "engine" | "exports";

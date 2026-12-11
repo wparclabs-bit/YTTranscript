@@ -5,6 +5,82 @@
 > historical. For the next milestone start from the deferred backlog in
 > [`../ROADMAP.md`](../ROADMAP.md) and the current state in [`PROGRESS.md`](PROGRESS.md).
 
+---
+
+## v1.7.0 checkpoint — RELEASED (2026-12-11, current)
+
+- **Branch:** `feat/v1.7.0-workflow-suite` (from clean `main` @ `9be7551`, v1.6.0).
+  Checkpoint commits: Stage 1 (`1af1c4f` ADR 0010 + plan + in-app update
+  checker), Stage 2 (`bcd16cf` Obsidian/Notion exporters), Stage 3
+  (`47e7e84` watched channels/playlists sync), then the release chain:
+  version bump to `1.7.0`, portable ZIP (77,058,977 B, SHA-256
+  `8877c0124e17e655920f05d672e34ffc52cda595ca644fc1985f352bc57f69f3`),
+  `--no-ff` merge to `main`, annotated tag `v1.7.0` on the merge commit.
+  **Push of `main` + tag pending explicit approval.** Manual Windows QA
+  (checklist below) was approved before release.
+- **Plan/ADR:** [`V1_7_IMPLEMENTATION_PLAN.md`](V1_7_IMPLEMENTATION_PLAN.md) ·
+  [`adr/0010-v17-workflow-suite-updates-export-watchlist.md`](adr/0010-v17-workflow-suite-updates-export-watchlist.md) ·
+  [`../ROADMAP.md`](../ROADMAP.md) §v1.7.0 · [`PROGRESS.md`](PROGRESS.md) top entry ·
+  [`ARCHITECTURE.md`](ARCHITECTURE.md) §§10–12.
+- **Stage 1 — In-App Update Checker:** GitHub Releases check in
+  `src/updater.py` (`check_for_app_update`, `(5, 10)` timeout, never raises/
+  logs/downloads; yt-dlp updater byte-identical), config keys
+  `app_update_check_on_startup`/`app_update_dismissed_version`, bridge
+  `check_app_update`/`dismiss_app_update`, Settings → Engine card +
+  dismissible pill + Rail pill. **471/471**.
+- **Stage 2 — Obsidian & Notion Export:** `src/obsidian_exporter.py` (YAML
+  frontmatter + asset copy into `<vault>/<subfolder>/assets/`),
+  `src/notion_exporter.py` (Notion REST via `requests` only, markdown →
+  blocks with 2000-char/100-block limits, `test_notion_connection`); 6 config
+  keys (30 schema, safe payload 32); Notion token write-only DPAPI
+  `integration:notion` (status/hint only, never `config.json`, no Show/Hide);
+  bridge exports synchronous under the `summary` lock; warn-only auto-export;
+  Settings → Exports + Studio actions. **502/502**; sentinel tokens proven
+  absent from every payload/event/config in tests.
+- **Stage 3 — Watched Channels & Playlists Sync:** new
+  `src/watchlist_manager.py` (atomic `data/watchlist.json`, gitignored +
+  ZIP-excluded beside `secrets.dat`; CRUD, kind detection, `max_items`
+  1–100 clamp, corrupt-file fallback, per-item `dismissed_video_ids` +
+  cached `new_videos`); `ytdlp_engine.list_watch_source` (metadata-only
+  `--flat-playlist --dump-single-json --playlist-end N`, configured cookies
+  honored so private/unlisted sources work, `parse_flat_playlist` for
+  playlist + channel payloads); bridge `list_watchlist`/`add_watch_item`/
+  `update_watch_item`/`delete_watch_item`/`dismiss_watch_videos`/
+  `sync_watchlist(item_id?)`, state in `get_bootstrap()`, `watchlist_updated`
+  events; sync is sequential under the `sync` job lock, diffs against
+  `data/archive.txt` + dismissed, halts on HTTP 429. Frontend Watchlist view
+  + Rail badge (`Selected: X / 10 max per batch`; unselected videos stay
+  listed; downloads reuse `start_download_batch`). **531/531** tests,
+  typecheck/build PASS, real smoke `mode:"real", ready:true, version:"1.6.0",
+  configKeys:32, errors:[]`, no `error.log`, no `data/watchlist.json`
+  created by bootstrap.
+
+### Manual Windows QA checklist (v1.7.0 — APPROVED 2026-12-11, release executed)
+
+1. Launch dev app + frozen-style run: bootstrap clean, `errors:[]`, no
+   `error.log`; Light/Dark both render.
+2. **Update checker:** Settings → Engine → Check for Updates (online +
+   offline); startup pill appears only for a newer undismissed version.
+3. **Exports:** pick an Obsidian vault, export a summary (frontmatter +
+   `assets/`); set a Notion token (status/hint only), Test Connection,
+   export a page; confirm the token appears nowhere in `config.json`,
+   logs, or the UI.
+4. **Watchlist:** add a public playlist + a channel; Check / Check All;
+   with a cookies file configured, check a private/unlisted playlist
+   (e.g. Watch Later); verify already-downloaded videos are absent;
+   select >10 new videos (checkboxes lock at the cap), download a subset
+   (batch pipeline runs, unselected stay listed), Mark as Seen, enable
+   toggle respected by Check All, Rail badge counts match; remove a source.
+5. `?demo=watchlist` in browser mock mode renders the seeded watchlist.
+6. Release (done, mirroring the v1.6.0 chain): version bump `1.6.0 → 1.7.0`
+   in all version-bearing files (`c862f1e`), mandatory release chain
+   (frontend build → PyInstaller → `package_portable.py` → clean-room frozen
+   smoke `version:"1.7.0"`, `errors:[]`, no `error.log`), ZIP size + SHA-256
+   recorded in `CHANGELOG.md`, `--no-ff` merge + annotated tag `v1.7.0`.
+   Remaining: `git push origin main` + `git push origin v1.7.0` (approval).
+
+---
+
 **Audience:** a fresh agent with no memory of the previous sessions.
 **Purpose:** get you from zero to a correct first commit on the v1.5.0 milestone without
 re-litigating v1.4.0 or repeating work.

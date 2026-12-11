@@ -28,11 +28,14 @@ import flowchart_render
 import flowchart_spec
 import html_exporter
 import library_index
+import notion_exporter
+import obsidian_exporter
 import pdf_exporter
 import prompt_manager
 import secret_vault
 import summarizer
 import updater
+import watchlist_manager
 import ytdlp_engine as engine
 from caption_parser import build_paragraphs, parse_caption_file
 from config_manager import (
@@ -57,6 +60,7 @@ from exporters import (
 )
 from orchestration import (
     JobController,
+    auto_export_after_summary,
     effective_custom_prompt,
     post_download_window,
     run_post_download_ai,
@@ -72,6 +76,9 @@ STAGE_LABELS = {
     "exporting_pdf": "Exporting PDF",
     "exporting_html": "Exporting HTML",
     "exporting_bundle": "Exporting bundle",
+    "exporting_obsidian": "Exporting to Obsidian",
+    "exporting_notion": "Exporting to Notion",
+    "syncing_watchlist": "Checking watched sources",
     "cooldown": "Anti-429 cooldown",
     "done": "Done",
     "cancelled": "Cancelled",
@@ -84,7 +91,7 @@ SVG_ROOT_SIZE_RE = re.compile(r'<svg\b[^>]*\bwidth="([0-9.]+)"[^>]*\bheight="([0
 class UiBridge:
     """JS-facing API object passed to ``webview.create_window(js_api=...)``."""
 
-    VERSION = "1.6.0"
+    VERSION = "1.7.0"
 
     def __init__(
         self,
@@ -106,6 +113,11 @@ class UiBridge:
             legacy_key = str(dict(config).get("ai_api_key") or "").strip()
             if legacy_key:
                 self._transient_secrets.add(legacy_key)
+            notion_key = str(
+                dict(config).get("notion_token") or dict(config).get("notion_api_key") or ""
+            ).strip()
+            if notion_key:
+                self._transient_secrets.add(notion_key)
             self.config: dict[str, Any] = normalize_config(dict(config))[0]
         else:
             self.config = load_config()[0]
@@ -165,10 +177,25 @@ class UiBridge:
         safe["api_key_hint"] = hint if status == "configured" else ""
         return safe
 
+    def _notion_token_fields(self) -> tuple[str, str]:
+        """Write-only Notion token status/hint (never the token itself)."""
+        try:
+            status, hint = secret_vault.get_status_and_hint(notion_exporter.NOTION_VAULT_KEY)
+        except Exception:
+            return "missing", ""
+        if status == "locked_other_pc":
+            return status, ""  # write-only contract: no hint for locked entries
+        return status, hint if status == "configured" else ""
+
     def _safe_config(self, config: dict[str, Any] | None = None) -> dict[str, Any]:
         safe = normalize_config(dict(config or self.config))[0]
         safe.pop("ai_api_key", None)
+        safe.pop("notion_token", None)
+        safe.pop("notion_api_key", None)
         safe["ai_profiles"] = [self._safe_profile(p) for p in safe.get("ai_profiles") or []]
+        status, hint = self._notion_token_fields()
+        safe["notion_token_status"] = status
+        safe["notion_token_hint"] = hint
         return safe
 
     def _persist_config(self) -> dict[str, Any]:
@@ -322,6 +349,10 @@ class UiBridge:
             version = updater.local_version()
         except Exception as exc:
             version = f"unavailable ({self._scrub(exc)})"
+        try:
+            watchlist_items = watchlist_manager.load_watchlist()["items"]
+        except Exception:
+            watchlist_items = []
         return self._ok({
             "version": self.VERSION,
             "ytdlp_version": version,
@@ -330,6 +361,8 @@ class UiBridge:
             "archive_count": len(read_archive()),
             "active_job": self.job_controller.active_job,
             "output_dir": str(resolve_output_dir(self.config)),
+            "watchlist": watchlist_items,
+            "watchlist_new_count": watchlist_manager.unseen_new_count(watchlist_items),
         })
 
     def save_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
@@ -340,9 +373,18 @@ class UiBridge:
             # Write-only contract: a stray legacy key in a patch is migrated
             # to the vault for the active profile and never echoed back.
             legacy_key = str(patch.pop("ai_api_key", "") or "")
+            # Notion tokens are never part of settings: a stray field is
+            # dropped (scrubbed as transient) and never persisted or echoed.
+            stray_notion = str(
+                patch.pop("notion_token", "") or patch.pop("notion_api_key", "") or ""
+            )
+            if stray_notion.strip():
+                self._transient_secrets.add(stray_notion)
             merged = dict(self.config)
             merged.update(patch)
             merged.pop("ai_api_key", None)
+            merged.pop("notion_token", None)
+            merged.pop("notion_api_key", None)
             saved = save_config(merged)
             self.config = dict(saved)
             if legacy_key.strip():
@@ -931,6 +973,16 @@ class UiBridge:
                             "WARN", "html",
                             getattr(exported, "message", "HTML export failed"),
                         )
+                if getattr(result, "status", "") == "success" and summary_path:
+                    # Optional Obsidian/Notion auto-export (Stage 2): failures
+                    # warn only and never fail a successful summary.
+                    auto_export_after_summary(
+                        Path(summary_path), config,
+                        log_cb=lambda msg: self._log(
+                            "WARN" if str(msg).startswith("[WARN]") else "export",
+                            "export", msg,
+                        ),
+                    )
             if counts.get("success", 0) > 0:
                 selection = ai_selection or self._current_selection(config)
                 self._record_recent_model(selection[0], selection[1])
@@ -1448,6 +1500,290 @@ class UiBridge:
         except Exception as exc:
             return self._err(exc)
 
+    # -- App update checker (v1.7.0 Stage 1, ADR 0010) -----------------------
+    # Read-only GitHub Releases check: no job lock (writes nothing, conflicts
+    # with no job), bounded (5, 10) timeout in updater, never raises, never
+    # logs. ``force`` is accepted for the manual Settings button; Stage 1
+    # keeps no cache, so every call is a fresh check.
+    def check_app_update(self, force: bool = False) -> dict[str, Any]:  # noqa: ARG002
+        try:
+            if isinstance(force, dict):
+                force = force.get("force", False)
+            result = updater.check_for_app_update(self.VERSION)
+            data = result.to_dict() if hasattr(result, "to_dict") else dict(result)
+            return self._ok(self._sanitize_payload(data))
+        except Exception as exc:
+            return self._err(exc)
+
+    def dismiss_app_update(self, version: str) -> dict[str, Any]:
+        try:
+            dismissed = str(version or "").strip()
+            if not dismissed:
+                return self._err("Version is required to dismiss an update")
+            self.config["app_update_dismissed_version"] = dismissed
+            saved = self._persist_config()
+            return self._ok({
+                "dismissed_version": str(saved.get("app_update_dismissed_version") or dismissed),
+                "config": self._safe_config(saved),
+            })
+        except Exception as exc:
+            return self._err(exc)
+
+    # -- Obsidian & Notion exports (v1.7.0 Stage 2, ADR 0010) ----------------
+    # The Notion Integration Token lives ONLY in the DPAPI vault under
+    # ``integration:notion``. It is write-only: set/clear accept a transient
+    # value from the UI, and every payload back carries only
+    # ``notion_token_status`` / ``notion_token_hint`` (4-char prefix + bullets).
+    # Exports run synchronously under the single-job lock so the caller gets
+    # the structured result (Obsidian path / Notion page URL) immediately.
+    def set_notion_token(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            token = ""
+            if args and isinstance(args[0], dict):
+                payload = dict(args[0])
+                token = str(
+                    payload.get("token") or payload.get("notion_token")
+                    or payload.get("transient_notion_token") or payload.get("api_key") or ""
+                )
+            elif args:
+                token = str(args[0] or "")
+            token = str(
+                kwargs.get("token") or kwargs.get("notion_token")
+                or kwargs.get("transient_notion_token") or token or ""
+            )
+            if token.strip():
+                self._transient_secrets.add(token)
+                secret_vault.set_secret(notion_exporter.NOTION_VAULT_KEY, token)
+            else:
+                secret_vault.clear_secret(notion_exporter.NOTION_VAULT_KEY)
+            self._refresh_secret_cache()
+            status, hint = self._notion_token_fields()
+            return self._ok({
+                "ok": True,
+                "notion_token_status": status,
+                "notion_token_hint": hint,
+                "config": self._safe_config(),
+            })
+        except Exception as exc:
+            return self._err(exc)
+
+    def clear_notion_token(self) -> dict[str, Any]:
+        try:
+            secret_vault.clear_secret(notion_exporter.NOTION_VAULT_KEY)
+            self._refresh_secret_cache()
+            status, hint = self._notion_token_fields()
+            return self._ok({
+                "ok": True,
+                "notion_token_status": status,
+                "notion_token_hint": hint,
+                "config": self._safe_config(),
+            })
+        except Exception as exc:
+            return self._err(exc)
+
+    def test_notion_connection(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        if self.job_controller.is_active():
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        try:
+            payload = self._payload_from(args, kwargs)
+            parent_id = str(
+                payload.get("notion_parent_id") or payload.get("parent_id")
+                or kwargs.get("notion_parent_id") or kwargs.get("parent_id")
+                or self.config.get("notion_parent_id") or ""
+            )
+            parent_type = str(
+                payload.get("notion_parent_type") or payload.get("parent_type")
+                or kwargs.get("notion_parent_type") or kwargs.get("parent_type")
+                or self.config.get("notion_parent_type") or "page"
+            )
+            transient = str(
+                payload.get("transient_notion_token") or payload.get("notion_token")
+                or payload.get("token") or kwargs.get("transient_notion_token")
+                or kwargs.get("notion_token") or kwargs.get("token") or ""
+            )
+            if transient.strip():
+                self._transient_secrets.add(transient)
+            result = notion_exporter.test_notion_connection(
+                parent_id, parent_type, transient, config=self.config
+            )
+            return self._ok({
+                "ok": bool(result.ok),
+                "message": self._scrub(result.message, transient or None),
+                "status_code": result.status_code,
+                "parent_id": result.parent_id,
+                "parent_type": result.parent_type,
+            })
+        except Exception as exc:
+            return self._err(exc)
+
+    def pick_obsidian_vault_dir(self) -> dict[str, Any]:
+        try:
+            selected = self._dialog("obsidian_vault", folder=True)
+            path = self._first(selected)
+            if path:
+                resolved = Path(path).resolve()
+                self._allowed_read_roots.add(resolved)
+                return self._ok({"path": str(resolved)})
+            return self._ok({"path": None})
+        except Exception as exc:
+            return self._err(exc)
+
+    def _validate_summary_source(self, summary_path: str) -> Path:
+        """Read-validate a summary against the library roots (traversal guard)."""
+        library_index.read_document(
+            summary_path, config=self.config, allowed_roots=self._allowed_read_roots
+        )
+        return Path(summary_path).resolve()
+
+    def export_summary_to_obsidian(self, summary_path: str) -> dict[str, Any]:
+        """Export one summary to the configured Obsidian vault (job-locked)."""
+        if not self.job_controller.try_acquire("summary"):
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        try:
+            path = self._validate_summary_source(summary_path)
+            vault = str(self.config.get("obsidian_vault_dir") or "").strip()
+            if vault:
+                try:
+                    self._allowed_read_roots.add(Path(vault).resolve())
+                except Exception:
+                    pass
+            self._stage("summary", "exporting_obsidian", total=1, active_index=1,
+                        current_title=path.stem, progress=0.0)
+            result = obsidian_exporter.export_summary_to_obsidian(path, config=self.config)
+            if not result.ok:
+                self._log("WARN", "obsidian", result.message)
+                self._stage("summary", "error", status="error", total=1,
+                            active_index=1, current_title=path.stem, progress=0.0)
+                return self._err(result.message)
+            self._log("OK", "obsidian", f"Obsidian exported: {result.path}")
+            extra = self._result_location([result.path])
+            self._stage("summary", "done", status="done", total=1,
+                        active_index=1, current_title=path.stem, progress=1.0, **extra)
+            self.emit("library_updated", {"reason": "obsidian"})
+            return self._ok(result.to_dict())
+        except Exception as exc:
+            return self._err(exc)
+        finally:
+            self.job_controller.release("summary")
+
+    def export_summary_to_notion(self, summary_path: str) -> dict[str, Any]:
+        """Export one summary as a Notion page (job-locked, token from vault)."""
+        if not self.job_controller.try_acquire("summary"):
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        try:
+            path = self._validate_summary_source(summary_path)
+            self._refresh_secret_cache()
+            self._stage("summary", "exporting_notion", total=1, active_index=1,
+                        current_title=path.stem, progress=0.0)
+            result = notion_exporter.export_summary_to_notion(path, config=self.config)
+            if not result.ok:
+                message = self._scrub(result.message)
+                self._log("WARN", "notion", message)
+                self._stage("summary", "error", status="error", total=1,
+                            active_index=1, current_title=path.stem, progress=0.0)
+                return self._err(message)
+            self._log("OK", "notion", f"Notion page created: {result.page_url}")
+            self._stage("summary", "done", status="done", total=1,
+                        active_index=1, current_title=path.stem, progress=1.0)
+            self.emit("library_updated", {"reason": "notion"})
+            return self._ok(result.to_dict())
+        except Exception as exc:
+            return self._err(exc)
+        finally:
+            self.job_controller.release("summary")
+
+    # -- Watched channels & playlists sync (v1.7.0 Stage 3, ADR 0010 §3) -----
+    # State lives in data/watchlist.json via watchlist_manager. Sync is
+    # metadata-only (--flat-playlist) under the single-job lock and honors
+    # the configured cookies file; downloads reuse start_download_batch.
+
+    def _watchlist_payload(self) -> dict[str, Any]:
+        items = watchlist_manager.load_watchlist()["items"]
+        return {
+            "items": items,
+            "new_count": watchlist_manager.unseen_new_count(items),
+        }
+
+    def list_watchlist(self) -> dict[str, Any]:
+        try:
+            return self._ok(self._watchlist_payload())
+        except Exception as exc:
+            return self._err(exc)
+
+    def add_watch_item(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        try:
+            item = watchlist_manager.add_watch_item(payload if isinstance(payload, dict) else {})
+            self.emit("watchlist_updated", {"reason": "add"})
+            return self._ok({"item": item, **self._watchlist_payload()})
+        except Exception as exc:
+            return self._err(exc)
+
+    def update_watch_item(self, item_id: str, patch: dict[str, Any] | None = None) -> dict[str, Any]:
+        try:
+            item = watchlist_manager.update_watch_item(
+                str(item_id or ""), patch if isinstance(patch, dict) else {}
+            )
+            if item is None:
+                return self._err(f"Unknown watch item: {item_id}")
+            self.emit("watchlist_updated", {"reason": "update"})
+            return self._ok({"item": item, **self._watchlist_payload()})
+        except Exception as exc:
+            return self._err(exc)
+
+    def delete_watch_item(self, item_id: str) -> dict[str, Any]:
+        try:
+            if not watchlist_manager.delete_watch_item(str(item_id or "")):
+                return self._err(f"Unknown watch item: {item_id}")
+            self.emit("watchlist_updated", {"reason": "delete"})
+            return self._ok(self._watchlist_payload())
+        except Exception as exc:
+            return self._err(exc)
+
+    def dismiss_watch_videos(self, item_id: str, video_ids: list[str] | None = None) -> dict[str, Any]:
+        try:
+            item = watchlist_manager.dismiss_watch_videos(
+                str(item_id or ""), video_ids if isinstance(video_ids, list) else []
+            )
+            if item is None:
+                return self._err(f"Unknown watch item: {item_id}")
+            self.emit("watchlist_updated", {"reason": "dismiss"})
+            return self._ok({"item": item, **self._watchlist_payload()})
+        except Exception as exc:
+            return self._err(exc)
+
+    def sync_watchlist(self, item_id: str | None = None) -> dict[str, Any]:
+        """Check one watched source (or every enabled source) for new videos."""
+        if not self.job_controller.try_acquire("sync"):
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        try:
+            cookies_path = str(self.config.get("cookies_path") or "")
+            wanted = str(item_id or "").strip()
+            self._stage("sync", "syncing_watchlist", total=1, active_index=1, progress=0.0)
+            if wanted:
+                results = [
+                    watchlist_manager.check_watch_item(wanted, cookies_path=cookies_path)
+                ]
+            else:
+                results = watchlist_manager.check_all_watch_items(cookies_path=cookies_path)
+            halted = any(result.get("halted") for result in results)
+            for result in results:
+                if not result.get("ok"):
+                    self._log("WARN", "watchlist", f"{result['item_id']}: {result['error']}")
+            if halted:
+                self._stage("sync", "error", status="error", total=1, active_index=1, progress=0.0)
+            else:
+                self._stage("sync", "done", status="done", total=1, active_index=1, progress=1.0)
+            self.emit("watchlist_updated", {"reason": "sync"})
+            return self._ok({
+                "results": results,
+                "halted": halted,
+                **self._watchlist_payload(),
+            })
+        except Exception as exc:
+            return self._err(exc)
+        finally:
+            self.job_controller.release("sync")
+
     def update_ytdlp(self) -> dict[str, Any]:
         if not self.job_controller.try_acquire("update"):
             return self._err(f"Another job is active ({self.job_controller.active_job})")
@@ -1572,12 +1908,30 @@ class UiBridge:
             return self._err(exc)
 
     def open_external_url(self, url: str) -> dict[str, Any]:
-        """Open only http(s) links in the default browser, never inside WebView2."""
+        """Open only safe http(s) links in the default browser, never in WebView2.
+
+        Generic by contract (library source links and Markdown links). The
+        app-update flow only ever passes a ``release_url`` already validated
+        against the GitHub repo allowlist in ``updater`` (ADR 0010 §1).
+        """
         try:
-            candidate = str(url or "").strip()
+            raw = str(url or "")
+            candidate = raw.strip()
+            if (
+                not candidate
+                or raw != candidate
+                or any(ch.isspace() or ord(ch) < 0x20 for ch in candidate)
+            ):
+                return self._err(f"Refusing unsafe URL: {candidate}")
             parsed = urlparse(candidate)
             if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
                 return self._err(f"Refusing non-http(s) URL: {candidate}")
+            if parsed.username or parsed.password:
+                return self._err(f"Refusing URL with embedded credentials: {candidate}")
+            try:
+                parsed.port
+            except ValueError:
+                return self._err(f"Refusing URL with an invalid port: {candidate}")
             opened = webbrowser.open(candidate)
             return self._ok({"opened": bool(opened), "url": candidate})
         except Exception as exc:

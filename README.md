@@ -1,10 +1,10 @@
-# YTTranscript v1.6 — Portable YouTube Transcript & AI Summary Studio
+# YTTranscript v1.7 — Portable YouTube Transcript & AI Summary Studio
 
 A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with optional PDF and HTML exports. v1.5 adds the **Editorial HTML Reader** (one self-contained, offline `.html` per summary with inline vector diagrams, a collapsible TOC, copy buttons and a light/dark toggle), **one-call batch diagram rendering** in the Studio, a unified Export menu with a `.md` + `.html` + `.pdf` bundle, and the five v1.4.0 diagram polish fixes. v1.4 completed the **Editorial Diagram Suite**: 18 diagram skills across six families, rendered as deterministic offline vector SVG in the Studio and as vector-native PDFs (0 raster images, selectable text), while the saved `.md` stays portable Mermaid. The dedicated Editorial Flowchart preset keeps its validated `yt-flowchart-json` path and zero-plugin Obsidian hybrid `.md`. The PyWebView + React Studio (warm editorial Dark/Light themes) and the portable backend are unchanged. Everything stays inside one folder you can copy, move, or share.
 
-> **Release status - v1.6.0.** Multi-provider AI profiles (OpenAI-compatible incl. NVIDIA NIM, Anthropic, Gemini), Saved & Recent Models with a one-click Quick Switcher, and API keys encrypted at rest in a Windows DPAPI vault (write-only; see §5). v1.5.1 shipped on `main` (merge `560cc89`, annotated tag `v1.5.1`); v1.5.0, v1.4.0, v1.3.2, v1.3.1 and v1.3.0 shipped earlier; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
+> **Release status - v1.7.0.** The workflow suite: an in-app update checker (GitHub Releases, never auto-installs), Obsidian & Notion export (Notion token only in the DPAPI vault, write-only), and watched channels/playlists sync (`data/watchlist.json`, metadata-only checks, downloads reuse the batch pipeline). v1.6.0 shipped on `main` (merge `b1a15d3`, annotated tag `v1.6.0`); v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1 and v1.3.0 shipped earlier; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
-> **Roadmap:** the deferred backlog is in [`ROADMAP.md`](ROADMAP.md). The shipped module map and data flow are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); decisions are in [`docs/adr/`](docs/adr/) (0009 covers multi-provider + DPAPI vault).
+> **Roadmap:** the deferred backlog is in [`ROADMAP.md`](ROADMAP.md). The shipped module map and data flow are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); decisions are in [`docs/adr/`](docs/adr/) (0010 covers the v1.7.0 workflow suite; 0009 covers multi-provider + DPAPI vault).
 
 ### v1.3 highlights
 
@@ -12,6 +12,12 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 - **Document Studio upgrades:** live theme-synced SVG cards, **Fit / 100%** zoom, **Copy JSON**, **Export SVG**, and self-contained **Export HTML** alongside the existing PDF export.
 - **Direct vector PDF:** SVG → PDF without rasterization, automatic A4 Portrait/Landscape sizing, one page per diagram (≈200 KB for a 9-node diagram, text selectable).
 - **Obsidian without plugins:** each summary is one hybrid `.md` with a deterministic Mermaid preview above a collapsed `yt-flowchart-json` source; the Studio shows only the live vector viewer.
+
+### v1.7.0 highlights
+
+- **In-app update checker:** optional startup check against GitHub Releases (Settings → Engine → **Check for Updates** for a manual check) with release notes and a dismissible "new version available" pill. It never downloads or installs anything — the existing SHA-256-verified `yt-dlp.exe` updater is unchanged.
+- **Obsidian & Notion export:** one-click **Export to Obsidian** writes a vault-ready Markdown note with YAML frontmatter plus its local images under `assets/`; **Export to Notion** creates a page from the summary via the Notion API. Both live in Settings → **Exports** with optional auto-export after each summary. The Notion integration token is stored only in the DPAPI vault (`data/secrets.dat`), write-only — it never appears in `config.json`, the UI, or logs.
+- **Watchlist sync:** watch YouTube playlists and channels (Rail → **Watchlist**), hit **Check** or **Check All** to discover new uploads with a metadata-only scan (your configured cookies file is honored, so private/unlisted playlists work), then select up to your batch cap — e.g. `Selected: 3 / 10 max per batch` — and **Download & Summarize Selected**, or **Mark as Seen** to dismiss without downloading. Already-downloaded and dismissed videos never reappear as new, and the Rail badge counts unseen videos across restarts. Watched sources live in `data/watchlist.json` (portable, never committed or shipped in the ZIP).
 
 ### v1.6.0 highlights
 
@@ -52,7 +58,7 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 
 ## 1. Quick start
 
-1. Extract **`YTTranscript-v1.6.0-Portable-win64.zip`** anywhere (local disk or USB drive).
+1. Extract **`YTTranscript-v1.7.0-Portable-win64.zip`** anywhere (local disk or USB drive).
 2. Use the folder containing `_internal\`, `bin\`, `data\`, `Output\`, `assets\`, and `README.md`. Do **not** run the `.exe` from a `build\` folder — that is a PyInstaller intermediate and will fail with `python312.dll` errors.
 3. Double-click **`YTTranscript.exe`**. On first launch, `data/config.json`, `data/prompts.json`, and `data/archive.txt` are created from safe defaults; `data/webview/` holds the portable WebView2 profile. No API key is ever shipped.
 4. Windows SmartScreen may warn about an unsigned portable executable: **More info → Run anyway**.
@@ -185,11 +191,11 @@ py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec
 py -3.12 scripts/package_portable.py
 ```
 
-The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.6.0-Portable-win64.zip`** without touching the v1.5.1/v1.5.0/v1.4.0/v1.3.2/v1.3.1/v1.3.0/v1.2.1/v1.2/v1.1 ZIPs.
+The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.7.0-Portable-win64.zip`** without touching the v1.6.0/v1.5.1/v1.5.0/v1.4.0/v1.3.2/v1.3.1/v1.3.0/v1.2.1/v1.2/v1.1 ZIPs.
 
-Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.6.0: **444/444 PASS**). Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. The GitHub Actions `release.yml` workflow builds and publishes the portable ZIP from each `v*` tag.
+Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.7.0: **531/531 PASS**). Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. The GitHub Actions `release.yml` workflow builds and publishes the portable ZIP from each `v*` tag.
 
-**Where is v1.6.0?** The current release line; the tag-triggered workflow produces `YTTranscript-v1.6.0-Portable-win64.zip`. The local artifact's checksum is in [`CHANGELOG.md`](CHANGELOG.md). The v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 tags and their ZIPs remain untouched.
+**Where is v1.7.0?** The current release line; the tag-triggered workflow produces `YTTranscript-v1.7.0-Portable-win64.zip`. The local artifact's checksum is in [`CHANGELOG.md`](CHANGELOG.md). The v1.6.0, v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 tags and their ZIPs remain untouched.
 
 ---
 

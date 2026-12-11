@@ -17,6 +17,8 @@ data/temp/
 data/error.log
 error.log
 data/archive.txt
+data/watchlist.json
+watchlist.json
 data/webview/
 
 # Local secrets: API keys, user-edited prompts and personal settings must never be committed

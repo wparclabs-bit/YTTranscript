@@ -1,5 +1,6 @@
 import {
   AudioLines,
+  Download,
   FileDown,
   FileText,
   FolderOpen,
@@ -8,6 +9,7 @@ import {
   PauseCircle,
   PlayCircle,
   Plus,
+  Rss,
   Search,
   Settings,
   Sun,
@@ -30,9 +32,13 @@ type RailProps = {
   channel: string;
   theme: Theme;
   thumbnails: Record<string, string | null>;
+  appUpdateVersion?: string | null;
+  watchlistNewCount?: number;
+  onOpenAppUpdate?: () => void;
   onSelect: (item: LibraryItem) => void;
   onNewBatch: () => void;
   onManual: () => void;
+  onWatchlist: () => void;
   onOpenPipeline: () => void;
   onQueryChange: (value: string) => void;
   onChannelChange: (value: string) => void;
@@ -74,9 +80,13 @@ export function Rail({
   channel,
   theme,
   thumbnails,
+  appUpdateVersion,
+  watchlistNewCount = 0,
+  onOpenAppUpdate,
   onSelect,
   onNewBatch,
   onManual,
+  onWatchlist,
   onOpenPipeline,
   onQueryChange,
   onChannelChange,
@@ -128,6 +138,17 @@ export function Rail({
           <div className="truncate font-mono text-[10.5px] text-muted">
             yt-dlp {bootstrap?.ytdlp_version ?? "…"}
           </div>
+          {appUpdateVersion ? (
+            <button
+              type="button"
+              onClick={onOpenAppUpdate}
+              aria-label={`Update available: version ${appUpdateVersion}. Open App Updates in Settings.`}
+              className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent transition-colors duration-150 hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+            >
+              <Download className="h-3.5 w-3.5 shrink-0" />
+              v{appUpdateVersion} available
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -153,6 +174,27 @@ export function Rail({
         >
           <Wand2 className="h-4 w-4" />
           Manual Summarize
+        </button>
+        <button
+          onClick={onWatchlist}
+          aria-label={
+            watchlistNewCount > 0
+              ? `Watchlist, ${watchlistNewCount} new video${watchlistNewCount === 1 ? "" : "s"} found`
+              : "Watchlist"
+          }
+          className={`flex h-9 w-full items-center gap-2 rounded-lg border px-3 text-[13px] font-medium transition-colors duration-150 ${
+            view === "watchlist"
+              ? "border-strong bg-hover text-ink"
+              : "border-transparent text-secondary hover:bg-hover hover:text-ink"
+          }`}
+        >
+          <Rss className="h-4 w-4" />
+          Watchlist
+          {watchlistNewCount > 0 ? (
+            <span className="ml-auto inline-flex min-w-[20px] items-center justify-center rounded-full bg-accent px-1.5 py-[1px] text-[10.5px] font-semibold leading-[14px] tabular-nums text-[#1b1310]">
+              {watchlistNewCount}
+            </span>
+          ) : null}
         </button>
       </div>
 

@@ -4,6 +4,7 @@ import { Rail } from "./components/Rail";
 import { Button, IconButton, Toast } from "./components/ui";
 import { getBridge } from "./lib/bridge";
 import type {
+  AppUpdateResult,
   Bootstrap,
   JobState,
   LibraryItem,
@@ -15,6 +16,7 @@ import { NewBatch } from "./views/NewBatch";
 import { LivePipeline } from "./views/LivePipeline";
 import { DocumentStudio } from "./views/DocumentStudio";
 import { ManualSummarize } from "./views/ManualSummarize";
+import { Watchlist } from "./views/Watchlist";
 import { SettingsModal } from "./views/SettingsModal";
 
 type Theme = "dark" | "light";
@@ -29,6 +31,10 @@ const initialTheme: Theme =
       : (localStorage.getItem("yt-theme") as Theme) || "dark";
 const initialSettings = (initialParams.get("settings") as SettingsSection | null) || null;
 const initialLogs = initialParams.get("logs") === "1";
+
+function normalizeVersion(value: string | null | undefined): string {
+  return (value ?? "").trim().replace(/^v/i, "");
+}
 
 export default function App() {
   const bridge = getBridge();
@@ -56,12 +62,16 @@ export default function App() {
   const [presetId, setPresetId] = useState("exhaustive");
   const [exportPdf, setExportPdf] = useState(true);
   const [thumbnails, setThumbnails] = useState<Record<string, string | null>>({});
+  const [appUpdate, setAppUpdate] = useState<AppUpdateResult | null>(null);
+  const [locallyDismissedUpdate, setLocallyDismissedUpdate] = useState("");
+  const [watchlistNewCount, setWatchlistNewCount] = useState(0);
 
   const toastTimer = useRef<number | undefined>(undefined);
   const queryRef = useRef(query);
   const channelRef = useRef(channel);
   const logsExpandedRef = useRef(logsExpanded);
   const bootstrapped = useRef(false);
+  const appUpdateChecked = useRef(false);
   const pendingThumbs = useRef<Set<string>>(new Set());
   const demoStarted = useRef(false);
   const probeSent = useRef(false);
@@ -105,11 +115,23 @@ export default function App() {
       if (cancelled) return;
       if (boot.ok && boot.data) {
         setBootstrap(boot.data);
+        setWatchlistNewCount(
+          boot.data.watchlist_new_count ??
+            (boot.data.watchlist ?? []).reduce((sum, item) => sum + item.new_videos.length, 0),
+        );
         if (!bootstrapped.current) {
           setAutoSummarize(boot.data.config.ai_auto_summarize);
           setPresetId(boot.data.config.ai_selected_preset);
           setExportPdf(boot.data.config.ai_export_pdf);
           bootstrapped.current = true;
+        }
+        // Fire-and-forget startup update check (ADR 0010): never blocks
+        // rendering, silent on offline/error results.
+        if (boot.data.config.app_update_check_on_startup && !appUpdateChecked.current) {
+          appUpdateChecked.current = true;
+          void bridge.check_app_update(false).then((result) => {
+            if (result.ok && result.data) setAppUpdate(result.data);
+          });
         }
       }
       if (lib.ok && lib.data) {
@@ -133,6 +155,10 @@ export default function App() {
         if (!logsExpandedRef.current) setUnread((value) => value + 1);
       } else if (event.type === "library_updated") {
         void loadLibrary();
+      } else if (event.type === "watchlist_updated") {
+        void bridge.list_watchlist().then((result) => {
+          if (result.ok && result.data) setWatchlistNewCount(result.data.new_count);
+        });
       }
     });
     return unsubscribe;
@@ -190,6 +216,8 @@ export default function App() {
       setView("pipeline");
     } else if (demo === "logs") {
       setLogsExpanded(true);
+    } else if (demo === "watchlist") {
+      setView("watchlist");
     }
   }, [bootstrap, bridge]);
 
@@ -222,6 +250,35 @@ export default function App() {
   const showCompletionBanner = Boolean(
     completedJob && view !== "pipeline" && !completionDismissed,
   );
+
+  const dismissedUpdateVersion =
+    locallyDismissedUpdate || normalizeVersion(bootstrap?.config.app_update_dismissed_version);
+  const showUpdatePill = Boolean(
+    appUpdate?.status === "update_available" &&
+      normalizeVersion(appUpdate.latest_version) &&
+      normalizeVersion(appUpdate.latest_version) !== dismissedUpdateVersion,
+  );
+
+  const openAppRelease = async () => {
+    const url = appUpdate?.release_url;
+    if (!url) return;
+    const result = await bridge.open_external_url(url);
+    if (!result.ok) notify(result.error ?? "Could not open the release page");
+  };
+
+  const dismissAppUpdate = async () => {
+    const version = appUpdate?.latest_version ?? "";
+    if (!version) return;
+    setLocallyDismissedUpdate(normalizeVersion(version));
+    const result = await bridge.dismiss_app_update(version);
+    if (result.ok && result.data) {
+      setBootstrap((current) =>
+        current ? { ...current, config: result.data?.config ?? current.config } : current,
+      );
+    } else {
+      notify(result.error ?? "Could not dismiss this update");
+    }
+  };
 
   const openResultFolder = async (path?: string) => {
     const result = await bridge.open_result_folder(path);
@@ -283,6 +340,13 @@ export default function App() {
         channel={channel}
         theme={theme}
         thumbnails={thumbnails}
+        appUpdateVersion={showUpdatePill ? appUpdate?.latest_version : null}
+        watchlistNewCount={watchlistNewCount}
+        onWatchlist={() => setView("watchlist")}
+        onOpenAppUpdate={() => {
+          setSettingsSection("engine");
+          setSettingsOpen(true);
+        }}
         onSelect={(item) => {
           setSelectedId(item.id);
           setView("document");
@@ -375,6 +439,18 @@ export default function App() {
                 onOpenResult={openResultFolder}
               />
             ) : null}
+            {view === "watchlist" ? (
+              <Watchlist
+                config={bootstrap.config}
+                jobActive={Boolean(job && ["running", "paused", "cancelling"].includes(job.status))}
+                onJobStarted={() => {
+                  setLogs([]);
+                  setView("pipeline");
+                }}
+                onWatchlistChanged={setWatchlistNewCount}
+                onToast={notify}
+              />
+            ) : null}
             {view === "manual" ? (
               <ManualSummarize
                 presets={bootstrap.presets}
@@ -405,6 +481,9 @@ export default function App() {
         presets={bootstrap.presets}
         archiveCount={bootstrap.archive_count}
         ytdlpVersion={bootstrap.ytdlp_version}
+        appVersion={bootstrap.version}
+        appUpdate={appUpdate}
+        onAppUpdateChange={setAppUpdate}
         theme={theme}
         onSectionChange={setSettingsSection}
         onClose={() => setSettingsOpen(false)}
@@ -428,6 +507,26 @@ export default function App() {
       />
 
       <Toast message={toast} />
+
+      {showUpdatePill && appUpdate ? (
+        <div
+          role="status"
+          className="toast-enter fixed bottom-5 left-1/2 z-40 flex max-w-[92vw] -translate-x-1/2 flex-wrap items-center gap-3 rounded-full border border-subtle bg-surface px-4 py-2 shadow-lg"
+        >
+          <span className="text-[12.5px] text-ink">
+            Update available{" "}
+            <span className="font-mono font-medium tabular-nums">v{appUpdate.latest_version}</span>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Button size="sm" variant="primary" onClick={() => void openAppRelease()}>
+              View release
+            </Button>
+            <IconButton label="Dismiss update notification" onClick={() => void dismissAppUpdate()}>
+              <X className="h-3.5 w-3.5 shrink-0" />
+            </IconButton>
+          </span>
+        </div>
+      ) : null}
 
       {showCompletionBanner && completedJob ? (
         <div className="toast-enter fixed bottom-5 left-5 z-[60] flex max-w-[440px] flex-wrap items-center gap-3 rounded-xl border border-subtle bg-surface px-4 py-3 shadow-lg">

@@ -130,6 +130,33 @@ class RealBridge implements Bridge {
   remove_recent_model(profileId: string, model: string) {
     return this.call("remove_recent_model", profileId, model);
   }
+  check_app_update(force = false) { return this.call("check_app_update", force); }
+  dismiss_app_update(version: string) { return this.call("dismiss_app_update", version); }
+  pick_obsidian_vault_dir() { return this.call("pick_obsidian_vault_dir"); }
+  export_summary_to_obsidian(mdPath: string) { return this.call("export_summary_to_obsidian", mdPath); }
+  set_notion_token(token: string) { return this.call("set_notion_token", token); }
+  clear_notion_token() { return this.call("clear_notion_token"); }
+  test_notion_connection(payload: Record<string, unknown>) {
+    return this.call("test_notion_connection", payload);
+  }
+  export_summary_to_notion(mdPath: string) { return this.call("export_summary_to_notion", mdPath); }
+  list_watchlist() { return this.call("list_watchlist"); }
+  add_watch_item(payload: { url: string; label?: string; max_items?: number }) {
+    return this.call("add_watch_item", payload);
+  }
+  update_watch_item(
+    itemId: string,
+    patch: Partial<Pick<import("./types").WatchItem, "label" | "url" | "kind" | "max_items" | "enabled">>,
+  ) {
+    return this.call("update_watch_item", itemId, patch);
+  }
+  delete_watch_item(itemId: string) { return this.call("delete_watch_item", itemId); }
+  dismiss_watch_videos(itemId: string, videoIds: string[]) {
+    return this.call("dismiss_watch_videos", itemId, videoIds);
+  }
+  sync_watchlist(itemId: string | null = null) {
+    return this.call("sync_watchlist", itemId);
+  }
   update_ytdlp() { return this.call("update_ytdlp"); }
   clear_archive() { return this.call("clear_archive"); }
   open_output_folder() { return this.call("open_output_folder"); }

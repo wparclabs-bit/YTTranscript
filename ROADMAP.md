@@ -12,15 +12,20 @@
 
 ---
 
-## Current release — v1.6.0 (shipped)
+## Current release — v1.7.0 (shipped)
 
-Multi-Provider AI Profiles + DPAPI Vault per
-[`docs/adr/0009-multi-provider-profiles-and-dpapi-vault.md`](docs/adr/0009-multi-provider-profiles-and-dpapi-vault.md):
-multiple Provider Profiles (OpenAI-compatible incl. NVIDIA NIM, Anthropic, Gemini),
-Saved/Recent Models with a Quick Switcher, blank default models (Fetch Models first),
-and write-only API keys encrypted with Windows DPAPI in `data/secrets.dat` (schema v2,
-legacy v1 auto-migration). Prompt Presets are unchanged. Manual Windows QA passed;
-444/444 tests; portable ZIP 76,994,119 bytes (see `CHANGELOG.md` for the SHA-256).
+Workflow Suite per
+[`docs/adr/0010-v17-workflow-suite-updates-export-watchlist.md`](docs/adr/0010-v17-workflow-suite-updates-export-watchlist.md):
+in-app update checker (GitHub Releases, never auto-installs; the SHA-256-verified
+`yt-dlp.exe` updater is untouched), Obsidian vault export (YAML frontmatter + asset
+copy) and Notion export (REST via `requests` only; Integration Token strictly in the
+DPAPI vault under `integration:notion`, write-only), and watched channels/playlists
+sync (`data/watchlist.json`, metadata-only `--flat-playlist` checks honoring the
+configured cookies file, archive+dismissed diffing, downloads reuse the batch
+pipeline). Config schema v2 now has 30 keys (safe payload 32). Manual Windows QA
+passed before release; 531/531 tests; portable ZIP 77,058,977 bytes (see
+`CHANGELOG.md` for the SHA-256). v1.6.0 (multi-provider profiles + DPAPI vault,
+ADR 0009) remains the previous release.
 
 ---
 
@@ -207,14 +212,14 @@ and quick exports from the library rail.
 
 ---
 
-## Milestone v1.7.0 (workflow suite — implementation complete, pending manual QA & release)
+## Milestone v1.7.0 (workflow suite, shipped)
 
 **Theme:** App updates, Obsidian/Notion export, watched channels/playlists sync.
 Decision record: [`docs/adr/0010-v17-workflow-suite-updates-export-watchlist.md`](docs/adr/0010-v17-workflow-suite-updates-export-watchlist.md);
 stage checklist: [`docs/V1_7_IMPLEMENTATION_PLAN.md`](docs/V1_7_IMPLEMENTATION_PLAN.md).
 Implemented in three checkpointed stages on `feat/v1.7.0-workflow-suite`
-(all stages DONE 2026-12-11; no version bump/tag/push until manual QA passes
-and the release is explicitly approved):
+(all stages DONE 2026-12-11; manual Windows QA passed, then released as v1.7.0
+via version bump, `--no-ff` merge, annotated tag, and the mandatory release chain):
 
 - **Stage 1 — In-App Update Checker (Feature #5): DONE (2026-12-11).** GitHub
   Releases (`releases/latest`) check with a `(5, 10)` timeout, structured

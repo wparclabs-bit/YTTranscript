@@ -1,5 +1,35 @@
 # Changelog
 
+## v1.7.0 - 2026-12-11 (Released)
+
+Minor release: **Workflow Suite - In-App Update Checker, Obsidian & Notion
+Export, Watched Channels & Playlists Sync** (ADR 0010). Three opt-in workflow
+features land on the unchanged v1.6.0 backend; the frontend stays 100% offline
+and no Python dependencies were added.
+
+### Added
+- **In-app update checker** (`src/updater.py`, Stage 1): one bounded GitHub Releases check (`timeout=(5, 10)`) returning a structured `up_to_date | update_available | error` result. Tags must be strict `vX.Y.Z` (numeric compare, so `v1.10.0 > v1.6.0`); the release URL is only handed out when it matches `github.com/wparclabs-bit/YTTranscript/releases/...`. The checker never raises, never writes `error.log`, and **never downloads or installs** — the existing SHA-256-verified `yt-dlp.exe` updater is untouched. Settings → Engine gains the App Updates card; a dismissible pill (bottom-centre + Rail) shows only undismissed newer versions; config gains `app_update_check_on_startup` / `app_update_dismissed_version`.
+- **Obsidian export** (`src/obsidian_exporter.py`, Stage 2): one vault-ready `.md` per summary with YAML frontmatter (title/channel/video_id/source_url/preset/exported_at/tags), referenced local images copied into `<vault>/<subfolder>/assets/` with links rewritten, atomic writes; bridge export validates the source against the library roots and runs under the single-job lock. Settings → Exports vault picker + subfolder + auto-export toggle; Document Studio gains one-click **Export to Obsidian**.
+- **Notion export** (`src/notion_exporter.py`, Stage 2): Notion REST via the existing `requests` dependency only - markdown to blocks (headings, paragraphs with bold/italic/code/links, lists, quotes, dividers, fenced code with `mermaid` becoming `plain text`), 2000-char rich-text splits, 100-block create/PATCH batching, database title-property discovery, and a `test_notion_connection` probe. The Integration Token lives **only** in the DPAPI vault (`integration:notion`, write-only status/hint, no Show/Hide, never in `config.json`); `ntn_`/`secret_` shapes are scrubbed everywhere. One-click **Export to Notion** in the Studio with a clickable page link; warn-only auto-export after summaries.
+- **Watched channels & playlists sync** (`src/watchlist_manager.py` + `ytdlp_engine.list_watch_source`, Stage 3): persist watched playlists/channels in `data/watchlist.json` (atomic saves, corrupt-file fallback, gitignored and ZIP-excluded like `secrets.dat`), then run metadata-only `--flat-playlist` checks through the external `yt-dlp.exe` - honoring the configured cookies file so private/unlisted sources (e.g. Watch Later) work. Discovered videos are diffed against `data/archive.txt` plus per-source dismissed IDs; sync is sequential under the single-job lock and halts on HTTP 429. The Watchlist view (Rail → **Watchlist**, with an unseen-count badge) caps selection at `max_batch_size` per batch with a visible counter - unselected videos stay listed for the next run - and downloads through the existing batch pipeline (`mark as seen` dismisses without downloading).
+
+### Changed
+- Config schema v2 grows 24 to **30 keys** (`obsidian_vault_dir`, `obsidian_subfolder`, `obsidian_auto_export`, `notion_parent_id`, `notion_parent_type`, `notion_auto_export` plus the two Stage 1 keys from the 22-key v1.6.0 baseline; the safe bootstrap payload carries 32, adding the write-only `notion_token_status`/`notion_token_hint`).
+- `open_external_url` is hardened (http(s) only, host required, no embedded credentials or whitespace); the GitHub-only allowlist applies to the validated app-release URL.
+
+### Portable artifact
+- Release artifact: `dist/YTTranscript-v1.7.0-Portable-win64.zip` - **77,058,977 bytes** (73.5 MiB), `testzip()` clean, 287 entries, zero user state/dev files (`secrets.dat`, `watchlist.json`, `config.json`, `prompts.json`, `archive.txt`, `error.log` all excluded), `bin/yt-dlp.exe` included, `README.md` present (v1.7.0).
+- SHA-256: `8877c0124e17e655920f05d672e34ffc52cda595ca644fc1985f352bc57f69f3`
+- Clean-room frozen smoke from the extracted ZIP (outside the repo): exit `0`, `mode:"real"`, `ready:true`, `version:"1.7.0"`, `presets:6`, `configKeys:32`, `errors:[]`, portable `data/webview/`, no `error.log`.
+- Prior artifacts untouched: the v1.6.0, v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 ZIPs.
+
+### Verification
+- `py_compile` on all `src/*.py`: OK.
+- `py -3.12 -m unittest discover -s tests -p "test*.py"`: **531/531 PASS** (87 new since v1.6.0's 444: app-update checker, Obsidian/Notion exporters + DPAPI token contract, watchlist store/engine/bridge/packaging).
+- Frontend `npm run typecheck` and `npm run build` PASS.
+- Real WebView2 smoke: `mode:"real"`, `ready:true`, `version:"1.7.0"`, `configKeys:32`, `errors:[]`.
+- Manual Windows QA approved before release.
+
 ## v1.6.0 - 2026-12-11 (Released)
 
 Minor release: **Multi-Provider AI Profiles, Saved/Recent Models & DPAPI Vault**

@@ -7,8 +7,10 @@
 `npm run typecheck` + `npm run build` PASS, real
 smoke `mode:"real", ready:true, version:"1.6.0", configKeys:32, errors:[]`
 (30 schema-v2 config keys + the 2 write-only Notion token status fields in
-the safe bootstrap payload). **All three stages are implemented; v1.7.0 is
-pending manual Windows QA and the release approval (version bump, tag, push).**
+the safe bootstrap payload). **All three stages are implemented and v1.7.0 is
+released** (manual Windows QA approved; version bump, portable ZIP
+77,058,977 B / SHA-256 `8877c012...57f69f3`, `--no-ff` merge, annotated tag
+`v1.7.0`; push pending explicit approval).
 
 Status markers: `[ ]` todo · `[IN PROGRESS]` · `[DONE]`.
 One stage per session; update this file, `docs/PROGRESS.md`, `docs/HANDOFF.md`
@@ -240,9 +242,12 @@ Architecture: ADR 0010 §3. Final feature stage for v1.7.0.
   unseen videos persist in the store so the Rail badge survives restarts;
   queueing selected videos marks them dismissed only after the batch
   starts successfully (the archive is the second line of defence).
-- **v1.7.0 implementation is complete.** Next: manual Windows QA
-  (see `docs/HANDOFF.md` checkpoint), then — only with explicit approval —
-  the version bump to 1.7.0, mandatory release chain, tag and push.
+- **v1.7.0 released.** Manual Windows QA approved, then the v1.6.0 release
+  chain was mirrored exactly: version bump to 1.7.0 (`c862f1e`), full gates
+  (531/531, typecheck/build, clean-room frozen smoke), portable ZIP
+  77,058,977 B / SHA-256 `8877c0124e17e655920f05d672e34ffc52cda595ca644fc1985f352bc57f69f3`
+  recorded in `CHANGELOG.md`, `--no-ff` merge to `main`, annotated tag
+  `v1.7.0` on the merge commit. Push pending explicit approval.
 
 ---
 

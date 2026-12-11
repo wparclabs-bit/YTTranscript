@@ -1,6 +1,6 @@
-# ARCHITECTURE — YTTranscript v1.6.0
+# ARCHITECTURE — YTTranscript v1.7.0
 
-**Status:** v1.6.0 architecture, released on `main` (annotated tag `v1.6.0`). Forward plan lives in
+**Status:** v1.7.0 architecture, released on `main` (annotated tag `v1.7.0`). Forward plan lives in
 [`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage history in
 [`PROGRESS.md`](PROGRESS.md).
 

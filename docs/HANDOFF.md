@@ -7,13 +7,17 @@
 
 ---
 
-## v1.7.0 checkpoint — ALL STAGES DONE, pre-QA (2026-12-11, current)
+## v1.7.0 checkpoint — RELEASED (2026-12-11, current)
 
 - **Branch:** `feat/v1.7.0-workflow-suite` (from clean `main` @ `9be7551`, v1.6.0).
   Checkpoint commits: Stage 1 (`1af1c4f` ADR 0010 + plan + in-app update
   checker), Stage 2 (`bcd16cf` Obsidian/Notion exporters), Stage 3
-  (`feat(v1.7): add watched channels and YouTube playlists sync`); **no
-  version bump, tag, merge or push yet** — pending manual QA below.
+  (`47e7e84` watched channels/playlists sync), then the release chain:
+  version bump to `1.7.0`, portable ZIP (77,058,977 B, SHA-256
+  `8877c0124e17e655920f05d672e34ffc52cda595ca644fc1985f352bc57f69f3`),
+  `--no-ff` merge to `main`, annotated tag `v1.7.0` on the merge commit.
+  **Push of `main` + tag pending explicit approval.** Manual Windows QA
+  (checklist below) was approved before release.
 - **Plan/ADR:** [`V1_7_IMPLEMENTATION_PLAN.md`](V1_7_IMPLEMENTATION_PLAN.md) ·
   [`adr/0010-v17-workflow-suite-updates-export-watchlist.md`](adr/0010-v17-workflow-suite-updates-export-watchlist.md) ·
   [`../ROADMAP.md`](../ROADMAP.md) §v1.7.0 · [`PROGRESS.md`](PROGRESS.md) top entry ·
@@ -51,7 +55,7 @@
   configKeys:32, errors:[]`, no `error.log`, no `data/watchlist.json`
   created by bootstrap.
 
-### Manual Windows QA checklist (v1.7.0, before release approval)
+### Manual Windows QA checklist (v1.7.0 — APPROVED 2026-12-11, release executed)
 
 1. Launch dev app + frozen-style run: bootstrap clean, `errors:[]`, no
    `error.log`; Light/Dark both render.
@@ -68,10 +72,12 @@
    (batch pipeline runs, unselected stay listed), Mark as Seen, enable
    toggle respected by Check All, Rail badge counts match; remove a source.
 5. `?demo=watchlist` in browser mock mode renders the seeded watchlist.
-6. Then, only with explicit approval: version bump `1.6.0 → 1.7.0` in all
-   version-bearing files, mandatory release chain (frontend build →
-   PyInstaller → `package_portable.py` → clean-room frozen smoke), record
-   ZIP size + SHA-256 in `CHANGELOG.md`, merge/tag/push.
+6. Release (done, mirroring the v1.6.0 chain): version bump `1.6.0 → 1.7.0`
+   in all version-bearing files (`c862f1e`), mandatory release chain
+   (frontend build → PyInstaller → `package_portable.py` → clean-room frozen
+   smoke `version:"1.7.0"`, `errors:[]`, no `error.log`), ZIP size + SHA-256
+   recorded in `CHANGELOG.md`, `--no-ff` merge + annotated tag `v1.7.0`.
+   Remaining: `git push origin main` + `git push origin v1.7.0` (approval).
 
 ---
 

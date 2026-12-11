@@ -6,7 +6,7 @@
 stages → issues **#2** (Stage 1), **#3** (Stage 2), **#4** (Stage 3), **#5** (Stage 4);
 Phase B → **#6**, Phase C → **#7**. Project board:
 *YTTranscript Super App Roadmap* (`https://github.com/users/wparclabs-bit/projects/3`).
-**Baseline:** 531/531 at branch cut; **571/571** after Stage 1; `npm run typecheck` + `npm run build` PASS.
+**Baseline:** 531/531 at branch cut; **571/571** after Stage 1; **613/613** after Stage 2; `npm run typecheck` + `npm run build` PASS.
 
 Status markers: `[ ]` todo · `[IN PROGRESS]` · `[DONE]`.
 One stage per session; update this file, `docs/PROGRESS.md`, `docs/HANDOFF.md`
@@ -115,46 +115,86 @@ install it on demand through Settings → Engine, exactly like `yt-dlp.exe`
 
 ---
 
-## Stage 2 — Cloud STT engine + DPAPI STT vault + 429 checkpoint resilience — `[ ]`
+## Stage 2 — Cloud STT engine + DPAPI STT vault + 429 checkpoint resilience — `[DONE]`
 
 Issue **#3**. Architecture: ADR 0011 §2–§5.
 
 ### Backend
 
-- [ ] `src/stt_engine.py` (new): provider seam + four pure-REST adapters:
-  - [ ] Gemini `gemini-3.8-flash` → `gemini-2.5-flash`; inline ≤10 MB,
+- [x] `src/stt_engine.py` (new): provider seam + four pure-REST adapters:
+  - [x] Gemini `gemini-3.8-flash` → `gemini-2.5-flash`; inline ≤10 MB,
         Files API above; public YouTube `fileData.fileUri`.
-  - [ ] Speechmatics batch v2 `enhanced`, `diarization: speaker`, region
+  - [x] Speechmatics batch v2 `enhanced`, `diarization: speaker`, region
         default `eu1`.
-  - [ ] Deepgram `nova-3`, `diarize`, `smart_format`, `utterances`; merge
+  - [x] Deepgram `nova-3`, `diarize`, `smart_format`, `utterances`; merge
         consecutive same-speaker utterances.
-  - [ ] AssemblyAI `universal-2`, `speaker_labels`, submit/poll/fetch.
-- [ ] `src/config_manager.py`: non-secret STT settings (provider/model/region/
+  - [x] AssemblyAI `universal-2`, `speaker_labels`, submit/poll/fetch.
+- [x] `src/config_manager.py`: non-secret STT settings (provider/model/region/
       language/diarization/chunk limits) — schema stays v2, additive keys.
-- [ ] `src/secret_vault.py`: reserved `stt:<provider>` entries; safe status +
+- [x] `src/secret_vault.py`: reserved `stt:<provider>` entries; safe status +
       hint only; scrubbing integration.
-- [ ] `src/stt_checkpoints.py` (or inside `stt_engine`): per-chunk checkpoint
+- [x] `src/stt_checkpoints.py` (or inside `stt_engine`): per-chunk checkpoint
       store at `data/stt_checkpoints/`, atomic writes, resume + cleanup.
-- [ ] `src/audio_engine.py`: timestamp stitching helper
+- [x] `src/audio_engine.py`: timestamp stitching helper
       (`stitch_transcript_segments(chunks, results)`).
-- [ ] 429 policy: sequential calls, min interval, exponential backoff with
+- [x] 429 policy: sequential calls, min interval, exponential backoff with
       jitter, bounded retries, pause/notify.
 
 ### Bridge & frontend
 
-- [ ] `UiBridge`: `get_stt_settings`, `save_stt_settings`,
-      `set_stt_api_key`, `clear_stt_api_key`, `test_stt_connection`,
-      `transcribe_audio` (under the single-job lock; progress events).
-- [ ] Settings → Transcription: provider selector, write-only key control,
+- [x] `UiBridge`: `stt_key_statuses` (status/hint/reused_from_ai) in
+      `get_bootstrap()`, `set_stt_api_key`, `clear_stt_api_key`,
+      `test_stt_connection`; STT config fields persist through the existing
+      `save_settings`/`save_config`; engine-level `transcribe_audio` is ready
+      for Stage 3 intake (no transcription bridge/UI yet).
+- [x] Settings → Transcription: provider selector, write-only key control,
       region/model/language/diarization, test button.
-- [ ] Mock parity for every new method and status field.
+- [x] Mock parity for every new method and status field (`?demo=stt`).
 
 ### Tests & verification
 
-- [ ] Request-shape tests for all four providers; 429/backoff tests; checkpoint
+- [x] Request-shape tests for all four providers; 429/backoff tests; checkpoint
       resume (2-hour meeting never repeats completed chunks); timestamp
       stitching; sentinel-key tests across config/log/events/error.log.
-- [ ] Gates: all four (py_compile, unittest, typecheck/build, real smoke).
+- [x] Gates: all four (py_compile, unittest, typecheck/build, real smoke).
+
+**Stage 2 completion notes (2026-12-12):**
+
+- Files created: `src/stt_engine.py`, `tests/test_stt_engine.py`.
+- Files modified: `src/config_manager.py` (8 non-secret STT keys, 30 -> 38
+  schema keys; safe bootstrap payload 40; stray `stt_*_api_key` fields
+  stripped on load/save), `src/ui_bridge.py` (`stt_key_statuses` in
+  bootstrap; `set_stt_api_key` / `clear_stt_api_key` /
+  `test_stt_connection`; safe-config stripping),
+  `frontend/src/lib/{types,bridge,mockBridge,mockData}.ts`,
+  `frontend/src/views/SettingsModal.tsx` (STT panel),
+  `frontend/src/App.tsx` (`?demo=stt`), `tests/test_stage_v12_integration.py`,
+  `docs/{PROGRESS,HANDOFF,ARCHITECTURE}.md`, `ROADMAP.md`, `AGENTS.md`,
+  `frontend/README.md`.
+- Providers: Gemini (inline <=10 MB, Files API multipart/poll/DELETE,
+  404 -> `gemini-2.5-flash`, direct YouTube `fileData.fileUri`),
+  Speechmatics (`enhanced`, `diarization: speaker`, regions eu1/us1/au1),
+  Deepgram (`nova-3`, `multi` for id_en/auto, same-speaker utterance merge),
+  AssemblyAI (`universal-2`, upload/submit/poll, `speaker_labels`,
+  `language_detection` for auto).
+- Resilience: `Retry-After` + exponential backoff on 429/5xx/network,
+  3 s inter-chunk throttle, atomic checkpoints under
+  `data/stt_checkpoints/` after every chunk, partial results keep the
+  checkpoint, resume skips completed chunks, completion deletes it.
+- Security: keys only in the DPAPI vault under `stt:<provider>`; status map
+  exposes `configured | missing | locked_other_pc | reusing_ai_profile` +
+  4-char hint + `reused_from_ai`; Gemini reuses a configured AI profile key
+  when `stt_reuse_gemini_ai_key` is on; sentinel tests prove no key reaches
+  config.json, bootstrap, events or scrubbed errors.
+- `_run()` in `src/audio_engine.py` already sets `encoding="utf-8"` and
+  `errors="replace"` (Stage 1 micro-check, no change required).
+- Tests: **613/613** PASS (571 + 42 new). `py_compile` OK;
+  `npm run typecheck` + `npm run build` PASS; real smoke
+  `mode:"real", ready:true, version:"1.7.0", configKeys:40, errors:[]`,
+  no `error.log`, no `data/stt_checkpoints/` created during bootstrap.
+  Dark + Light visual audit of Settings -> Transcription (STT) at 1280x820.
+- No meeting intake, no-caption pipeline wiring or `meeting_mom` UI (Stage 3);
+  no version bump, tag or push.
 
 ---
 

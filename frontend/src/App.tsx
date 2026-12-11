@@ -221,6 +221,9 @@ export default function App() {
     } else if (demo === "engine") {
       setSettingsSection("engine");
       setSettingsOpen(true);
+    } else if (demo === "stt" || demo === "settings") {
+      setSettingsSection("transcription");
+      setSettingsOpen(true);
     }
   }, [bootstrap, bridge]);
 
@@ -486,6 +489,7 @@ export default function App() {
         ytdlpVersion={bootstrap.ytdlp_version}
         appVersion={bootstrap.version}
         appUpdate={appUpdate}
+        sttKeyStatuses={bootstrap.stt_key_statuses}
         onAppUpdateChange={setAppUpdate}
         theme={theme}
         onSectionChange={setSettingsSection}

@@ -71,6 +71,44 @@ export type Config = {
   /** Write-only Notion token fields (v1.7.0 Stage 2): status/hint only, never the token. */
   notion_token_status?: AiApiKeyStatus;
   notion_token_hint?: string;
+  /** v1.8.0 Stage 2 cloud STT (ADR 0011): non-secret choices only. */
+  stt_provider: SttProvider;
+  stt_model: string;
+  stt_language: SttLanguage;
+  stt_diarize: boolean;
+  stt_speechmatics_region: SttRegion;
+  stt_chunk_minutes: number;
+  stt_reuse_gemini_ai_key: boolean;
+  stt_delete_temp_audio: boolean;
+};
+
+export type SttProvider = "gemini" | "speechmatics" | "deepgram" | "assemblyai";
+export type SttLanguage = "id_en" | "id" | "en" | "auto";
+export type SttRegion = "eu1" | "us1" | "au1";
+export type SttKeyStatus = AiApiKeyStatus | "reusing_ai_profile";
+
+/** Write-only STT key metadata: status + masked hint only, never a raw key. */
+export type SttKeyInfo = {
+  status: SttKeyStatus;
+  hint: string;
+  reused_from_ai: boolean;
+};
+
+export type SttKeyStatuses = Record<SttProvider, SttKeyInfo>;
+
+export type SttKeyResult = {
+  provider: SttProvider;
+  stt_key_statuses: SttKeyStatuses;
+  config: Config;
+};
+
+export type SttConnectionResult = {
+  ok: boolean;
+  message: string;
+  status_code: number | null;
+  provider: SttProvider;
+  api_key_status: SttKeyStatus;
+  reused_from_ai: boolean;
 };
 
 export type NotionParentType = "page" | "database";
@@ -173,6 +211,7 @@ export type Bootstrap = {
   version: string;
   ytdlp_version: string;
   ffmpeg_status?: FfmpegStatus;
+  stt_key_statuses?: SttKeyStatuses;
   config: Config;
   presets: Preset[];
   archive_count: number;
@@ -488,6 +527,9 @@ export type Bridge = {
   update_ytdlp(): Promise<Envelope<{ started: boolean }>>;
   get_ffmpeg_status(): Promise<Envelope<FfmpegStatus>>;
   install_ffmpeg(): Promise<Envelope<{ started: boolean }>>;
+  set_stt_api_key(provider: SttProvider, apiKey: string): Promise<Envelope<SttKeyResult>>;
+  clear_stt_api_key(provider: SttProvider): Promise<Envelope<SttKeyResult>>;
+  test_stt_connection(provider: SttProvider): Promise<Envelope<SttConnectionResult>>;
   clear_archive(): Promise<Envelope<{ archive_count: number }>>;
   open_output_folder(): Promise<Envelope<{ path: string }>>;
   open_result_folder(path?: string): Promise<Envelope<{ path: string }>>;

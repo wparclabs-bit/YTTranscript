@@ -81,7 +81,46 @@
 
 ---
 
-## v1.8.0 Stage 1 checkpoint — DONE (2026-12-12, current)
+## v1.8.0 Stage 2 checkpoint — DONE (2026-12-12, current)
+
+- **Branch:** `feat/v1.8.0-audio-meeting-suite` (Stage 1 commit `1507101`,
+  from clean `main` @ `04c74d5`, v1.7.0). **No version bump, tag or push.**
+- **Plan:** [`V1_8_IMPLEMENTATION_PLAN.md`](V1_8_IMPLEMENTATION_PLAN.md) Stage 2
+  `[DONE]` · [`adr/0011-v18-audio-stt-meeting-engine.md`](adr/0011-v18-audio-stt-meeting-engine.md)
+  §2–§5 · [`ARCHITECTURE.md`](ARCHITECTURE.md) §14.
+- **Config:** 8 non-secret STT keys (`stt_provider`, `stt_model`,
+  `stt_language`, `stt_diarize`, `stt_speechmatics_region`,
+  `stt_chunk_minutes` 5–45, `stt_reuse_gemini_ai_key`,
+  `stt_delete_temp_audio`) — schema v2, 30 → 38 keys (safe payload 40).
+  Stray `stt_*_api_key` fields are stripped on load/save.
+- **Engine (`src/stt_engine.py`):** pure-REST Gemini (inline ≤10 MB, Files API
+  multipart → ACTIVE → generate → guaranteed DELETE; 404 →
+  `gemini-2.5-flash`; direct YouTube `fileData.fileUri`), Speechmatics
+  (`enhanced`, `eu1|us1|au1`, submit/poll/json-v2), Deepgram (`nova-3`,
+  `multi` for id_en, same-speaker utterance merging), AssemblyAI
+  (`universal-2`, upload/submit/poll, speaker labels, language detection).
+  Uniform `TranscriptSegment`/`SttResult`, `[MM:SS] **[Speaker N]**: text`
+  markdown, cumulative chunk offsets, 429/`Retry-After` + 5xx backoff, 3 s
+  inter-chunk throttle, atomic per-chunk checkpoints at
+  `data/stt_checkpoints/` with partial-result preservation and resume-skip.
+- **Vault/bridge:** keys only in DPAPI under `stt:<provider>`; bootstrap
+  `stt_key_statuses` (`configured | missing | locked_other_pc |
+  reusing_ai_profile`, 4-char hint, `reused_from_ai`); Gemini AI-key reuse;
+  `set_stt_api_key` / `clear_stt_api_key` / `test_stt_connection`.
+- **UI:** Settings → Transcription STT panel (provider/language/model/region/
+  chunk/diarization/reuse/delete, write-only key control with Replace/Clear,
+  Test Connection, inline result) + full mock parity (`?demo=stt`).
+- **Verification:** `py_compile` OK; **613/613** backend tests (571 + 42 new
+  in `tests/test_stt_engine.py`); `npm run typecheck` + `npm run build` PASS;
+  real smoke `mode:"real", ready:true, version:"1.7.0", configKeys:40,
+  errors:[]`, no `error.log`, no `data/stt_checkpoints/` created during
+  bootstrap; Dark + Light visual audit at 1280×820.
+- **Next:** Stage 3 — YouTube no-caption fallback, meeting/local media intake,
+  output routing and the `meeting_mom` preset (issue #4).
+
+---
+
+## v1.8.0 Stage 1 checkpoint — DONE (2026-12-12)
 
 - **Branch:** `feat/v1.8.0-audio-meeting-suite` from clean `main` @ `04c74d5`
   (v1.7.0). **No version bump, tag or push.**

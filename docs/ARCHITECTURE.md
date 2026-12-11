@@ -1,9 +1,9 @@
 # ARCHITECTURE — YTTranscript (v1.7.0 released; v1.8.0 Phase A in progress)
 
 **Status:** v1.7.0 architecture, released on `main` (annotated tag `v1.7.0`), plus
-v1.8.0 Stage 1 (on-demand audio engine) on `feat/v1.8.0-audio-meeting-suite`.
-Forward plan lives in [`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/);
-stage history in [`PROGRESS.md`](PROGRESS.md).
+v1.8.0 Stage 1 (on-demand audio engine) and Stage 2 (cloud STT) on
+`feat/v1.8.0-audio-meeting-suite`. Forward plan lives in [`../ROADMAP.md`](../ROADMAP.md);
+decisions live in [`adr/`](adr/); stage history in [`PROGRESS.md`](PROGRESS.md).
 
 ---
 
@@ -49,6 +49,7 @@ YTTranscript.exe (PyInstaller onedir)
 |---|---|
 | `src/ytdlp_engine.py` | URL/playlist parsing, metadata, caption-track selection (manual → original automatic), `yt-dlp` invocation with anti-429 flags |
 | `src/audio_engine.py` | **v1.8.0 Stage 1 (ADR 0011):** on-demand `bin/ffmpeg.exe` sidecar (portable-first, PATH fallback, mirror download, ZipSlip guard, atomic replace), `ffmpeg -i` duration parsing (no ffprobe), voice-only mono 16 kHz extraction, long-meeting chunk splitting with exact offsets, temp-workspace cleanup |
+| `src/stt_engine.py` | **v1.8.0 Stage 2 (ADR 0011):** four pure-REST cloud STT adapters (Gemini inline/Files API/direct YouTube, Speechmatics batch v2, Deepgram nova-3 with utterance merging, AssemblyAI universal-2), uniform timestamped speaker segments/markdown, `Retry-After`/5xx backoff, inter-chunk throttle, atomic per-chunk checkpoints with resume, cheap connection probes |
 | `src/caption_parser.py` | json3/VTT parsing, non-speech stripping, chapter buckets, paragraph assembly, `[MM:SS]` helpers |
 | `src/exporters.py` | Transcript/summary path building (`_fitted_path`), Markdown rendering, thumbnail download, atomic `write_all`, `save_flowchart_svgs` |
 
@@ -219,6 +220,7 @@ fallback) only when the block is unsupported or malformed.
 | Shell / OS | `open_output_folder`, `open_result_folder`, `open_archive_file`, `open_path`, `reveal_in_explorer`, `open_external_url`, `read_clipboard`, `pick_url_txt_file`, `pick_cookies_file`, `pick_transcript_files`, `pick_transcript_folder` |
 | Maintenance | `update_ytdlp`, `clear_archive`, `emit`, `set_window`, `shutdown` |
 | Audio engine (v1.8.0) | `get_ffmpeg_status`, `install_ffmpeg` (runs under the same `"update"` engine lock as `update_ytdlp`; status also rides `get_bootstrap()` as `ffmpeg_status`) |
+| Cloud STT (v1.8.0) | `set_stt_api_key`, `clear_stt_api_key`, `test_stt_connection` (write-only; `stt_key_statuses` + STT config ride `get_bootstrap()`/`save_settings`; no transcription bridge/UI yet — Stage 3) |
 | App updates (v1.7.0) | `check_app_update`, `dismiss_app_update` (`open_external_url` is hardened: http(s) only, no embedded credentials/whitespace) |
 | Watchlist (v1.7.0) | `list_watchlist`, `add_watch_item`, `update_watch_item`, `delete_watch_item`, `dismiss_watch_videos`, `sync_watchlist(item_id?)` (sync synchronous under the `sync` job lock; state also rides `get_bootstrap()` as `watchlist`/`watchlist_new_count`) |
 
@@ -232,7 +234,8 @@ writing.
 
 - **Offline UI:** zero CDN fonts/scripts/styles; Mermaid, fonts and assets are bundled.
 - **Portable storage:** no `%APPDATA%`, `LocalAppData`, `ProgramData` or registry writes.
-- **Secret safety:** API keys and bearer tokens never reach logs, events, `job_state` or `error.log`.
+- **Secret safety:** API keys and bearer tokens never reach logs, events, `job_state` or `error.log`. STT keys live only in the DPAPI vault under `stt:<provider>`; payloads expose status + 4-char hint + `reused_from_ai` only, and Gemini can transparently reuse a configured AI-profile key.
+- **STT checkpoints:** per-chunk progress lives in `data/stt_checkpoints/` (gitignored, ZIP-excluded), contains no credentials, is written atomically after every chunk, survives partial failures, is skipped on resume and deleted on completion.
 - **Write-only credentials (ADR 0009):** keys live only in the DPAPI vault (`data/secrets.dat`, gitignored, excluded from the ZIP); `data/config.json` (schema v2) holds non-secret Provider Profiles (`ai_profiles`, `ai_active_profile_id`, `ai_active_model`) and Saved/Recent Models only. `get_bootstrap`/`save_settings` return `api_key_status` + `api_key_hint` (`sk-p••••`), never a raw key; there is no Show/Hide for a saved key. Moving the folder to another PC keeps all profiles/history and flags keys `locked_other_pc` for re-entry. The v1.7.0 Notion Integration Token follows the identical contract under the vault entry `integration:notion`: `config.json`/`save_config`/`save_settings` strip any stray token field, payloads carry only `notion_token_status`/`notion_token_hint` (blank hint unless `configured`), there is no Show/Hide, and `ntn_`/`secret_` shapes are scrubbed by `secret_safety.TOKEN_RE` plus the active-secret cache in `UiBridge._scrub` and `orchestration.scrub`.
 - **Single job:** one `JobController` lock across downloads, summaries, PDF/HTML export, transcription, sync and `yt-dlp` updates.
 - **Anti-429:** sequential processing, 10-video cap, archive skip, `--sleep-requests 1.5 --sleep-subtitles 5`, randomized 45–75 s cooldown, halt-and-notify on 429.
@@ -468,3 +471,74 @@ voice audio for later transcription.
   errors:[]`, no `error.log`. A real BtbN install followed by a 150 s
   video → 600,561 B voice MP3 → 3 chunks (`0.0 / 59.98 / 119.99`, durations
   summing to 150.0) was verified locally. No version bump, tag or push.
+
+---
+
+## 14. Cloud STT engine, DPAPI STT vault & checkpointing (ADR 0011, v1.8.0 Stage 2)
+
+Stage 2 is engine-only: it turns one voice chunk into speaker-labelled segments
+and makes long meetings resumable, but does **not** wire meeting intake or the
+YouTube no-caption pipeline (Stage 3).
+
+- **Config:** eight additive schema-v2 keys — `stt_provider` (`gemini` default),
+  `stt_model` (`""` = provider default; validated against `[A-Za-z0-9._:-]`),
+  `stt_language` (`id_en` default, `id`, `en`, `auto`), `stt_diarize`,
+  `stt_speechmatics_region` (`eu1` default, `us1`, `au1`), `stt_chunk_minutes`
+  (5–45, default 25), `stt_reuse_gemini_ai_key`, `stt_delete_temp_audio`.
+  Schema stays v2: 30 → 38 keys; `get_bootstrap()` safe config is 40 fields.
+  Any `stt_api_key`/`stt_*_api_key` in a loaded or saved config is dropped
+  with a warning and never serialized.
+- **Write-only keys:** `stt:gemini`, `stt:speechmatics`, `stt:deepgram`,
+  `stt:assemblyai` in `data/secrets.dat` (DPAPI). `stt_key_statuses()` returns
+  `{status, hint, reused_from_ai}` with statuses
+  `configured | missing | locked_other_pc | reusing_ai_profile`. The bridge
+  never receives a plaintext key. When Gemini has no dedicated key and
+  `stt_reuse_gemini_ai_key` is on, `resolve_stt_key()` transparently uses a
+  configured Gemini AI Provider Profile key from the same vault; locked keys
+  are never silently bypassed.
+- **Adapters (`src/stt_engine.py`, pure REST):**
+  - **Gemini:** `gemini-3.8-flash`, one 404 fallback to `gemini-2.5-flash`;
+    ≤10 MB inline `inlineData`, larger files through the Files API
+    (`multipart/related` upload → poll `ACTIVE` → `generateContent` →
+    `DELETE in finally`); direct public YouTube URLs via
+    `fileData.fileUri` (`transcribe_youtube_url_gemini`, host-allowlisted).
+  - **Speechmatics:** batch v2 `enhanced`, `diarization: speaker`, region
+    `eu1|us1|au1`, multipart `data_file` + `config`, poll, `json-v2`
+    word/punctuation → speaker-turn grouping.
+  - **Deepgram:** `nova-3`, `diarize=true&smart_format=true&utterances=true`,
+    `language=multi` for `id_en`/`auto`, same-speaker utterances merged within
+    1.2 s (eliminates 1–2-word fragmentation).
+  - **AssemblyAI:** raw upload → `/v2/transcript` with
+    `speech_models:["universal-2"]`, `speaker_labels`, `language_code`
+    (or `language_detection` for `auto`), poll → utterance normalization.
+- **Uniform output:** `TranscriptSegment(start_sec, end_sec, speaker, text)` and
+  `SttResult(provider, model, segments, markdown, duration_sec,
+  chunks_completed, chunks_total, partial, checkpoint_path, warnings)`.
+  Speakers normalize to `Speaker N` (`S1`, `Speaker A`, `0`, …); markdown is
+  `[MM:SS] **[Speaker N]**: text` (`HH:MM:SS` for hour-long starts). Chunk-local
+  timestamps shift by the measured `AudioChunk.start_sec`.
+- **Resilience:** `_request_with_retry` honors numeric and HTTP-date
+  `Retry-After`, backs off exponentially on 429/5xx/network, fails 401/403
+  immediately, and bounds every retry. Chunks run sequentially with a 3 s
+  polite inter-chunk delay. After each successful chunk, an atomic checkpoint
+  (`data/stt_checkpoints/<fingerprint>.json`, no credentials) records the
+  segments and offsets. A failed chunk keeps the checkpoint and returns a
+  `partial` result (or raises `SttPartialError` with `.result` when
+  `allow_partial=False`); a re-run skips completed chunks and deletes the
+  checkpoint only after all chunks finish. `transcribe_audio()` adds
+  split → transcribe → cleanup and keeps temp audio on partial runs for resume.
+- **Connection tester:** one cheap metadata GET per provider — Gemini
+  `/v1beta/models`, Speechmatics `/v2/jobs?limit=1`, Deepgram `/v1/projects`,
+  AssemblyAI `/v2/transcript?limit=1`; zero audio cost and every error is
+  scrubbed.
+- **Bridge/UI:** `stt_key_statuses` in `get_bootstrap()`, plus
+  `set_stt_api_key`, `clear_stt_api_key`, `test_stt_connection`. Settings →
+  Transcription renders the STT card (provider roles, language mode, model,
+  region, chunk size, diarization, temp-audio deletion, Gemini AI-key reuse,
+  write-only Replace/Clear key control and Test Connection). The offline mock
+  bridge mirrors every method (`?demo=stt`).
+- **Verification:** 613/613 backend tests (571 + 42 new), `py_compile` OK,
+  frontend typecheck/build PASS, real smoke `mode:"real", ready:true,
+  version:"1.7.0", configKeys:40, errors:[]`, no `error.log`, no
+  `data/stt_checkpoints/` at bootstrap; Dark + Light visual audit at
+  1280×820. No version bump, tag or push.

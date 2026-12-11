@@ -34,6 +34,7 @@ import obsidian_exporter
 import pdf_exporter
 import prompt_manager
 import secret_vault
+import stt_engine
 import summarizer
 import updater
 import watchlist_manager
@@ -120,6 +121,13 @@ class UiBridge:
             ).strip()
             if notion_key:
                 self._transient_secrets.add(notion_key)
+            for key, value in dict(config).items():
+                if key == "stt_api_key" or (
+                    str(key).startswith("stt_") and str(key).endswith("_api_key")
+                ):
+                    text = str(value or "").strip()
+                    if text:
+                        self._transient_secrets.add(text)
             self.config: dict[str, Any] = normalize_config(dict(config))[0]
         else:
             self.config = load_config()[0]
@@ -194,6 +202,11 @@ class UiBridge:
         safe.pop("ai_api_key", None)
         safe.pop("notion_token", None)
         safe.pop("notion_api_key", None)
+        for key in list(safe):
+            if key == "stt_api_key" or (
+                str(key).startswith("stt_") and str(key).endswith("_api_key")
+            ):
+                safe.pop(key, None)
         safe["ai_profiles"] = [self._safe_profile(p) for p in safe.get("ai_profiles") or []]
         status, hint = self._notion_token_fields()
         safe["notion_token_status"] = status
@@ -362,10 +375,18 @@ class UiBridge:
                 "available": False, "source": "missing", "path": "",
                 "version": "", "can_install": True,
             }
+        try:
+            stt_key_statuses = stt_engine.stt_key_statuses(self.config)
+        except Exception:
+            stt_key_statuses = {
+                provider: {"status": "missing", "hint": "", "reused_from_ai": False}
+                for provider in config_manager.STT_PROVIDERS
+            }
         return self._ok({
             "version": self.VERSION,
             "ytdlp_version": version,
             "ffmpeg_status": ffmpeg_status,
+            "stt_key_statuses": stt_key_statuses,
             "config": self._safe_config(),
             "presets": prompt_manager.load_presets(),
             "archive_count": len(read_archive()),
@@ -390,6 +411,13 @@ class UiBridge:
             )
             if stray_notion.strip():
                 self._transient_secrets.add(stray_notion)
+            for key in list(patch):
+                if key == "stt_api_key" or (
+                    str(key).startswith("stt_") and str(key).endswith("_api_key")
+                ):
+                    stray_stt = str(patch.pop(key) or "")
+                    if stray_stt.strip():
+                        self._transient_secrets.add(stray_stt)
             merged = dict(self.config)
             merged.update(patch)
             merged.pop("ai_api_key", None)
@@ -1587,6 +1615,88 @@ class UiBridge:
                 "notion_token_status": status,
                 "notion_token_hint": hint,
                 "config": self._safe_config(),
+            })
+        except Exception as exc:
+            return self._err(exc)
+
+    # -- Cloud STT settings (v1.8.0 Stage 2, ADR 0011) -----------------------
+    # Keys are write-only DPAPI entries under ``stt:<provider>``. The bridge
+    # never returns a plaintext key; only status + 4-char hint ride payloads.
+    def _stt_status_payload(self, provider: str = "") -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "stt_key_statuses": stt_engine.stt_key_statuses(self.config),
+            "config": self._safe_config(),
+        }
+        if provider:
+            payload["provider"] = provider
+        return payload
+
+    def set_stt_api_key(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            provider = ""
+            api_key = ""
+            if args and isinstance(args[0], dict):
+                payload = dict(args[0])
+                provider = str(payload.get("provider") or "")
+                api_key = str(
+                    payload.get("api_key") or payload.get("transient_api_key") or ""
+                )
+            elif len(args) >= 2:
+                provider, api_key = str(args[0] or ""), str(args[1] or "")
+            elif args:
+                provider = str(args[0] or "")
+            provider = str(kwargs.get("provider") or provider).strip()
+            api_key = str(kwargs.get("api_key") or kwargs.get("transient_api_key") or api_key)
+            provider = stt_engine.normalize_provider(provider)
+            api_key = api_key.strip()
+            if api_key:
+                self._transient_secrets.add(api_key)
+                secret_vault.set_secret(stt_engine.vault_key(provider), api_key)
+            else:
+                secret_vault.clear_secret(stt_engine.vault_key(provider))
+            self._refresh_secret_cache()
+            return self._ok(self._stt_status_payload(provider))
+        except Exception as exc:
+            return self._err(exc)
+
+    def clear_stt_api_key(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        provider = str(
+            (args[0] if args else "") or kwargs.get("provider") or ""
+        ).strip()
+        return self.set_stt_api_key(provider, "")
+
+    def test_stt_connection(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            provider = str(
+                (args[0] if args else "") or kwargs.get("provider") or ""
+            ).strip()
+            provider = stt_engine.normalize_provider(provider)
+            key, status, reused = stt_engine.resolve_stt_key(provider, self.config)
+            if not key:
+                if status == "locked_other_pc":
+                    message = (
+                        f"The {provider} key is locked to another Windows PC/user. "
+                        "Re-enter it in Settings -> Transcription."
+                    )
+                else:
+                    message = (
+                        f"Missing {provider} API key. Add it in Settings -> Transcription."
+                    )
+                return self._err(message)
+            self._transient_secrets.add(key)
+            result = stt_engine.test_stt_connection(
+                provider,
+                api_key=key,
+                region=str(self.config.get("stt_speechmatics_region") or "eu1"),
+            )
+            self._refresh_secret_cache()
+            return self._ok({
+                "ok": bool(result.ok),
+                "message": self._scrub(result.message),
+                "status_code": result.status_code,
+                "provider": provider,
+                "api_key_status": status,
+                "reused_from_ai": reused,
             })
         except Exception as exc:
             return self._err(exc)

@@ -1,4 +1,4 @@
-import type { Config, FfmpegStatus, LibraryItem, Preset, TranscriptItem, WatchItem, WatchVideo } from "./types";
+import type { Config, FfmpegStatus, LibraryItem, Preset, SttKeyStatuses, TranscriptItem, WatchItem, WatchVideo } from "./types";
 
 /** Demo-mode audio engine: installed so the Settings card renders its happy path. */
 export const MOCK_FFMPEG_STATUS: FfmpegStatus = {
@@ -7,6 +7,14 @@ export const MOCK_FFMPEG_STATUS: FfmpegStatus = {
   path: "bin/ffmpeg.exe",
   version: "7.1-full_build",
   can_install: true,
+};
+
+/** Demo-mode STT keys: Gemini reuses the configured AI profile key. */
+export const MOCK_STT_KEY_STATUSES: SttKeyStatuses = {
+  gemini: { status: "reusing_ai_profile", hint: "AIza••••", reused_from_ai: true },
+  speechmatics: { status: "missing", hint: "", reused_from_ai: false },
+  deepgram: { status: "missing", hint: "", reused_from_ai: false },
+  assemblyai: { status: "missing", hint: "", reused_from_ai: false },
 };
 
 export const DEFAULT_CONFIG: Config = {
@@ -94,6 +102,14 @@ export const DEFAULT_CONFIG: Config = {
   notion_auto_export: false,
   notion_token_status: "missing",
   notion_token_hint: "",
+  stt_provider: "gemini",
+  stt_model: "",
+  stt_language: "id_en",
+  stt_diarize: true,
+  stt_speechmatics_region: "eu1",
+  stt_chunk_minutes: 25,
+  stt_reuse_gemini_ai_key: true,
+  stt_delete_temp_audio: true,
 };
 
 export const PRESETS: Preset[] = [

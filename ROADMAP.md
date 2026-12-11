@@ -6,7 +6,7 @@
 |---|---|
 | Current release | **v1.7.0** (merge `3eb5f7e`, annotated tag `v1.7.0`) |
 | Next milestone | **v1.8.0 — Audio & Meeting Engine (Phase A)** — Stage 1 done, Stage 2 next (ADR 0011) |
-| Test baseline | **571/571** (`py -3.12 -m unittest discover -s tests -p "test*.py"`; 531 at v1.7.0 + 40 v1.8 Stage 1) |
+| Test baseline | **613/613** (`py -3.12 -m unittest discover -s tests -p "test*.py"`; 531 at v1.7.0 + 40 Stage 1 + 42 Stage 2) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser or network dependency for rendering/export; `ffmpeg.exe` is an **optional on-demand audio sidecar** (never bundled in the ZIP) |
 | Tag rule | `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
@@ -46,13 +46,17 @@ GitHub milestone *v1.8.0 — Audio & Meeting Engine (Phase A)*; issues #2–#5.
   `bin/ffmpeg.exe`, `bin/ffprobe.exe`, `data/audio_tmp/` and
   `data/stt_checkpoints/` are gitignored and ZIP-audited. **571/571** tests.
 - **Stage 2 — Cloud STT engine + DPAPI STT vault + 429 checkpoint resilience:
-  NEXT.** Gemini (`gemini-3.8-flash` → `gemini-2.5-flash`), Speechmatics
-  (`enhanced`, `eu1`), Deepgram (`nova-3`), AssemblyAI (`universal-2`), all
-  pure REST; separate STT settings; write-only keys in the DPAPI vault;
-  per-chunk checkpoints and backoff (issue #3).
+  DONE (2026-12-12).** Four pure-REST adapters — Gemini (`gemini-3.8-flash` →
+  `gemini-2.5-flash`, inline ≤10 MB, Files API, direct YouTube), Speechmatics
+  (`enhanced`, `eu1|us1|au1`), Deepgram (`nova-3`, same-speaker merging),
+  AssemblyAI (`universal-2`) — with 8 non-secret STT config keys, write-only
+  DPAPI `stt:<provider>` keys + Gemini AI-key reuse, `Retry-After`/5xx backoff,
+  3 s inter-chunk throttle, and atomic per-chunk checkpoints with partial
+  preservation, resume-skip and completion cleanup. Bridge status/keys/test
+  methods + Settings → Transcription STT panel (`?demo=stt`). **613/613** tests.
 - **Stage 3 — YouTube no-caption fallback, meeting/local media intake,
-  `meeting_mom` preset:** audio-only download when no captions exist; outputs
-  to `Output/_Meetings/<YYYY-MM-DD_Title>/` and
+  `meeting_mom` preset: NEXT.** Audio-only download when no captions exist;
+  outputs to `Output/_Meetings/<YYYY-MM-DD_Title>/` and
   `Output/_LocalMedia/<Title>/`; minute-style preset with PIC/deadline action
   items (issue #4).
 - **Stage 4 — Windows QA, packaging audit, v1.8.0 portable release** (issue

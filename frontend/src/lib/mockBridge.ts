@@ -6,6 +6,7 @@ import {
   DOCUMENTS,
   LIBRARY_ITEMS,
   MOCK_FFMPEG_STATUS,
+  MOCK_STT_KEY_STATUSES,
   MOCK_TRANSCRIPTS,
   PRESETS,
   thumbnailDataUrl,
@@ -35,6 +36,10 @@ import type {
   NotionTokenResult,
   ObsidianExportResult,
   Preset,
+  SttConnectionResult,
+  SttKeyResult,
+  SttKeyStatuses,
+  SttProvider,
   TranscriptItem,
   WatchItem,
   WatchItemPayload,
@@ -136,6 +141,7 @@ export class MockBridge implements Bridge {
   private paused = false;
   private ytdlpVersion = "2026.11.28";
   private ffmpegStatus: FfmpegStatus = clone(MOCK_FFMPEG_STATUS);
+  private sttKeyStatuses: SttKeyStatuses = clone(MOCK_STT_KEY_STATUSES);
   private jobToken = 0;
 
   subscribe(listener: (event: YtEvent) => void): () => void {
@@ -182,6 +188,7 @@ export class MockBridge implements Bridge {
       version: "1.7.0",
       ytdlp_version: this.ytdlpVersion,
       ffmpeg_status: clone(this.ffmpegStatus),
+      stt_key_statuses: clone(this.sttKeyStatuses),
       config: clone(this.config),
       presets: clone(this.presets),
       archive_count: this.archiveCount,
@@ -1230,6 +1237,44 @@ export class MockBridge implements Bridge {
       this.activeJob = null;
     })();
     return ok({ started: true });
+  }
+
+  async set_stt_api_key(provider: SttProvider, apiKey: string): Promise<Envelope<SttKeyResult>> {
+    await delay(80);
+    const hint = apiKey.trim() ? `${apiKey.trim().slice(0, 4)}••••` : "";
+    this.sttKeyStatuses = {
+      ...this.sttKeyStatuses,
+      [provider]: {
+        status: apiKey.trim() ? "configured" : "missing",
+        hint,
+        reused_from_ai: false,
+      },
+    };
+    return ok({
+      provider,
+      stt_key_statuses: clone(this.sttKeyStatuses),
+      config: clone(this.config),
+    });
+  }
+
+  async clear_stt_api_key(provider: SttProvider): Promise<Envelope<SttKeyResult>> {
+    return this.set_stt_api_key(provider, "");
+  }
+
+  async test_stt_connection(provider: SttProvider): Promise<Envelope<SttConnectionResult>> {
+    await delay(450);
+    const info = this.sttKeyStatuses[provider];
+    const ready = info.status === "configured" || info.status === "reusing_ai_profile";
+    return ok({
+      ok: ready,
+      message: ready
+        ? `${provider} credentials are valid.`
+        : `Missing ${provider} API key. Add it below first.`,
+      status_code: ready ? 200 : null,
+      provider,
+      api_key_status: info.status,
+      reused_from_ai: info.reused_from_ai,
+    });
   }
 
   async clear_archive(): Promise<Envelope<{ archive_count: number }>> {

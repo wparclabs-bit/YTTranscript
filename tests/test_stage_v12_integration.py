@@ -71,6 +71,9 @@ EXPECTED_TS_METHODS = {
     "update_ytdlp",
     "get_ffmpeg_status",
     "install_ffmpeg",
+    "set_stt_api_key",
+    "clear_stt_api_key",
+    "test_stt_connection",
     "clear_archive",
     "open_output_folder",
     "open_result_folder",
@@ -137,6 +140,8 @@ class BridgeContractTests(unittest.TestCase):
         self.assertEqual(params("set_notion_token"), ["self", "args", "kwargs"])
         self.assertEqual(params("get_ffmpeg_status"), ["self"])
         self.assertEqual(params("install_ffmpeg"), ["self"])
+        for name in ("set_stt_api_key", "clear_stt_api_key", "test_stt_connection"):
+            self.assertEqual(params(name), ["self", "args", "kwargs"], name)
         self.assertEqual(params("test_notion_connection"), ["self", "args", "kwargs"])
         self.assertEqual(params("list_watchlist"), ["self"])
         self.assertEqual(params("add_watch_item"), ["self", "payload"])

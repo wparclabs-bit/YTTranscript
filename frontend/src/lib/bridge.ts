@@ -1,5 +1,5 @@
 import { MockBridge } from "./mockBridge";
-import type { Bridge, Envelope, YtEvent } from "./types";
+import type { Bridge, Envelope, SttProvider, YtEvent } from "./types";
 
 class RealBridge implements Bridge {
   readonly mode = "real" as const;
@@ -160,6 +160,11 @@ class RealBridge implements Bridge {
   update_ytdlp() { return this.call("update_ytdlp"); }
   get_ffmpeg_status() { return this.call("get_ffmpeg_status"); }
   install_ffmpeg() { return this.call("install_ffmpeg"); }
+  set_stt_api_key(provider: SttProvider, apiKey: string) {
+    return this.call("set_stt_api_key", provider, apiKey);
+  }
+  clear_stt_api_key(provider: SttProvider) { return this.call("clear_stt_api_key", provider); }
+  test_stt_connection(provider: SttProvider) { return this.call("test_stt_connection", provider); }
   clear_archive() { return this.call("clear_archive"); }
   open_output_folder() { return this.call("open_output_folder"); }
   open_result_folder(path?: string) { return this.call("open_result_folder", path ?? ""); }

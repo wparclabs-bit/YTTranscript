@@ -12,14 +12,15 @@
 
 ---
 
-## In progress (unreleased) — Multi-Provider AI Profiles + DPAPI Vault
+## Current release — v1.6.0 (shipped)
 
-Implemented on branch `feat/multi-provider-secure-vault` per
+Multi-Provider AI Profiles + DPAPI Vault per
 [`docs/adr/0009-multi-provider-profiles-and-dpapi-vault.md`](docs/adr/0009-multi-provider-profiles-and-dpapi-vault.md):
-multiple Provider Profiles (OpenAI-compatible, Anthropic, Gemini), Saved/Recent Models,
+multiple Provider Profiles (OpenAI-compatible incl. NVIDIA NIM, Anthropic, Gemini),
+Saved/Recent Models with a Quick Switcher, blank default models (Fetch Models first),
 and write-only API keys encrypted with Windows DPAPI in `data/secrets.dat` (schema v2,
-legacy v1 auto-migration). **No version bump, tag, or release checksum yet** — pending
-manual Windows UI QA, then the mandatory release chain. Prompt Presets are unchanged.
+legacy v1 auto-migration). Prompt Presets are unchanged. Manual Windows QA passed;
+444/444 tests; portable ZIP 76,994,119 bytes (see `CHANGELOG.md` for the SHA-256).
 
 ---
 

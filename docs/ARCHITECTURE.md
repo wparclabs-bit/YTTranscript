@@ -1,6 +1,6 @@
-# ARCHITECTURE — YTTranscript v1.5.0
+# ARCHITECTURE — YTTranscript v1.6.0
 
-**Status:** v1.5.0 architecture, released on `main` (merge `24d6e08`, tag `v1.5.0`). Forward plan lives in
+**Status:** v1.6.0 architecture, released on `main` (annotated tag `v1.6.0`). Forward plan lives in
 [`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage history in
 [`PROGRESS.md`](PROGRESS.md).
 
@@ -249,7 +249,7 @@ writing.
 
 ---
 
-## 9. Multi-provider profiles + DPAPI vault (ADR 0009, unreleased)
+## 9. Multi-provider profiles + DPAPI vault (ADR 0009, v1.6.0)
 
 - **Config schema v2:** `config_schema_version: 2`, `ai_profiles` (Provider Profiles:
   `id`, `label`, `kind`, `base_url`, `default_model`, `requires_key`), `ai_active_profile_id`,

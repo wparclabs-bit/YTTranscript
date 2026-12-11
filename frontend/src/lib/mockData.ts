@@ -75,6 +75,8 @@ export const DEFAULT_CONFIG: Config = {
   ai_export_pdf: true,
   ai_export_html: false,
   ai_overwrite_existing: false,
+  app_update_check_on_startup: true,
+  app_update_dismissed_version: "",
 };
 
 export const PRESETS: Preset[] = [

@@ -123,6 +123,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "ai_export_pdf": True,
     "ai_export_html": False,
     "ai_overwrite_existing": False,
+    # v1.7.0 app update checker (ADR 0010): opt-out startup check plus the
+    # last dismissed release version ("" = nothing dismissed).
+    "app_update_check_on_startup": True,
+    "app_update_dismissed_version": "",
 }
 
 
@@ -367,7 +371,7 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
         config["max_batch_size"] = HARD_MAX_BATCH
         warnings.append(f"max_batch_size exceeded the hard cap of {HARD_MAX_BATCH}; clamped")
 
-    for key in ("use_archive", "strip_non_speech", "ai_auto_summarize", "ai_export_pdf", "ai_export_html", "ai_overwrite_existing"):
+    for key in ("use_archive", "strip_non_speech", "ai_auto_summarize", "ai_export_pdf", "ai_export_html", "ai_overwrite_existing", "app_update_check_on_startup"):
         value = config[key]
         if isinstance(value, bool):
             continue
@@ -380,6 +384,13 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
         config[key] = str(config[key] or "").strip()
         if not config[key]:
             config[key] = DEFAULT_CONFIG[key]
+
+    dismissed_version = str(config.get("app_update_dismissed_version") or "").strip()
+    config["app_update_dismissed_version"] = (
+        dismissed_version
+        if re.fullmatch(r"v?\d+\.\d+\.\d+(?:[-+].*)?", dismissed_version, re.IGNORECASE)
+        else ""
+    )
 
     try:
         config["paragraph_pause_sec"] = float(config["paragraph_pause_sec"])

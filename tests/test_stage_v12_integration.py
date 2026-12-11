@@ -54,6 +54,8 @@ EXPECTED_TS_METHODS = {
     "set_active_ai_selection",
     "toggle_saved_model",
     "remove_recent_model",
+    "check_app_update",
+    "dismiss_app_update",
     "update_ytdlp",
     "clear_archive",
     "open_output_folder",
@@ -112,6 +114,8 @@ class BridgeContractTests(unittest.TestCase):
         self.assertEqual(params("export_single_pdf"), ["self", "md_path"])
         self.assertEqual(params("open_result_folder"), ["self", "path"])
         self.assertEqual(params("open_external_url"), ["self", "url"])
+        self.assertEqual(params("check_app_update"), ["self", "force"])
+        self.assertEqual(params("dismiss_app_update"), ["self", "version"])
 
 
 class AsyncPdfExportTests(unittest.TestCase):

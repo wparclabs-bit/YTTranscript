@@ -5,8 +5,8 @@
 | Item | Value |
 |---|---|
 | Current release | **v1.6.0** (merge `b1a15d3`, annotated tag `v1.6.0`) |
-| Next milestone | **None scheduled** - pick from the [deferred backlog](#deferred-backlog) and write an ADR first |
-| Test baseline | **444/444** (`py -3.12 -m unittest discover -s tests -p "test*.py"`) |
+| Next milestone | **v1.7.0 workflow suite — Stage 1 DONE, Stage 2 next** on `feat/v1.7.0-workflow-suite` (see [Milestone v1.7.0](#milestone-v170-workflow-suite-in-progress) and [`docs/V1_7_IMPLEMENTATION_PLAN.md`](docs/V1_7_IMPLEMENTATION_PLAN.md); ADR 0010) |
+| Test baseline | **471/471** (`py -3.12 -m unittest discover -s tests -p "test*.py"`) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser, ffmpeg or network dependency for rendering or export |
 | Tag rule | `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
@@ -207,6 +207,31 @@ and quick exports from the library rail.
 
 ---
 
+## Milestone v1.7.0 (workflow suite, in progress)
+
+**Theme:** App updates, Obsidian/Notion export, watched channels/playlists sync.
+Decision record: [`docs/adr/0010-v17-workflow-suite-updates-export-watchlist.md`](docs/adr/0010-v17-workflow-suite-updates-export-watchlist.md);
+stage checklist: [`docs/V1_7_IMPLEMENTATION_PLAN.md`](docs/V1_7_IMPLEMENTATION_PLAN.md).
+Implemented in three checkpointed stages on `feat/v1.7.0-workflow-suite`
+(no version bump/tag/push until the final release approval):
+
+- **Stage 1 — In-App Update Checker (Feature #5): DONE (2026-12-11).** GitHub
+  Releases (`releases/latest`) check with a `(5, 10)` timeout, structured
+  `up_to_date | update_available | error` result, GitHub-repo release-URL
+  allowlist, startup-check + dismissed-version config, Settings → Engine
+  App Updates card and a dismissible update pill. Never auto-installs;
+  the existing SHA-256-verified `yt-dlp.exe` updater is untouched.
+- **Stage 2 — Obsidian Vault & Notion Export (Feature #4): NEXT — next session.**
+  Local Markdown + YAML frontmatter + asset copy for Obsidian; Notion REST
+  via `requests` with the Integration Token strictly in the DPAPI vault
+  (write-only, 4-char hint).
+- **Stage 3 — Watched Channels & Playlists Sync (Feature #2): final session.**
+  Metadata-only `--flat-playlist` polling via `yt-dlp.exe`, persisted in
+  `data/watchlist.json` (gitignored, ZIP-excluded), diffed against
+  `data/archive.txt`, still capped at 10 new videos per run.
+
+---
+
 ## Deferred backlog
 
 Carried forward from the pre-v1.4 plan (`docs/ROADMAP.md` history). **Not scheduled** — pick one
@@ -221,10 +246,13 @@ only after v1.5.0 ships, and write an ADR before implementation.
   comparison or master guide with per-source citations under `Output/<Channel or Meta>/Summary/`.
 - **Obsidian / Notion export.** Vault-ready folder with frontmatter and backlinks; Notion pages via
   a user-supplied integration token stored only in portable config. Preview before writing.
+  *(Scheduled in v1.7.0 Stage 2 — see ADR 0010; token goes to the DPAPI vault, not config.)*
 - **Watched channels / playlists sync.** Persist sources and a `data/sync_state.json` marker; fetch
   only uploads newer than the last run, still capped at 10 videos per run with the shared lock.
+  *(Scheduled in v1.7.0 Stage 3 — ADR 0010 uses `data/watchlist.json`, gitignored and ZIP-excluded.)*
 - **In-app update checker + preset packs.** GitHub Releases check with release notes (never
   auto-install), and JSON preset-pack export/import with schema version and merge strategies.
+  *(Update checker scheduled in v1.7.0 Stage 1; preset packs remain deferred.)*
 
 ---
 

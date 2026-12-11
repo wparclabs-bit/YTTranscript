@@ -17,6 +17,7 @@ import { getBridge } from "../lib/bridge";
 import type {
   AiProfile,
   AiProviderKind,
+  AppUpdateResult,
   Config,
   Preset,
   SettingsSection,
@@ -106,6 +107,9 @@ type SettingsModalProps = {
   presets: Preset[];
   archiveCount: number;
   ytdlpVersion: string;
+  appVersion?: string;
+  appUpdate?: AppUpdateResult | null;
+  onAppUpdateChange?: (result: AppUpdateResult) => void;
   theme: Theme;
   onSectionChange: (section: SettingsSection) => void;
   onClose: () => void;
@@ -138,6 +142,9 @@ export function SettingsModal({
   presets,
   archiveCount,
   ytdlpVersion,
+  appVersion = "",
+  appUpdate = null,
+  onAppUpdateChange,
   theme,
   onSectionChange,
   onClose,
@@ -160,6 +167,7 @@ export function SettingsModal({
   const [models, setModels] = useState<string[]>([]);
   const [clearConfirm, setClearConfirm] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
+  const [appUpdateResult, setAppUpdateResult] = useState<AppUpdateResult | null>(appUpdate);
   const [presetId, setPresetId] = useState(presets[0]?.id ?? "exhaustive");
   const [promptText, setPromptText] = useState(presets[0]?.system_prompt ?? "");
   const [presetName, setPresetName] = useState(presets[0]?.name ?? "");
@@ -180,6 +188,11 @@ export function SettingsModal({
     setProfileDraft(active ? { ...active } : null);
     setModelInput(config.ai_active_model || active?.default_model || "");
   }, [open, config]);
+
+  // Show the startup check result (if any) without forcing a re-check.
+  useEffect(() => {
+    if (open) setAppUpdateResult(appUpdate);
+  }, [open, appUpdate?.checked_at]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selectedPreset = useMemo(
     () => presets.find((preset) => preset.id === presetId) ?? presets[0],
@@ -514,6 +527,34 @@ export function SettingsModal({
     } else {
       onToast(result.error ?? "Could not reset presets");
     }
+  };
+
+  const checkAppUpdate = async () => {
+    setBusy("app-update");
+    const result = await bridge.check_app_update(true);
+    setBusy(null);
+    if (result.ok && result.data) {
+      setAppUpdateResult(result.data);
+      onAppUpdateChange?.(result.data);
+    } else {
+      setAppUpdateResult({
+        status: "error",
+        current_version: appVersion,
+        latest_version: "",
+        release_url: "",
+        release_notes_excerpt: "",
+        published_at: "",
+        checked_at: new Date().toISOString(),
+        message: result.error ?? "Could not check for updates",
+      });
+    }
+  };
+
+  const openAppRelease = async () => {
+    const url = appUpdateResult?.release_url;
+    if (!url) return;
+    const result = await bridge.open_external_url(url);
+    if (!result.ok) onToast(result.error ?? "Could not open the release page");
   };
 
   const updateEngine = async () => {
@@ -1081,6 +1122,64 @@ export function SettingsModal({
                     </Button>
                   </div>
                   {updateStatus ? <div className="mt-2 text-[11.5px] text-muted">{updateStatus}</div> : null}
+                </div>
+                <div className="rounded-lg border border-subtle bg-input p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="text-[12px] font-medium text-secondary">App Updates</div>
+                      <div className="mt-0.5 font-mono text-[13px] text-ink tabular-nums">
+                        YTTranscript v{appVersion || "…"}
+                      </div>
+                      <p className="mt-1 max-w-[430px] text-[11px] leading-relaxed text-muted">
+                        Checks GitHub Releases for a newer version. Nothing is downloaded or
+                        installed automatically — the release page opens in your browser.
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      busy={busy === "app-update"}
+                      icon={<RefreshCw className="h-3.5 w-3.5" />}
+                      onClick={() => void checkAppUpdate()}
+                    >
+                      Check for Updates
+                    </Button>
+                  </div>
+                  <div className="mt-3">
+                    <Toggle
+                      checked={draft.app_update_check_on_startup}
+                      onChange={(value) =>
+                        setDraft((current) => ({ ...current, app_update_check_on_startup: value }))
+                      }
+                      label="Check for updates on startup"
+                      hint="Silent when offline; dismissing a version hides its banner until a newer one ships."
+                    />
+                  </div>
+                  {appUpdateResult ? (
+                    <div role="status" aria-live="polite" className="mt-3 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {appUpdateResult.status === "update_available" ? (
+                          <Badge tone="accent">Update available: v{appUpdateResult.latest_version}</Badge>
+                        ) : appUpdateResult.status === "up_to_date" ? (
+                          <Badge tone="success">Up to date</Badge>
+                        ) : (
+                          <Badge tone="warning">Check failed</Badge>
+                        )}
+                        <span className="text-[11.5px] text-muted">{appUpdateResult.message}</span>
+                      </div>
+                      {appUpdateResult.release_notes_excerpt ? (
+                        <p className="line-clamp-3 text-[11.5px] leading-relaxed text-secondary">
+                          {appUpdateResult.release_notes_excerpt}
+                        </p>
+                      ) : null}
+                      {appUpdateResult.status === "update_available" && appUpdateResult.release_url ? (
+                        <Button size="sm" variant="ghost" className="border border-subtle" onClick={() => void openAppRelease()}>
+                          View GitHub release
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-[11.5px] text-muted">Not checked yet this session.</p>
+                  )}
                 </div>
                 <div className="rounded-lg border border-subtle bg-input p-3">
                   <div className="mb-2 text-[12px] font-medium text-secondary">Theme</div>

@@ -82,7 +82,7 @@ YTTranscript.exe (PyInstaller onedir)
 |---|---|
 | `src/pdf_exporter.py` | Pure-Python PDF: Story for prose, **vector slots** for editorial diagrams, PNG Mermaid fallback, header block, atomic save |
 | `src/html_exporter.py` | **v1.5.0:** one self-contained offline `.html` per summary - inline CSS/JS, paired light/dark vector SVG diagrams through the dispatcher seam, collapsible TOC, copy buttons, metadata header, print stylesheet, atomic write |
-| `src/updater.py` | `yt-dlp.exe` version check, SHA-256 verification, atomic replace |
+| `src/updater.py` | `yt-dlp.exe` version check, SHA-256 verification, atomic replace; **v1.7.0 Stage 1:** additive read-only app-version check (`check_for_app_update`, GitHub Releases, `(5, 10)` timeout, never logs/downloads) — see §10 |
 
 ### Frontend (`frontend/src`)
 
@@ -211,6 +211,7 @@ fallback) only when the block is unsupported or malformed.
 | Export | `export_single_pdf` |
 | Shell / OS | `open_output_folder`, `open_result_folder`, `open_archive_file`, `open_path`, `reveal_in_explorer`, `open_external_url`, `read_clipboard`, `pick_url_txt_file`, `pick_cookies_file`, `pick_transcript_files`, `pick_transcript_folder` |
 | Maintenance | `update_ytdlp`, `clear_archive`, `emit`, `set_window`, `shutdown` |
+| App updates (v1.7.0) | `check_app_update`, `dismiss_app_update` (`open_external_url` is hardened: http(s) only, no embedded credentials/whitespace) |
 
 Every method returns the `{"ok": bool, "data"?: …, "error"?: str}` envelope and every path argument
 is validated against the configured `Output/` root (or an explicitly picked root) before reading or
@@ -269,3 +270,39 @@ writing.
   a write-only key control (Replace/Clear, no Show/Hide), Fetch Models, Pin/Save Model and a
   Saved & Recent Models list. `AiModelSwitcher` (NewBatch + ManualSummarize) switches the active
   profile/model in one click, including a locked/missing-key warning.
+
+---
+
+## 10. In-app update checker (ADR 0010, v1.7.0 Stage 1)
+
+- **Flow:** `App.tsx` fires `bridge.check_app_update(false)` after bootstrap
+  when `app_update_check_on_startup` is on (fire-and-forget; rendering never
+  waits). `UiBridge.check_app_update(force)` passes the canonical
+  `UiBridge.VERSION` to `updater.check_for_app_update()`, which performs one
+  bounded `GET` (`timeout=(5, 10)`) against
+  `api.github.com/repos/wparclabs-bit/YTTranscript/releases/latest`.
+  Settings → Engine → **App Updates** calls it with `force=True` and renders
+  the same result; both views share `AppUpdateResult` state via `App.tsx`.
+- **Result contract:** `AppUpdateResult{status: up_to_date | update_available |
+  error, current_version, latest_version, release_url, release_notes_excerpt
+  (≤500 chars), published_at, checked_at, message}`. The checker **never
+  raises and never writes `error.log`** — offline/timeout/403/429/malformed
+  payloads become `status="error"`. It takes **no job lock** (read-only,
+  writes nothing) and never downloads or executes a binary; installation is
+  manual via the validated GitHub release page.
+- **Trust boundary:** tags must parse as strict `vX.Y.Z` (numeric tuple
+  compare, so `v1.10.0 > v1.6.0`); draft/prerelease payloads are not stable
+  updates; `release_url` is only returned for
+  `https://github.com/wparclabs-bit/YTTranscript/releases/...`
+  (`is_github_release_url`), otherwise `status="error"` with an empty URL.
+  A missing `html_url` is constructed from the validated tag, never trusted.
+  `open_external_url` stays generic for library/Markdown links but rejects
+  non-http(s), credential-bearing, port-invalid and whitespace URLs.
+- **Config/UI:** `app_update_check_on_startup` (default `true`) and
+  `app_update_dismissed_version` (default `""`) in schema v2 (24 keys).
+  `dismiss_app_update(version)` persists the dismissal; the bottom-centre
+  pill (`App.tsx`) and the Rail "vX available" pill show only for
+  `update_available` versions differing from the dismissed one.
+- **yt-dlp updater untouched:** `API_URL`, `TIMEOUT = 20`,
+  `verify_and_replace` and its SHA-256 flow are byte-identical; a regression
+  test in `tests/test_app_update_checker.py` pins them.

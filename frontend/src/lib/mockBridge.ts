@@ -9,6 +9,7 @@ import {
 import type {
   AiConnectionPayload,
   AiProfile,
+  AppUpdateResult,
   Bootstrap,
   Bridge,
   BundleExportResult,
@@ -849,6 +850,45 @@ export class MockBridge implements Bridge {
     return ok({ recent_models: clone(this.config.ai_recent_models), config: clone(this.config) });
   }
 
+  async check_app_update(force = false): Promise<Envelope<AppUpdateResult>> {
+    await delay(300);
+    const checked_at = new Date().toISOString();
+    if (force) {
+      // Manual "Check for Updates" in mock mode demos the update state; the
+      // silent startup check (`force=false`) reports up-to-date so the
+      // browser audit default view stays clean.
+      return ok({
+        status: "update_available",
+        current_version: "1.6.0",
+        latest_version: "1.7.0",
+        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.7.0",
+        release_notes_excerpt: "Mock release notes: workflow suite preview.",
+        published_at: "2026-12-11T10:00:00Z",
+        checked_at,
+        message: "Update available: v1.7.0",
+      });
+    }
+    return ok({
+      status: "up_to_date",
+      current_version: "1.6.0",
+      latest_version: "1.6.0",
+      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.6.0",
+      release_notes_excerpt: "",
+      published_at: "2026-12-11T10:00:00Z",
+      checked_at,
+      message: "You are up to date (v1.6.0).",
+    });
+  }
+
+  async dismiss_app_update(
+    version: string,
+  ): Promise<Envelope<{ dismissed_version: string; config: Config }>> {
+    await delay(60);
+    const dismissed = version.trim();
+    this.config = { ...this.config, app_update_dismissed_version: dismissed };
+    return ok({ dismissed_version: dismissed, config: clone(this.config) });
+  }
+
   async update_ytdlp(): Promise<Envelope<{ started: boolean }>> {
     if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
     this.activeJob = "update";
@@ -904,6 +944,15 @@ export class MockBridge implements Bridge {
 
   async open_external_url(url: string): Promise<Envelope<{ opened: boolean; url: string }>> {
     if (!/^https?:\/\//i.test(url)) return err(`Refusing non-http(s) URL: ${url}`);
+    if (/\s/.test(url)) return err(`Refusing unsafe URL: ${url}`);
+    try {
+      const parsed = new URL(url);
+      if (parsed.username || parsed.password) {
+        return err(`Refusing URL with embedded credentials: ${url}`);
+      }
+    } catch {
+      return err(`Refusing unsafe URL: ${url}`);
+    }
     window.open(url, "_blank", "noopener,noreferrer");
     return ok({ opened: true, url });
   }

@@ -60,6 +60,22 @@ export type Config = {
   ai_export_pdf: boolean;
   ai_export_html: boolean;
   ai_overwrite_existing: boolean;
+  app_update_check_on_startup: boolean;
+  app_update_dismissed_version: string;
+};
+
+export type AppUpdateStatus = "up_to_date" | "update_available" | "error";
+
+/** Structured app-update check result (mirrors `updater.AppUpdateResult`). */
+export type AppUpdateResult = {
+  status: AppUpdateStatus;
+  current_version: string;
+  latest_version: string;
+  release_url: string;
+  release_notes_excerpt: string;
+  published_at: string;
+  checked_at: string;
+  message: string;
 };
 
 export type Preset = {
@@ -328,6 +344,10 @@ export type Bridge = {
     profileId: string,
     model: string,
   ): Promise<Envelope<{ recent_models: AiRecentModel[]; config: Config }>>;
+  check_app_update(force?: boolean): Promise<Envelope<AppUpdateResult>>;
+  dismiss_app_update(
+    version: string,
+  ): Promise<Envelope<{ dismissed_version: string; config: Config }>>;
   update_ytdlp(): Promise<Envelope<{ started: boolean }>>;
   clear_archive(): Promise<Envelope<{ archive_count: number }>>;
   open_output_folder(): Promise<Envelope<{ path: string }>>;

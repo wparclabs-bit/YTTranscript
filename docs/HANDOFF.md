@@ -5,6 +5,36 @@
 > historical. For the next milestone start from the deferred backlog in
 > [`../ROADMAP.md`](../ROADMAP.md) and the current state in [`PROGRESS.md`](PROGRESS.md).
 
+---
+
+## v1.7.0 checkpoint — Stage 1 DONE (2026-12-11, current)
+
+- **Branch:** `feat/v1.7.0-workflow-suite` (from clean `main` @ `9be7551`, v1.6.0).
+  One checkpoint commit for Stage 1 (`feat(v1.7): add ADR 0010, plan, and in-app
+  update checker`); **no version bump, tag, merge or push**.
+- **Plan/ADR:** [`V1_7_IMPLEMENTATION_PLAN.md`](V1_7_IMPLEMENTATION_PLAN.md) ·
+  [`adr/0010-v17-workflow-suite-updates-export-watchlist.md`](adr/0010-v17-workflow-suite-updates-export-watchlist.md) ·
+  [`../ROADMAP.md`](../ROADMAP.md) §v1.7.0 · [`PROGRESS.md`](PROGRESS.md) top entry.
+- **Stage 1 shipped (locally):** In-App Update Checker — `updater.check_for_app_update`
+  (additive section; yt-dlp path untouched), config keys
+  `app_update_check_on_startup` / `app_update_dismissed_version` (24 keys),
+  `UiBridge.check_app_update` / `dismiss_app_update`, Settings → Engine App
+  Updates card, dismissible pill (`App.tsx`) + Rail pill. Verified **471/471**
+  tests, typecheck/build PASS, real smoke `configKeys:24, errors:[]`, no `error.log`.
+- **Stage 2 — Obsidian & Notion Export (next session) entry points:**
+  `src/secret_vault.py` (`set_secret`/`get_status_and_hint`/`list_active_secrets`
+  — Notion token goes here, write-only, never `config.json`),
+  `src/exporters.py` (`_fitted_path`, frontmatter), the `export_single_pdf` →
+  `_run_export_pdf` job-lock pattern in `src/ui_bridge.py`, and the
+  `types.ts`/`bridge.ts`/`mockBridge.ts`/`mockData.ts` parity chain.
+  Decisions to honour: ADR 0010 §2 (preview before writing; `requests` only;
+  soft-fail offline/rate-limited; single-job lock).
+- **Stage 3 entry points:** `src/ytdlp_engine.py`, `config_manager.read_archive`,
+  `src/orchestration.py` (`JobController`), `scripts/package_portable.py`
+  forbidden-file audits (`watchlist.json` must join them).
+
+---
+
 **Audience:** a fresh agent with no memory of the previous sessions.
 **Purpose:** get you from zero to a correct first commit on the v1.5.0 milestone without
 re-litigating v1.4.0 or repeating work.

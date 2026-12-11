@@ -130,6 +130,8 @@ class RealBridge implements Bridge {
   remove_recent_model(profileId: string, model: string) {
     return this.call("remove_recent_model", profileId, model);
   }
+  check_app_update(force = false) { return this.call("check_app_update", force); }
+  dismiss_app_update(version: string) { return this.call("dismiss_app_update", version); }
   update_ytdlp() { return this.call("update_ytdlp"); }
   clear_archive() { return this.call("clear_archive"); }
   open_output_folder() { return this.call("open_output_folder"); }

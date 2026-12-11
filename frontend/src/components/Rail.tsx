@@ -1,5 +1,6 @@
 import {
   AudioLines,
+  Download,
   FileDown,
   FileText,
   FolderOpen,
@@ -30,6 +31,8 @@ type RailProps = {
   channel: string;
   theme: Theme;
   thumbnails: Record<string, string | null>;
+  appUpdateVersion?: string | null;
+  onOpenAppUpdate?: () => void;
   onSelect: (item: LibraryItem) => void;
   onNewBatch: () => void;
   onManual: () => void;
@@ -74,6 +77,8 @@ export function Rail({
   channel,
   theme,
   thumbnails,
+  appUpdateVersion,
+  onOpenAppUpdate,
   onSelect,
   onNewBatch,
   onManual,
@@ -128,6 +133,17 @@ export function Rail({
           <div className="truncate font-mono text-[10.5px] text-muted">
             yt-dlp {bootstrap?.ytdlp_version ?? "…"}
           </div>
+          {appUpdateVersion ? (
+            <button
+              type="button"
+              onClick={onOpenAppUpdate}
+              aria-label={`Update available: version ${appUpdateVersion}. Open App Updates in Settings.`}
+              className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent transition-colors duration-150 hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+            >
+              <Download className="h-3 w-3 shrink-0" />
+              v{appUpdateVersion} available
+            </button>
+          ) : null}
         </div>
       </div>
 

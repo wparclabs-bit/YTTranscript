@@ -1448,6 +1448,35 @@ class UiBridge:
         except Exception as exc:
             return self._err(exc)
 
+    # -- App update checker (v1.7.0 Stage 1, ADR 0010) -----------------------
+    # Read-only GitHub Releases check: no job lock (writes nothing, conflicts
+    # with no job), bounded (5, 10) timeout in updater, never raises, never
+    # logs. ``force`` is accepted for the manual Settings button; Stage 1
+    # keeps no cache, so every call is a fresh check.
+    def check_app_update(self, force: bool = False) -> dict[str, Any]:  # noqa: ARG002
+        try:
+            if isinstance(force, dict):
+                force = force.get("force", False)
+            result = updater.check_for_app_update(self.VERSION)
+            data = result.to_dict() if hasattr(result, "to_dict") else dict(result)
+            return self._ok(self._sanitize_payload(data))
+        except Exception as exc:
+            return self._err(exc)
+
+    def dismiss_app_update(self, version: str) -> dict[str, Any]:
+        try:
+            dismissed = str(version or "").strip()
+            if not dismissed:
+                return self._err("Version is required to dismiss an update")
+            self.config["app_update_dismissed_version"] = dismissed
+            saved = self._persist_config()
+            return self._ok({
+                "dismissed_version": str(saved.get("app_update_dismissed_version") or dismissed),
+                "config": self._safe_config(saved),
+            })
+        except Exception as exc:
+            return self._err(exc)
+
     def update_ytdlp(self) -> dict[str, Any]:
         if not self.job_controller.try_acquire("update"):
             return self._err(f"Another job is active ({self.job_controller.active_job})")
@@ -1572,12 +1601,30 @@ class UiBridge:
             return self._err(exc)
 
     def open_external_url(self, url: str) -> dict[str, Any]:
-        """Open only http(s) links in the default browser, never inside WebView2."""
+        """Open only safe http(s) links in the default browser, never in WebView2.
+
+        Generic by contract (library source links and Markdown links). The
+        app-update flow only ever passes a ``release_url`` already validated
+        against the GitHub repo allowlist in ``updater`` (ADR 0010 §1).
+        """
         try:
-            candidate = str(url or "").strip()
+            raw = str(url or "")
+            candidate = raw.strip()
+            if (
+                not candidate
+                or raw != candidate
+                or any(ch.isspace() or ord(ch) < 0x20 for ch in candidate)
+            ):
+                return self._err(f"Refusing unsafe URL: {candidate}")
             parsed = urlparse(candidate)
             if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
                 return self._err(f"Refusing non-http(s) URL: {candidate}")
+            if parsed.username or parsed.password:
+                return self._err(f"Refusing URL with embedded credentials: {candidate}")
+            try:
+                parsed.port
+            except ValueError:
+                return self._err(f"Refusing URL with an invalid port: {candidate}")
             opened = webbrowser.open(candidate)
             return self._ok({"opened": bool(opened), "url": candidate})
         except Exception as exc:

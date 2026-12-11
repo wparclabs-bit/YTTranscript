@@ -4,6 +4,7 @@ import { Rail } from "./components/Rail";
 import { Button, IconButton, Toast } from "./components/ui";
 import { getBridge } from "./lib/bridge";
 import type {
+  AppUpdateResult,
   Bootstrap,
   JobState,
   LibraryItem,
@@ -29,6 +30,10 @@ const initialTheme: Theme =
       : (localStorage.getItem("yt-theme") as Theme) || "dark";
 const initialSettings = (initialParams.get("settings") as SettingsSection | null) || null;
 const initialLogs = initialParams.get("logs") === "1";
+
+function normalizeVersion(value: string | null | undefined): string {
+  return (value ?? "").trim().replace(/^v/i, "");
+}
 
 export default function App() {
   const bridge = getBridge();
@@ -56,12 +61,15 @@ export default function App() {
   const [presetId, setPresetId] = useState("exhaustive");
   const [exportPdf, setExportPdf] = useState(true);
   const [thumbnails, setThumbnails] = useState<Record<string, string | null>>({});
+  const [appUpdate, setAppUpdate] = useState<AppUpdateResult | null>(null);
+  const [locallyDismissedUpdate, setLocallyDismissedUpdate] = useState("");
 
   const toastTimer = useRef<number | undefined>(undefined);
   const queryRef = useRef(query);
   const channelRef = useRef(channel);
   const logsExpandedRef = useRef(logsExpanded);
   const bootstrapped = useRef(false);
+  const appUpdateChecked = useRef(false);
   const pendingThumbs = useRef<Set<string>>(new Set());
   const demoStarted = useRef(false);
   const probeSent = useRef(false);
@@ -110,6 +118,14 @@ export default function App() {
           setPresetId(boot.data.config.ai_selected_preset);
           setExportPdf(boot.data.config.ai_export_pdf);
           bootstrapped.current = true;
+        }
+        // Fire-and-forget startup update check (ADR 0010): never blocks
+        // rendering, silent on offline/error results.
+        if (boot.data.config.app_update_check_on_startup && !appUpdateChecked.current) {
+          appUpdateChecked.current = true;
+          void bridge.check_app_update(false).then((result) => {
+            if (result.ok && result.data) setAppUpdate(result.data);
+          });
         }
       }
       if (lib.ok && lib.data) {
@@ -223,6 +239,35 @@ export default function App() {
     completedJob && view !== "pipeline" && !completionDismissed,
   );
 
+  const dismissedUpdateVersion =
+    locallyDismissedUpdate || normalizeVersion(bootstrap?.config.app_update_dismissed_version);
+  const showUpdatePill = Boolean(
+    appUpdate?.status === "update_available" &&
+      normalizeVersion(appUpdate.latest_version) &&
+      normalizeVersion(appUpdate.latest_version) !== dismissedUpdateVersion,
+  );
+
+  const openAppRelease = async () => {
+    const url = appUpdate?.release_url;
+    if (!url) return;
+    const result = await bridge.open_external_url(url);
+    if (!result.ok) notify(result.error ?? "Could not open the release page");
+  };
+
+  const dismissAppUpdate = async () => {
+    const version = appUpdate?.latest_version ?? "";
+    if (!version) return;
+    setLocallyDismissedUpdate(normalizeVersion(version));
+    const result = await bridge.dismiss_app_update(version);
+    if (result.ok && result.data) {
+      setBootstrap((current) =>
+        current ? { ...current, config: result.data?.config ?? current.config } : current,
+      );
+    } else {
+      notify(result.error ?? "Could not dismiss this update");
+    }
+  };
+
   const openResultFolder = async (path?: string) => {
     const result = await bridge.open_result_folder(path);
     if (!result.ok) notify(result.error ?? "Could not open the result folder");
@@ -283,6 +328,11 @@ export default function App() {
         channel={channel}
         theme={theme}
         thumbnails={thumbnails}
+        appUpdateVersion={showUpdatePill ? appUpdate?.latest_version : null}
+        onOpenAppUpdate={() => {
+          setSettingsSection("engine");
+          setSettingsOpen(true);
+        }}
         onSelect={(item) => {
           setSelectedId(item.id);
           setView("document");
@@ -405,6 +455,9 @@ export default function App() {
         presets={bootstrap.presets}
         archiveCount={bootstrap.archive_count}
         ytdlpVersion={bootstrap.ytdlp_version}
+        appVersion={bootstrap.version}
+        appUpdate={appUpdate}
+        onAppUpdateChange={setAppUpdate}
         theme={theme}
         onSectionChange={setSettingsSection}
         onClose={() => setSettingsOpen(false)}
@@ -428,6 +481,26 @@ export default function App() {
       />
 
       <Toast message={toast} />
+
+      {showUpdatePill && appUpdate ? (
+        <div
+          role="status"
+          className="toast-enter fixed bottom-5 left-1/2 z-40 flex max-w-[92vw] -translate-x-1/2 flex-wrap items-center gap-3 rounded-full border border-subtle bg-surface px-4 py-2 shadow-lg"
+        >
+          <span className="text-[12.5px] text-ink">
+            Update available{" "}
+            <span className="font-mono font-medium tabular-nums">v{appUpdate.latest_version}</span>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Button size="sm" variant="primary" onClick={() => void openAppRelease()}>
+              View release
+            </Button>
+            <IconButton label="Dismiss update notification" onClick={() => void dismissAppUpdate()}>
+              <X className="h-4 w-4" />
+            </IconButton>
+          </span>
+        </div>
+      ) : null}
 
       {showCompletionBanner && completedJob ? (
         <div className="toast-enter fixed bottom-5 left-5 z-[60] flex max-w-[440px] flex-wrap items-center gap-3 rounded-xl border border-subtle bg-surface px-4 py-3 shadow-lg">

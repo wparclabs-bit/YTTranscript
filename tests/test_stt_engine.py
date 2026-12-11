@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -528,7 +529,11 @@ class DeepgramTests(unittest.TestCase):
             self.assertEqual(query["model"], ["nova-3"])
             self.assertEqual(query["language"], ["multi"])
             self.assertEqual(query["language_hint"], ["id", "en"])
-            self.assertIn("language_hint=id&language_hint=en", urls[-1])
+            # Encoded wire form: repeated params, never a Python list repr.
+            self.assertIn("language=multi", urls[-1])
+            self.assertIn("&language_hint=id&language_hint=en", urls[-1])
+            self.assertNotIn("%5B", urls[-1])  # no "['id', 'en']" bracket encoding
+            self.assertNotIn("+", urls[-1].split("language_hint=", 1)[1])
 
             # hints are specific to nova-3 + id_en: never sent elsewhere.
             for language, model in (("id", "nova-3"), ("en", "nova-3"),
@@ -1017,6 +1022,97 @@ class ConnectionTesterTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertNotIn(SENTINEL, result.message)
         self.assertIn("401", result.message)
+
+
+class CancellationTests(unittest.TestCase):
+    """Stage 4A: cancel stops before the next chunk and keeps resume state."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.checkpoints = self.root / "checkpoints"
+        self.chunks = [
+            chunk(self.root, 0, 0.0),
+            chunk(self.root, 1, 600.0),
+            chunk(self.root, 2, 1200.0),
+        ]
+
+    def _handler(self, calls, event):
+        def handler(method, url, **kwargs):
+            calls.append(url)
+            event.set()
+            return FakeResponse({"results": {"utterances": [
+                {"speaker": 0, "start": 0.0, "end": 1.0, "transcript": "halo"},
+            ]}})
+
+        return handler
+
+    def test_cancel_between_chunks_keeps_checkpoint_and_resumes(self):
+        event = threading.Event()
+        calls: list[str] = []
+        with patch.object(
+            stt_engine.requests, "request", side_effect=self._handler(calls, event)
+        ):
+            result = stt_engine.transcribe_chunks(
+                self.chunks,
+                provider="deepgram",
+                api_key=DEEPGRAM_SENTINEL,
+                checkpoint_dir=self.checkpoints,
+                checkpoint_key="cancel-run",
+                min_interval_sec=0,
+                cancel_event=event,
+            )
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(result.partial)
+        self.assertEqual(result.chunks_completed, 1)
+        self.assertEqual(result.chunks_total, 3)
+        self.assertTrue(any("cancel" in warning.lower() for warning in result.warnings))
+        checkpoint = self.checkpoints / "cancel-run.json"
+        self.assertTrue(checkpoint.is_file())
+
+        event.clear()
+        calls.clear()
+
+        def pass_through(method, url, **kwargs):
+            calls.append(url)
+            return FakeResponse({"results": {"utterances": [
+                {"speaker": 0, "start": 0.0, "end": 1.0, "transcript": "halo"},
+            ]}})
+
+        with patch.object(stt_engine.requests, "request", side_effect=pass_through):
+            resumed = stt_engine.transcribe_chunks(
+                self.chunks,
+                provider="deepgram",
+                api_key=DEEPGRAM_SENTINEL,
+                checkpoint_dir=self.checkpoints,
+                checkpoint_key="cancel-run",
+                min_interval_sec=0,
+                cancel_event=event,
+            )
+        # Only the two unfinished chunks are re-sent; the completed chunk is
+        # never re-billed, and the checkpoint is removed on completion.
+        self.assertEqual(len(calls), 2)
+        self.assertFalse(resumed.partial)
+        self.assertEqual(resumed.chunks_completed, 3)
+        self.assertFalse(checkpoint.exists())
+
+    def test_cancel_strict_mode_raises_typed_partial_error(self):
+        event = threading.Event()
+        event.set()
+        with self.assertRaises(stt_engine.SttPartialError) as raised:
+            stt_engine.transcribe_chunks(
+                self.chunks,
+                provider="deepgram",
+                api_key=DEEPGRAM_SENTINEL,
+                checkpoint_dir=self.checkpoints,
+                checkpoint_key="cancel-strict",
+                min_interval_sec=0,
+                allow_partial=False,
+                cancel_event=event,
+            )
+        self.assertTrue(raised.exception.result.partial)
+        self.assertEqual(raised.exception.result.chunks_completed, 0)
 
 
 if __name__ == "__main__":

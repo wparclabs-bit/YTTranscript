@@ -786,6 +786,7 @@ class UiBridge:
                                     "WARN" if str(msg).startswith("[WARN]") else "STT",
                                     "transcribe", msg,
                                 ),
+                                cancel_event=self._cancel_event,
                             )
                         except NoCaptionFallbackError as exc:
                             counts["skipped"] += 1
@@ -804,7 +805,22 @@ class UiBridge:
                             self._stage("download", "error", status="error", total=total,
                                         active_index=index, counts=counts)
                             break
-                        result = {"md": fallback["transcript_path"]}
+                        if fallback.get("cancelled") or self._cancel_event.is_set():
+                            counts["cancelled"] += total - index + 1
+                            self._log(
+                                "WARN", "download",
+                                f"Cancelled {video_id}; resume state was kept",
+                            )
+                            break
+                        saved_path = fallback.get("transcript_path")
+                        if not saved_path:
+                            counts["failed"] += 1
+                            self._log(
+                                "ERROR", "download",
+                                f"Failed {video_id}: STT produced no transcript",
+                            )
+                            continue
+                        result = {"md": saved_path}
                         self._stage("download", "saving_transcript", total=total,
                                     active_index=index, current_title=title,
                                     progress=progress, counts=counts)
@@ -2213,7 +2229,7 @@ class UiBridge:
             return ("Markdown transcripts (*.md)", "All files (*.*)")
         if kind == "media":
             return (
-                "Audio / Video (*.mp4;*.mkv;*.webm;*.mov;*.m4a;*.mp3;*.wav;*.ogg;*.opus;*.flac)",
+                "Audio and Video (*.mp4;*.mkv;*.webm;*.mov;*.m4a;*.mp3;*.wav;*.ogg;*.opus;*.flac)",
                 "All files (*.*)",
             )
         return ("All files (*.*)",)
@@ -2291,6 +2307,7 @@ class UiBridge:
             plan = meeting_intake.media_output_plan(
                 resolve_output_dir(self.config), mode, title
             )
+            title = plan["safe_title"]
             config = dict(self.config)
             self._cancel_event.clear()
             self._pause_event.clear()

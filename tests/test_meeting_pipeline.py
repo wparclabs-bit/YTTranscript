@@ -7,10 +7,14 @@ replaced by injected fakes, and temporary folders stand in for ``Output/``,
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import re
 import sys
 import tempfile
+import threading
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,6 +25,7 @@ if str(SRC_DIR) not in sys.path:
 
 import audio_engine  # noqa: E402
 import config_manager  # noqa: E402
+import exporters  # noqa: E402
 import html_exporter  # noqa: E402
 import meeting_intake  # noqa: E402
 import orchestration  # noqa: E402
@@ -372,7 +377,7 @@ class NoCaptionFallbackTests(unittest.TestCase):
         self.logs: list[str] = []
 
     def _fallback(self, *, direct=None, download=None, transcribe=None,
-                  config=None, cookies_path=""):
+                  config=None, cookies_path="", cancel_event=None):
         import contextlib
 
         with contextlib.ExitStack() as stack:
@@ -393,6 +398,7 @@ class NoCaptionFallbackTests(unittest.TestCase):
                 direct_fn=direct,
                 download_fn=download,
                 transcribe_fn=transcribe,
+                cancel_event=cancel_event,
             )
 
     def test_gemini_direct_url_wins_and_skips_the_download(self):
@@ -480,6 +486,75 @@ class NoCaptionFallbackTests(unittest.TestCase):
         message = str(raised.exception)
         self.assertIn("Settings → Transcription", message)
         self.assertIn("gemini", message)
+
+    def test_cancel_before_transcription_writes_nothing_and_keeps_archive_clean(self):
+        event = threading.Event()
+        event.set()
+        result = self._fallback(
+            cancel_event=event,
+            direct=lambda *args, **kwargs: (_ for _ in ()).throw(
+                AssertionError("must not transcribe a cancelled job")
+            ),
+            download=lambda *args, **kwargs: (_ for _ in ()).throw(
+                AssertionError("must not download a cancelled job")
+            ),
+        )
+        self.assertTrue(result["cancelled"])
+        self.assertFalse(result["archived"])
+        self.assertIsNone(result["transcript_path"])
+        self.assertFalse(self.archive.exists())
+        self.assertTrue(result["workdir"])
+
+    def test_cancel_during_stt_writes_no_transcript_and_no_archive(self):
+        event = threading.Event()
+        downloads: list[Path] = []
+
+        def download_fn(video_id, folder, cookies):
+            path = Path(folder) / f"{video_id}.webm"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"ID3" + b"x" * 128)
+            downloads.append(path)
+            return path
+
+        def transcribe_fn(source, workdir, **kwargs):
+            kwargs["cancel_event"].set()
+            return stt_result()
+
+        result = self._fallback(
+            download=download_fn, transcribe=transcribe_fn, cancel_event=event
+        )
+        self.assertTrue(result["cancelled"])
+        self.assertFalse(result["archived"])
+        self.assertIsNone(result["transcript_path"])
+        self.assertFalse(self.archive.exists())
+        # Resume state is preserved for a later run.
+        self.assertTrue(downloads[0].is_file())
+        self.assertTrue(result["workdir"])
+
+    def test_partial_result_writes_transcript_but_never_archives(self):
+        downloads: list[Path] = []
+
+        def download_fn(video_id, folder, cookies):
+            path = Path(folder) / f"{video_id}.webm"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"ID3" + b"x" * 128)
+            downloads.append(path)
+            return path
+
+        result = self._fallback(
+            download=download_fn,
+            transcribe=lambda source, workdir, **kwargs: stt_result(partial=True),
+        )
+        self.assertFalse(result["cancelled"])
+        self.assertTrue(result["partial"])
+        self.assertFalse(result["archived"])
+        transcript = Path(result["transcript_path"])
+        self.assertTrue(transcript.is_file())
+        self.assertFalse(self.archive.exists())
+        joined = " ".join(result["warnings"]).lower()
+        self.assertIn("archive", joined)
+        self.assertIn("resume", joined)
+        self.assertTrue(downloads[0].is_file())
 
     def test_partial_stt_keeps_temp_audio_for_resume(self):
         downloads: list[Path] = []
@@ -700,6 +775,35 @@ class BridgeNoCaptionTests(unittest.TestCase):
         self.assertEqual(self._counts().get("skipped"), 1)
         logs = " ".join(self._logs(self.events))
         self.assertIn("Settings → Transcription", logs)
+
+    def test_cancelled_fallback_stops_the_batch_as_cancelled(self):
+        def fallback(*args, **kwargs):
+            self.bridge._cancel_event.set()
+            return {
+                "cancelled": True,
+                "archived": False,
+                "transcript_path": None,
+                "provider": "gemini",
+                "model": "gemini-3.8-flash",
+                "partial": True,
+                "chunks_completed": 0,
+                "chunks_total": 1,
+                "duration_sec": 600.0,
+                "workdir": str(self.root / "audio"),
+                "warnings": ["Temporary audio kept for resume"],
+            }
+
+        called = self._run(track=None, fallback=fallback)
+        called.assert_called_once()
+        counts = self._counts()
+        self.assertEqual(counts.get("cancelled"), 1)
+        self.assertEqual(counts.get("success"), 0)
+        self.assertEqual(counts.get("skipped"), 0)
+        self.assertFalse(any(
+            "Saved:" in line for line in self._logs(self.events)
+        ))
+        final = [payload for kind, payload in self.events if kind == "job_state"][-1]
+        self.assertEqual(final["status"], "cancelled")
 
     def test_fallback_summary_flows_into_the_existing_pipeline(self):
         transcript = self.output / "Chan" / "Transcript" / "2026-12-10 - Rapat.md"
@@ -1289,6 +1393,35 @@ class BridgeMediaTests(unittest.TestCase):
         self.assertIn("download", result["error"])
         bridge.job_controller.release("download")
 
+    def test_download_batch_is_rejected_while_a_media_job_runs(self):
+        media = self.root / "rapat.mp3"
+        media.write_bytes(b"ID3")
+        gate = threading.Event()
+        events: list[tuple[str, dict]] = []
+        bridge = ui_bridge.UiBridge(
+            config={"output_dir": str(self.output)},
+            emit=lambda kind, payload: events.append((kind, payload)),
+            dialog_handler=lambda kind: None,
+        )
+
+        def blocking_pipeline(path, config, **kwargs):
+            gate.wait(3)
+            return orchestration.MediaJobResult(ok=True, message="ok")
+
+        with patch.object(ui_bridge, "run_media_pipeline", side_effect=blocking_pipeline):
+            started = bridge.start_media_job({"file_path": str(media)})
+            self.assertTrue(started["ok"], started)
+            rejected = bridge.start_download_batch("https://youtu.be/abcdefghijk")
+            self.assertFalse(rejected["ok"], rejected)
+            self.assertIn("media", rejected["error"])
+            gate.set()
+            deadline = __import__("time").time() + 3
+            while __import__("time").time() < deadline:
+                if bridge.job_controller.active_job is None:
+                    break
+                __import__("time").sleep(0.02)
+        self.assertIsNone(bridge.job_controller.active_job)
+
     def test_start_media_job_defaults_to_meeting_and_mom_preset(self):
         captured: dict = {}
 
@@ -1304,6 +1437,368 @@ class BridgeMediaTests(unittest.TestCase):
         self.assertEqual(captured["mode"], "meeting")
         self.assertEqual(captured["preset_id"], "meeting_mom")
         self.assertTrue(captured["auto_summarize"])
+
+
+class MediaDialogContractTests(unittest.TestCase):
+    """Point 3: the native filter must parse in pywebview and cancel must be inert."""
+
+    def test_media_filter_is_a_valid_pywebview_filter(self):
+        try:
+            from webview.util import parse_file_type
+        except Exception:  # pragma: no cover - pywebview is a runtime dependency
+            self.skipTest("pywebview is not installed")
+        filters = ui_bridge.UiBridge._file_types("media", False)
+        self.assertTrue(filters)
+        description, extensions = parse_file_type(filters[0])
+        self.assertIn("Audio", description)
+        for ext in (
+            "*.mp4", "*.mkv", "*.webm", "*.mov", "*.m4a",
+            "*.mp3", "*.wav", "*.ogg", "*.opus", "*.flac",
+        ):
+            self.assertIn(ext, extensions)
+
+    def test_pick_media_file_cancel_shapes_are_not_errors(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        for selected in (None, (), []):
+            with self.subTest(selected=selected):
+                bridge = ui_bridge.UiBridge(
+                    config={"output_dir": temporary.name},
+                    dialog_handler=lambda kind, value=selected: value,
+                )
+                result = bridge.pick_media_file()
+                self.assertTrue(result["ok"], result)
+                self.assertIsNone(result["data"])
+
+    def test_pick_media_file_accepts_a_single_string_path(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        media = Path(temporary.name) / "rapat.mp3"
+        media.write_bytes(b"ID3")
+        bridge = ui_bridge.UiBridge(
+            config={"output_dir": temporary.name},
+            dialog_handler=lambda kind: str(media),
+        )
+        result = bridge.pick_media_file()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["data"]["path"], str(media.resolve()))
+
+
+class JobLockTests(unittest.TestCase):
+    """Point 1: one guard, and a mismatched release can never unlock a job."""
+
+    def test_release_with_a_different_name_does_not_unlock(self):
+        controller = orchestration.JobController()
+        self.assertTrue(controller.try_acquire("media"))
+        controller.release("download")
+        self.assertEqual(controller.active_job, "media")
+        self.assertFalse(controller.try_acquire("download"))
+        controller.release("media")
+        self.assertIsNone(controller.active_job)
+        self.assertTrue(controller.try_acquire("download"))
+
+
+class CancellationPropagationTests(unittest.TestCase):
+    """Point 1: cancel must reach the STT chunk loop and keep the resume state."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.config = {
+            **config_manager.DEFAULT_CONFIG,
+            "output_dir": str(self.root / "Output"),
+            "stt_provider": "deepgram",
+        }
+
+    def test_media_pipeline_forwards_cancel_event_to_stt(self):
+        media = self.root / "rapat.mp3"
+        media.write_bytes(b"ID3")
+        event = threading.Event()
+        captured: dict = {}
+
+        def fake_transcribe(source, workdir, **kwargs):
+            captured.update(kwargs)
+            return stt_result(provider="deepgram")
+
+        with patch.object(orchestration, "transcribe_media_source", side_effect=fake_transcribe), \
+                patch.object(
+                    orchestration.stt_engine, "resolve_stt_key",
+                    return_value=("test-key", "configured", False),
+                ):
+            orchestration.run_media_pipeline(
+                media, self.config, mode="meeting", title="Weekly Sync",
+                workdir=self.root / "work", auto_summarize=False,
+                cancel_event=event,
+            )
+        self.assertIs(captured.get("cancel_event"), event)
+
+    def test_bridge_cancel_mid_media_marks_cancelled_and_releases_lock(self):
+        media = self.root / "rapat.mp3"
+        media.write_bytes(b"ID3")
+        events: list[tuple[str, dict]] = []
+        bridge = ui_bridge.UiBridge(
+            config={"output_dir": str(self.root / "Output")},
+            emit=lambda kind, payload: events.append((kind, payload)),
+        )
+
+        def fake_pipeline(path, config, **kwargs):
+            kwargs["cancel_event"].set()
+            return orchestration.MediaJobResult(
+                ok=False, message="Cancelled during transcription; no transcript written.",
+                partial=True,
+            )
+
+        with patch.object(ui_bridge, "run_media_pipeline", side_effect=fake_pipeline):
+            started = bridge.start_media_job({"file_path": str(media)})
+            self.assertTrue(started["ok"], started)
+            deadline = __import__("time").time() + 3
+            while __import__("time").time() < deadline:
+                states = [payload for kind, payload in events if kind == "job_state"]
+                if states and states[-1].get("status") in ("cancelled", "done", "error"):
+                    break
+                __import__("time").sleep(0.02)
+        final = [payload for kind, payload in events if kind == "job_state"][-1]
+        self.assertEqual(final["status"], "cancelled")
+        self.assertEqual(final["counts"]["cancelled"], 1)
+        self.assertIsNone(bridge.job_controller.active_job)
+
+    def test_media_warning_and_failure_messages_are_scrubbed(self):
+        media = self.root / "rapat.mp3"
+        media.write_bytes(b"ID3")
+        key = "dgplainSECRET0123456789abcdef"
+        events: list[tuple[str, dict]] = []
+        bridge = ui_bridge.UiBridge(
+            config={"output_dir": str(self.root / "Output")},
+            emit=lambda kind, payload: events.append((kind, payload)),
+        )
+        bridge._transient_secrets.add(key)
+
+        def fake_pipeline(path, config, **kwargs):
+            return orchestration.MediaJobResult(
+                ok=False,
+                message=f"provider rejected {key}",
+                partial=True,
+                warnings=[f"chunk failed with {key}"],
+            )
+
+        with patch.object(ui_bridge, "run_media_pipeline", side_effect=fake_pipeline):
+            bridge.start_media_job({"file_path": str(media)})
+            deadline = __import__("time").time() + 3
+            while __import__("time").time() < deadline:
+                states = [payload for kind, payload in events if kind == "job_state"]
+                if states and states[-1].get("status") in ("done", "error", "cancelled"):
+                    break
+                __import__("time").sleep(0.02)
+        dumped = json.dumps(events, ensure_ascii=False)
+        self.assertNotIn(key, dumped)
+
+
+class MediaPathSafetyTests(unittest.TestCase):
+    """Point 5: Windows MAX_PATH and illegal-character safety for media routing."""
+
+    def test_long_root_and_title_fit_the_export_budget(self):
+        root = Path("C:/") / ("portable_root_" + "x" * 140)
+        plan = meeting_intake.media_output_plan(
+            root, "meeting", "Rapat Mingguan " * 10, day=date(2026, 12, 12)
+        )
+        worst_summary = plan["summary_dir"] / f"{plan['safe_title']}_{'p' * 40}.md"
+        for path in (
+            plan["document_dir"], plan["transcript_path"],
+            plan["summary_dir"], worst_summary,
+        ):
+            self.assertLessEqual(
+                len(str(path)), exporters.MAX_PATH_LEN, str(path)
+            )
+        self.assertTrue(plan["safe_title"])
+
+    def test_local_media_long_title_also_fits(self):
+        root = Path("C:/") / ("portable_root_" + "y" * 140)
+        plan = meeting_intake.media_output_plan(
+            root, "local_media", "Podcast Episode " * 10, day=date(2026, 12, 12)
+        )
+        worst_summary = plan["summary_dir"] / f"{plan['safe_title']}_{'p' * 40}.md"
+        for path in (plan["transcript_path"], worst_summary):
+            self.assertLessEqual(len(str(path)), exporters.MAX_PATH_LEN, str(path))
+
+    def test_illegal_characters_and_reserved_names_are_sanitized(self):
+        plan = meeting_intake.media_output_plan(
+            "C:/Output", "meeting", 'Rapat: Q4/Q1? *Final* CON.  '
+        )
+        self.assertFalse(re.search(r'[\\/:*?"<>|\x00-\x1f]', plan["safe_title"]))
+        self.assertFalse(plan["safe_title"].endswith((".", " ")))
+        self.assertNotEqual(plan["safe_title"].upper(), "CON")
+
+    def test_long_title_is_consistent_between_path_and_frontmatter(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name) / ("deep_" + "z" * 100)
+        media = Path(temporary.name) / "rapat.mp3"
+        media.write_bytes(b"ID3")
+        long_title = "Rapat Mingguan Sangat Panjang " * 6
+        config = {
+            **config_manager.DEFAULT_CONFIG,
+            "output_dir": str(root),
+            "stt_provider": "deepgram",
+        }
+        with patch.object(
+            orchestration, "transcribe_media_source",
+            return_value=stt_result(provider="deepgram"),
+        ), patch.object(
+            orchestration.stt_engine, "resolve_stt_key",
+            return_value=("test-key", "configured", False),
+        ):
+            result = orchestration.run_media_pipeline(
+                media, config, mode="meeting", title=long_title,
+                workdir=Path(temporary.name) / "work", auto_summarize=False,
+            )
+        plan = meeting_intake.media_output_plan(root, "meeting", long_title)
+        self.assertEqual(Path(result.transcript_path), plan["transcript_path"])
+        text = Path(result.transcript_path).read_text(encoding="utf-8")
+        self.assertIn(f'title: "{plan["safe_title"]}"', text)
+        self.assertLessEqual(len(str(result.transcript_path)), exporters.MAX_PATH_LEN)
+
+
+class PromptV7MigrationTests(unittest.TestCase):
+    """Point 4: a v1.7 prompt store upgrades without losing user content."""
+
+    def test_v7_store_keeps_custom_presets_and_user_edits(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        store = Path(temporary.name) / "prompts.json"
+        store.write_text(
+            json.dumps({
+                "version": 1,
+                "builtin_version": 7,
+                "presets": [
+                    {
+                        "id": "exhaustive",
+                        "name": "My Analyst",
+                        "file_tag": "Exhaustive",
+                        "system_prompt": "MY CUSTOM EXHAUSTIVE",
+                        "customized": True,
+                    },
+                    {
+                        "id": "brief",
+                        "name": "Executive Brief",
+                        "file_tag": "Brief",
+                        "system_prompt": "OLD V7 BRIEF",
+                        "customized": False,
+                    },
+                    {
+                        "id": "team-review",
+                        "name": "Team Review",
+                        "file_tag": "Team",
+                        "system_prompt": "USER CREATED PRESET",
+                    },
+                ],
+            }),
+            encoding="utf-8",
+        )
+        with patch.object(prompt_manager, "PROMPTS_PATH", store):
+            presets = prompt_manager.load_presets()
+        by_id = {preset["id"]: preset for preset in presets}
+        self.assertIn("meeting_mom", by_id)
+        self.assertEqual(by_id["exhaustive"]["system_prompt"], "MY CUSTOM EXHAUSTIVE")
+        self.assertEqual(by_id["exhaustive"]["name"], "My Analyst")
+        self.assertEqual(by_id["team-review"]["system_prompt"], "USER CREATED PRESET")
+        # An unmodified v7 built-in refreshes to the current default text.
+        self.assertNotEqual(by_id["brief"]["system_prompt"], "OLD V7 BRIEF")
+        self.assertIn("Core Thesis", by_id["brief"]["system_prompt"])
+        payload = json.loads(store.read_text(encoding="utf-8"))
+        self.assertEqual(payload["builtin_version"], prompt_manager.BUILTIN_PROMPTS_VERSION)
+        self.assertEqual(len(payload["presets"]), 8)  # 7 built-ins + 1 custom
+
+    def test_v7_config_selection_is_not_hijacked(self):
+        config, warnings = config_manager.normalize_config(
+            {"ai_selected_preset": "brief"}
+        )
+        self.assertEqual(config["ai_selected_preset"], "brief")
+        self.assertFalse(warnings)
+
+
+class FrozenPortablePathTests(unittest.TestCase):
+    """Point 5: every writable/download path stays beside the executable."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def test_app_root_is_the_executable_folder_when_frozen(self):
+        with patch.object(config_manager, "is_frozen", return_value=True), \
+                patch.object(
+                    config_manager.sys, "executable",
+                    str(self.root / "YTTranscript.exe"),
+                ):
+            self.assertEqual(config_manager.app_root(), self.root.resolve())
+
+    def test_runtime_paths_derive_from_portable_folders(self):
+        self.assertEqual(
+            audio_engine.FFMPEG_PATH,
+            config_manager.BIN_DIR / audio_engine.FFMPEG_NAME,
+        )
+        self.assertEqual(
+            audio_engine.AUDIO_TMP_DIR,
+            config_manager.DATA_DIR / "audio_tmp",
+        )
+        self.assertEqual(
+            stt_engine.CHECKPOINT_DIR,
+            config_manager.DATA_DIR / "stt_checkpoints",
+        )
+        self.assertEqual(
+            config_manager.resolve_output_dir({"output_dir": "Output"}),
+            config_manager.app_root() / "Output",
+        )
+
+    def test_writable_modules_never_use_meipass_or_file_paths(self):
+        for name in (
+            "audio_engine.py", "stt_engine.py", "meeting_intake.py",
+            "config_manager.py", "exporters.py",
+        ):
+            source = (SRC_DIR / name).read_text(encoding="utf-8")
+            self.assertNotIn("_MEIPASS", source, name)
+
+
+class PackagingGuardTests(unittest.TestCase):
+    """Point 6: spec/module inclusion and portable state exclusions."""
+
+    def _package_module(self):
+        path = ROOT / "scripts" / "package_portable.py"
+        spec = importlib.util.spec_from_file_location("package_portable_audit", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_forbidden_sets_cover_user_state_and_sidecars(self):
+        module = self._package_module()
+        for name in (
+            "config.json", "prompts.json", "error.log", "archive.txt",
+            "secrets.dat", "watchlist.json", "ffmpeg.exe", "ffprobe.exe",
+        ):
+            self.assertIn(name, module.FORBIDDEN_FILES)
+        for name in ("stt_checkpoints", "audio_tmp"):
+            self.assertIn(name, module.FORBIDDEN_DIRS)
+
+    def test_zip_audit_names_every_excluded_artifact(self):
+        source = (ROOT / "scripts" / "package_portable.py").read_text(encoding="utf-8")
+        zip_audit = source.split("def audit_zip", 1)[1]
+        for name in (
+            "config.json", "prompts.json", "error.log", "archive.txt",
+            "secrets.dat", "watchlist.json", "ffmpeg.exe", "ffprobe.exe",
+            "audio_tmp", "stt_checkpoints",
+        ):
+            self.assertIn(name, zip_audit)
+
+    def test_new_modules_are_importable_and_not_excluded_by_the_spec(self):
+        import stt_engine  # noqa: F401
+        self.assertTrue(meeting_intake.__file__)
+        self.assertTrue(stt_engine.__file__)
+        self.assertTrue(audio_engine.__file__)
+        spec = (ROOT / "YTTranscript.spec").read_text(encoding="utf-8")
+        excludes = spec.split("excludes=[", 1)[1].split("]", 1)[0]
+        for module in ("audio_engine", "stt_engine", "meeting_intake"):
+            self.assertNotIn(f"'{module}'", excludes)
 
 
 if __name__ == "__main__":

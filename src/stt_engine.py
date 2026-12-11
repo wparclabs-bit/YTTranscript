@@ -1304,6 +1304,14 @@ def _empty_result(
     )
 
 
+def _cancel_requested(cancel_event: Any) -> bool:
+    """True when the caller's cancellation signal is set (thread-safe event)."""
+    if cancel_event is None:
+        return False
+    probe = getattr(cancel_event, "is_set", None)
+    return bool(probe()) if callable(probe) else bool(cancel_event)
+
+
 def transcribe_chunks(
     chunks: list[Any],
     *,
@@ -1318,6 +1326,7 @@ def transcribe_chunks(
     min_interval_sec: float = MIN_INTER_CHUNK_SEC,
     allow_partial: bool = True,
     progress_cb: ProgressCallback | None = None,
+    cancel_event: Any = None,
 ) -> SttResult:
     """Transcribe ordered chunks with resume, throttling and atomic checkpoints.
 
@@ -1370,6 +1379,26 @@ def transcribe_chunks(
 
     for position, item in enumerate(pending):
         index = int(getattr(item, "index", 0))
+        if _cancel_requested(cancel_event):
+            warnings.append(
+                f"Cancelled before chunk {index + 1}/{total}; "
+                "checkpoint kept for resume."
+            )
+            result = _build_result(
+                provider=provider,
+                model=resolved_model,
+                ordered=ordered,
+                completed=completed,
+                total=total,
+                partial=True,
+                checkpoint_path=checkpoint_path if checkpoint_path.exists() else "",
+                warnings=warnings,
+            )
+            if allow_partial:
+                return result
+            raise SttPartialError(
+                f"STT cancelled before chunk {index + 1}/{total}", result=result
+            )
         if progress_cb:
             try:
                 progress_cb(
@@ -1543,6 +1572,7 @@ def transcribe_audio(
     allow_partial: bool = True,
     ffmpeg_path: Path | str | None = None,
     progress_cb: ProgressCallback | None = None,
+    cancel_event: Any = None,
 ) -> SttResult:
     """Split a voice file and transcribe it with resumable checkpoints."""
     import audio_engine
@@ -1577,6 +1607,7 @@ def transcribe_audio(
         min_interval_sec=min_interval_sec,
         allow_partial=allow_partial,
         progress_cb=progress_cb,
+        cancel_event=cancel_event,
     )
     if delete_temp_audio:
         if result.partial:

@@ -24,7 +24,7 @@ import audio_engine
 from audio_engine import SUPPORTED_MEDIA_SUFFIXES, AudioChunk
 from caption_parser import format_duration
 from config_manager import atomic_write_text
-from exporters import sanitize_component, yaml_quote
+from exporters import MAX_PATH_LEN, sanitize_component, yaml_quote
 from prompt_manager import normalize_participants
 
 MEETINGS_DIR = "_Meetings"
@@ -38,6 +38,8 @@ DIRECT_PASSTHROUGH_SUFFIXES = {".mp3", ".m4a", ".wav"}
 MAX_DIRECT_BYTES = 18 * 1024 * 1024
 MAX_MEDIA_BYTES = 8 * 1024 * 1024 * 1024  # generous guard, not a provider limit
 MAX_TITLE_LEN = 80
+# Longest preset id the summary target can append (`<title>_<preset>.md`).
+MAX_PRESET_ID_LEN = 40
 
 _EXT_SPLIT_RE = re.compile(r"[_\-.]+")
 
@@ -113,6 +115,26 @@ def mode_label(value: Any) -> str:
     return MODE_LABELS.get(str(value or "").strip().lower(), "")
 
 
+def _fitted_safe_title(
+    root: Path, mode: str, safe_title: str, when: date_cls
+) -> str:
+    """Trim a title so the worst-case summary path stays under MAX_PATH.
+
+    The event folder repeats the title and the summary name appends it again:
+    ``<root>/<root_dir>/<YYYY-MM-DD_><title>/Summary/<title>_<preset>.md``.
+    """
+    container = root / (MEETINGS_DIR if mode == "meeting" else LOCAL_MEDIA_DIR)
+    prefix = f"{when.strftime('%Y-%m-%d')}_" if mode == "meeting" else ""
+    fixed = (
+        len(str(container)) + 1 + len(prefix) + 1 + len("Summary") + 1
+        + 1 + MAX_PRESET_ID_LEN + len(".md")
+    )
+    budget = (MAX_PATH_LEN - fixed) // 2
+    if budget < 1:
+        return "X"
+    return safe_title[:budget].rstrip(". ") or "X"
+
+
 def media_output_plan(
     output_root: Path | str,
     mode: Any,
@@ -122,9 +144,11 @@ def media_output_plan(
 ) -> dict[str, Any]:
     """Resolve the event folder and transcript/summary paths for one intake."""
     resolved_mode = resolve_mode(mode)
-    safe_title = clean_title(title)
     when = day if isinstance(day, date_cls) else date_cls.today()
     root = Path(output_root)
+    safe_title = _fitted_safe_title(
+        root, resolved_mode, clean_title(title), when
+    )
     if resolved_mode == "meeting":
         event = f"{when.strftime('%Y-%m-%d')}_{safe_title}"
         document_dir = root / MEETINGS_DIR / event

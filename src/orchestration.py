@@ -279,6 +279,7 @@ def transcribe_media_source(
     provider: str,
     api_key: str,
     progress_cb: Callable[[str], None] | None = None,
+    cancel_event: Any = None,
 ) -> stt_engine.SttResult:
     """Prepare one audio/video file and transcribe it with resumable chunks.
 
@@ -317,6 +318,7 @@ def transcribe_media_source(
         diarize=bool(cfg.get("stt_diarize", True)),
         region=str(cfg.get("stt_speechmatics_region") or "eu1"),
         progress_cb=progress_cb,
+        cancel_event=cancel_event,
     )
     if prepared.duration_sec and not result.duration_sec:
         result.duration_sec = float(prepared.duration_sec)
@@ -344,6 +346,7 @@ def transcribe_video_fallback(
     direct_fn: Callable[..., Any] | None = None,
     download_fn: Callable[..., Path] | None = None,
     transcribe_fn: Callable[..., stt_engine.SttResult] | None = None,
+    cancel_event: Any = None,
 ) -> dict[str, Any]:
     """STT fallback for a YouTube video with no usable caption track.
 
@@ -375,6 +378,43 @@ def transcribe_video_fallback(
     )
     workdir.mkdir(parents=True, exist_ok=True)
 
+    warnings: list[str] = []
+    result: stt_engine.SttResult | None = None
+    transcript_path: Path | None = None
+    archived = False
+    cancelled_flag = False
+
+    def payload() -> dict[str, Any]:
+        return {
+            "transcript_path": transcript_path,
+            "provider": provider,
+            "model": result.model if result is not None else "",
+            "partial": True if cancelled_flag else (
+                bool(result.partial) if result is not None else True
+            ),
+            "chunks_completed": result.chunks_completed if result is not None else 0,
+            "chunks_total": result.chunks_total if result is not None else 0,
+            "duration_sec": (
+                float(result.duration_sec or duration or 0.0)
+                if result is not None else float(duration or 0.0)
+            ),
+            "workdir": str(workdir),
+            "warnings": warnings,
+            "cancelled": cancelled_flag,
+            "archived": archived,
+        }
+
+    def cancel_now() -> bool:
+        nonlocal cancelled_flag
+        if not _cancelled(cancel_event):
+            return False
+        cancelled_flag = True
+        warnings.append(
+            "Cancelled before the transcript was saved; the checkpoint/temp "
+            "audio is kept for resume."
+        )
+        return True
+
     url = str(info.get("webpage_url") or ytdlp_engine.youtube_url(video_id)).strip()
     language = str(cfg.get("stt_language") or "id_en")
     diarize = bool(cfg.get("stt_diarize", True))
@@ -384,7 +424,9 @@ def transcribe_video_fallback(
     except (TypeError, ValueError):
         duration = 0.0
 
-    result: stt_engine.SttResult | None = None
+    if cancel_now():
+        return payload()
+
     if provider == "gemini" and not str(cookies_path or "").strip():
         try:
             if progress_cb:
@@ -407,6 +449,8 @@ def transcribe_video_fallback(
             result = None
 
     if result is None:
+        if cancel_now():
+            return payload()
         if progress_cb:
             progress_cb("Downloading the original audio track…")
         downloader = download_fn or (
@@ -415,19 +459,28 @@ def transcribe_video_fallback(
             )
         )
         source = downloader(video_id, workdir, cookies_path)
+        if cancel_now():
+            return payload()
         transcriber = transcribe_fn or (
             lambda src, folder, **kwargs: transcribe_media_source(
                 src, folder, progress_cb=progress_cb, **kwargs
             )
         )
         result = transcriber(
-            Path(source), workdir, config=cfg, provider=provider, api_key=api_key
+            Path(source), workdir, config=cfg, provider=provider,
+            api_key=api_key, cancel_event=cancel_event,
         )
+
+    warnings.extend(str(item) for item in result.warnings)
+    # A cancel during the last STT call must not persist a half-baked
+    # transcript or poison the archive; the checkpoint stays resumable.
+    if cancel_now():
+        result.warnings = warnings
+        return payload()
 
     title = str(info.get("title") or video_id).strip() or video_id
     channel = str(info.get("channel") or info.get("uploader") or "").strip()
     published = format_date(info.get("upload_date"))
-    duration_sec = float(result.duration_sec or duration or 0.0)
     markdown = meeting_intake.render_stt_transcript_markdown(
         title=title,
         date=published,
@@ -435,28 +488,35 @@ def transcribe_video_fallback(
         body=_transcript_body(result),
         provider=provider,
         model=result.model,
-        duration_sec=duration_sec,
+        duration_sec=float(result.duration_sec or duration or 0.0),
         video_id=video_id,
         url=url,
         language=language,
         source_type="youtube",
     )
-    warnings = list(result.warnings)
     try:
         target = build_transcript_path(
             resolve_output_dir(cfg), channel, published, title
         )
         transcript_path = meeting_intake.write_transcript(target, markdown)
-        append_archive(video_id)
+        if result.partial:
+            # A partial transcript is still useful, but the video is NOT
+            # complete: leave the archive alone so a re-run resumes.
+            warnings.append(
+                "Partial transcription: the archive was not updated; re-run "
+                "the same video to resume from the checkpoint."
+            )
+        else:
+            append_archive(video_id)
+            archived = True
     finally:
-        if cfg.get("stt_delete_temp_audio", True):
-            if result.partial:
-                warnings.append(f"Temporary audio kept for resume at {workdir}")
-            else:
-                try:
-                    audio_engine.cleanup_audio_workdir(workdir)
-                except Exception as exc:
-                    warnings.append(f"Could not remove temporary audio: {exc}")
+        if cancelled_flag or result.partial:
+            warnings.append(f"Temporary audio kept for resume at {workdir}")
+        elif cfg.get("stt_delete_temp_audio", True):
+            try:
+                audio_engine.cleanup_audio_workdir(workdir)
+            except Exception as exc:
+                warnings.append(f"Could not remove temporary audio: {exc}")
         else:
             warnings.append(f"Temporary audio kept at {workdir}")
         result.warnings = warnings
@@ -464,17 +524,7 @@ def transcribe_video_fallback(
     for warning in warnings:
         say("[WARN] " + str(warning))
 
-    return {
-        "transcript_path": transcript_path,
-        "provider": provider,
-        "model": result.model,
-        "partial": bool(result.partial),
-        "chunks_completed": result.chunks_completed,
-        "chunks_total": result.chunks_total,
-        "duration_sec": duration_sec,
-        "workdir": str(workdir),
-        "warnings": warnings,
-    }
+    return payload()
 
 
 # ---------------------------------------------------------------------------
@@ -549,6 +599,9 @@ def run_media_pipeline(
     plan = meeting_intake.media_output_plan(
         resolve_output_dir(cfg), resolved_mode, resolved_title
     )
+    # The plan may have trimmed the title to satisfy MAX_PATH; use the exact
+    # title that the folder/file names use so a re-summary targets the same stem.
+    resolved_title = plan["safe_title"]
     provider = stt_engine.normalize_provider(cfg.get("stt_provider") or "gemini")
     api_key, key_status, _reused = stt_engine.resolve_stt_key(provider, cfg)
     if not str(api_key or "").strip():
@@ -581,6 +634,7 @@ def run_media_pipeline(
             provider=provider,
             api_key=api_key,
             progress_cb=progress_cb,
+            cancel_event=cancel_event,
         )
         warnings.extend(str(item) for item in result.warnings)
         if _cancelled(cancel_event):

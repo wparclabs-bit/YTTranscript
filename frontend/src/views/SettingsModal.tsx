@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bot,
   Database,
@@ -34,6 +34,11 @@ import type {
   SttRegion,
 } from "../lib/types";
 import { Badge, Button, IconButton, Select, Toggle, inputClass } from "../components/ui";
+import {
+  initialProfileSelection,
+  reconcileProfileSelection,
+  shouldSeedSettingsDraft,
+} from "./settingsProfileSync";
 
 const PROFILE_TEMPLATES: AiProfile[] = [
   {
@@ -259,9 +264,18 @@ export function SettingsModal({
   const [promptText, setPromptText] = useState(presets[0]?.system_prompt ?? "");
   const [presetName, setPresetName] = useState(presets[0]?.name ?? "");
   const [presetTag, setPresetTag] = useState(presets[0]?.file_tag ?? "");
+  // Seed the local draft only on the closed -> open transition. Config
+  // refreshes while the modal is open (save response, STT status poll) must
+  // never reset the draft or the profile the user is editing.
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (!shouldSeedSettingsDraft(open, wasOpenRef.current)) return;
+    wasOpenRef.current = true;
     setDraft(config);
     setClearConfirm(false);
     setConnection(null);
@@ -279,11 +293,10 @@ export function SettingsModal({
     setSttClearConfirm(false);
     setSttTestBusy(false);
     setSttTestResult(null);
-    const activeId = config.ai_active_profile_id ?? config.ai_profiles?.[0]?.id ?? "";
-    setSelectedProfileId(activeId);
-    const active = config.ai_profiles?.find((profile) => profile.id === activeId) ?? config.ai_profiles?.[0] ?? null;
-    setProfileDraft(active ? { ...active } : null);
-    setModelInput(config.ai_active_model || active?.default_model || "");
+    const seeded = initialProfileSelection(config);
+    setSelectedProfileId(seeded.selectedProfileId);
+    setProfileDraft(seeded.profileDraft);
+    setModelInput(seeded.modelInput);
   }, [open, config]);
 
   // Show the startup check result (if any) without forcing a re-check.
@@ -417,6 +430,9 @@ export function SettingsModal({
         if (boot.data.stt_key_statuses) setSttStatuses(boot.data.stt_key_statuses);
         readiness = boot.data.stt_readiness ?? readiness;
       }
+      // Reflect any backend normalization without resetting the profile the
+      // user is editing (the open-gated sync effect above no longer does).
+      setDraft(result.data.config);
       onSaved(result.data.config, readiness);
       onToast(keySaved ? "Settings and STT API key saved" : "Settings saved");
     } else {
@@ -430,15 +446,17 @@ export function SettingsModal({
   const applyConfig = (next: Config) => {
     onSaved(next);
     setDraft(next);
-    const currentId = next.ai_active_profile_id ?? next.ai_profiles?.[0]?.id ?? "";
-    const current =
-      next.ai_profiles?.find((profile) => profile.id === selectedProfileId) ??
-      next.ai_profiles?.find((profile) => profile.id === currentId) ??
-      next.ai_profiles?.[0] ??
-      null;
-    if (current) {
-      setSelectedProfileId(current.id);
-      setProfileDraft({ ...current });
+    // Preserve the profile the user is editing; only fall back to the
+    // active profile when it disappeared from the incoming config.
+    const reconciled = reconcileProfileSelection(next, {
+      selectedProfileId,
+      profileDraft,
+      modelInput,
+    });
+    if (reconciled.selectedProfileId !== selectedProfileId) {
+      setSelectedProfileId(reconciled.selectedProfileId);
+      setProfileDraft(reconciled.profileDraft);
+      setModelInput(reconciled.modelInput);
     }
   };
 

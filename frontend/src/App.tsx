@@ -3,6 +3,7 @@ import { FolderOpen, X } from "lucide-react";
 import { Rail } from "./components/Rail";
 import { Button, IconButton, Toast } from "./components/ui";
 import { getBridge } from "./lib/bridge";
+import { mergeBootstrapStatus } from "./lib/bootstrapStatus";
 import type {
   AppUpdateResult,
   Bootstrap,
@@ -529,9 +530,16 @@ export default function App() {
               : current,
           );
           // Key save/clear and settings changes must refresh the shared
-          // readiness/status snapshot that Meetings & Media reads.
+          // readiness/status snapshot that Meetings & Media reads. Merge only
+          // those fields: replacing the whole bootstrap re-creates
+          // `config` and resets the Settings modal's draft/profile selection
+          // (Live QA: AI Provider 3 -> 1 snapped back to 3).
           void bridge.get_bootstrap().then((boot) => {
-            if (boot.ok && boot.data) setBootstrap(boot.data);
+            if (!boot.ok || !boot.data) return;
+            const fresh = boot.data;
+            setBootstrap((current) =>
+              current ? mergeBootstrapStatus(current, fresh) : fresh,
+            );
           });
         }}
         onPresetsChanged={(presets) => setBootstrap((current) => (current ? { ...current, presets } : current))}

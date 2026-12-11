@@ -139,6 +139,40 @@ class ProfileCrudTests(BridgeProfileBase):
         self.assertEqual(config["ai_active_profile_id"], "openai-default")
         self.assertEqual([p["id"] for p in config["ai_profiles"]], ["openai-default"])
 
+    def test_active_profile_switch_never_snaps_back(self):
+        """3 -> 1 stays 1 across repeated bootstrap polls and a disk reload."""
+        created = []
+        for slot in (2, 3):
+            result = self.bridge.upsert_ai_profile({
+                "label": f"Slot {slot}",
+                "kind": "openai_compatible",
+                "base_url": "https://example.test/v1",
+                "default_model": f"model-{slot}",
+                "requires_key": False,
+            })
+            self.assertTrue(result["ok"], result)
+            created.append(result["data"]["profile"]["id"])
+
+        third = self.bridge.set_active_ai_selection(created[-1], "model-3")
+        self.assertTrue(third["ok"], third)
+        self.assertEqual(third["data"]["config"]["ai_active_profile_id"], created[-1])
+
+        first = self.bridge.set_active_ai_selection("openai-default", "gpt-4o-mini")
+        self.assertTrue(first["ok"], first)
+        self.assertEqual(first["data"]["config"]["ai_active_profile_id"], "openai-default")
+        self.assertEqual(first["data"]["config"]["ai_active_model"], "gpt-4o-mini")
+
+        # The App polls get_bootstrap() after a save to refresh STT readiness;
+        # those polls must never resurrect the previously saved profile.
+        for _ in range(2):
+            config = self.bootstrap_config()
+            self.assertEqual(config["ai_active_profile_id"], "openai-default")
+            self.assertEqual(config["ai_active_model"], "gpt-4o-mini")
+
+        reloaded, _warnings = config_manager.load_config()
+        self.assertEqual(reloaded["ai_active_profile_id"], "openai-default")
+        self.assertEqual(reloaded["ai_active_model"], "gpt-4o-mini")
+
     def test_cannot_delete_last_profile(self):
         result = self.bridge.delete_ai_profile("openai-default")
         self.assertFalse(result["ok"])

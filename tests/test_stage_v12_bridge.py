@@ -172,7 +172,7 @@ class BridgeBootstrapTests(unittest.TestCase):
         bootstrap = bridge.get_bootstrap()
         self.assertTrue(bootstrap["ok"], bootstrap)
         data = bootstrap["data"]
-        self.assertEqual(data["version"], "1.7.0")
+        self.assertEqual(data["version"], "1.8.0")
         self.assertIn("ytdlp_version", data)
         self.assertEqual(set(data["config"]), CONFIG_KEYS)
         # Write-only contract (ADR 0009): the raw key is ABSENT everywhere;

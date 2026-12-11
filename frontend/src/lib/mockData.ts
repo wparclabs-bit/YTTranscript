@@ -1,4 +1,38 @@
-import type { Config, LibraryItem, Preset, TranscriptItem, WatchItem, WatchVideo } from "./types";
+import type { Config, FfmpegStatus, LibraryItem, MediaFileInfo, Preset, SttKeyStatuses, SttReadinessMap, TranscriptItem, WatchItem, WatchVideo } from "./types";
+
+/** Demo-mode audio engine: installed so the Settings card renders its happy path. */
+export const MOCK_FFMPEG_STATUS: FfmpegStatus = {
+  available: true,
+  source: "bundled_sidecar",
+  path: "bin/ffmpeg.exe",
+  version: "7.1-full_build",
+  can_install: true,
+};
+
+/** Demo-mode STT keys: Gemini reuses the configured AI profile key. */
+export const MOCK_STT_KEY_STATUSES: SttKeyStatuses = {
+  gemini: { status: "reusing_ai_profile", hint: "AIza••••", reused_from_ai: true },
+  speechmatics: { status: "missing", hint: "", reused_from_ai: false },
+  deepgram: { status: "missing", hint: "", reused_from_ai: false },
+  assemblyai: { status: "missing", hint: "", reused_from_ai: false },
+};
+
+/** Demo-mode boolean readiness: same resolver result, no key metadata at all. */
+export const MOCK_STT_READINESS: SttReadinessMap = {
+  gemini: { ready: true, configured: false, reused_from_ai: true, locked: false },
+  speechmatics: { ready: false, configured: false, reused_from_ai: false, locked: false },
+  deepgram: { ready: false, configured: false, reused_from_ai: false, locked: false },
+  assemblyai: { ready: false, configured: false, reused_from_ai: false, locked: false },
+};
+
+/** Demo-mode media picker result (real mode uses the native OPEN_DIALOG). */
+export const MOCK_MEDIA_FILE: MediaFileInfo = {
+  path: "D:\\Meetings\\2026-12-12 Weekly Sync.mp4",
+  name: "2026-12-12 Weekly Sync.mp4",
+  ext: ".mp4",
+  size_bytes: 184_320_000,
+  title: "2026 12 12 Weekly Sync",
+};
 
 export const DEFAULT_CONFIG: Config = {
   cooldown_min_sec: 45,
@@ -85,6 +119,15 @@ export const DEFAULT_CONFIG: Config = {
   notion_auto_export: false,
   notion_token_status: "missing",
   notion_token_hint: "",
+  stt_provider: "gemini",
+  stt_model: "",
+  stt_language: "id_en",
+  stt_diarize: true,
+  stt_speechmatics_region: "eu1",
+  stt_chunk_minutes: 25,
+  stt_reuse_gemini_ai_key: true,
+  stt_delete_temp_audio: true,
+  auto_transcribe_no_caption: true,
 };
 
 export const PRESETS: Preset[] = [
@@ -119,6 +162,14 @@ export const PRESETS: Preset[] = [
     customized: false,
     system_prompt:
       "You are an SOP / Playbook writer. Produce prerequisites, exact tools/settings/commands, a numbered step-by-step procedure with [MM:SS] citations and expected outcomes, and a verification checklist. Never invent values; write in the transcript's language.",
+  },
+  {
+    id: "meeting_mom",
+    name: "Minutes of Meeting (MoM)",
+    file_tag: "MoM",
+    customized: false,
+    system_prompt:
+      "You are a Minutes of Meeting (MoM) writer. Produce an executive summary, key takeaways, key decisions, a strict action-items table (Task | PIC / Owner | Deadline | Status/Notes), and open questions & risks. Map [Speaker N] labels to the provided participant list only when the dialogue supports it, never invent names, and write in the transcript's language.",
   },
   {
     id: "flowchart",
@@ -406,6 +457,67 @@ const LEGACY_TRANSCRIPT = [
   "**[12:15](https://youtu.be/legacy001?t=735)** The key lesson still applies: keep the transcript beside the assets.",
 ].join("\n");
 
+const MEETING_TRANSCRIPT = [
+  "# Weekly Sync Ops Review",
+  "",
+  "## Details",
+  "",
+  "- **Date:** 2026-12-12",
+  "- **Mode:** Meeting",
+  "- **Participants:** Pak Vincent, Mbak Wulan, Rafli",
+  "- **STT:** gemini (gemini-3.8-flash)",
+  "- **Duration:** 42:10",
+  "",
+  "## Transcript",
+  "",
+  "[00:00] **[Speaker 1]**: Selamat pagi semua, kita mulai dengan review Q4.",
+  "",
+  "[00:42] **[Speaker 2]**: Stok gudang aman, tapi pengiriman minggu depan perlu prioritas.",
+  "",
+  "[02:15] **[Speaker 1]**: Oke, Rafli tolong siapkan deck untuk klien sebelum tanggal 15.",
+  "",
+  "[03:04] **[Speaker 3]**: Siap, saya kirim draft-nya hari Senin.",
+].join("\n");
+
+const MEETING_MOM = [
+  "# Summary: Weekly Sync Ops Review",
+  "",
+  "- **Title:** Weekly Sync Ops Review",
+  "- **Channel:** Meetings",
+  "- **Date:** 2026-12-12",
+  "- **Mode:** Meeting",
+  "- **Participants:** Pak Vincent, Mbak Wulan, Rafli",
+  "- **Preset:** Minutes of Meeting (MoM) [MoM]",
+  "",
+  "---",
+  "",
+  "## Executive Summary",
+  "",
+  "The team reviewed Q4 warehouse stock and agreed to prioritize next week's shipments while preparing the client deck before 15 December.",
+  "",
+  "## Key Takeaways",
+  "",
+  "- Warehouse stock is healthy for the current quarter.",
+  "- Next week's shipments take priority over routine restocking.",
+  "- The client deck must be ready before 15 December.",
+  "",
+  "## Key Decisions",
+  "",
+  "- Prioritize next week's shipments (Pak Vincent).",
+  "- Rafli owns the client deck (Pak Vincent).",
+  "",
+  "## Action Items",
+  "",
+  "| Task | PIC / Owner | Deadline | Status/Notes |",
+  "|---|---|---|---|",
+  "| Prepare the client deck | Rafli | 2026-12-15 | Draft due Monday |",
+  "| Re-sequence next week's shipments | Mbak Wulan | 2026-12-13 | Ops board updated |",
+  "",
+  "## Open Questions & Risks",
+  "",
+  "- Courier capacity during the holiday peak remains unconfirmed.",
+].join("\n");
+
 export const LIBRARY_ITEMS: LibraryItem[] = [
   {
     id: "incoterms01",
@@ -488,6 +600,27 @@ export const LIBRARY_ITEMS: LibraryItem[] = [
     summaries: [],
     updated_at: 1764500000,
   },
+  {
+    id: "path-weekly-sync",
+    title: "Weekly Sync Ops Review",
+    channel: "Meetings",
+    date: "2026-12-12",
+    url: "",
+    video_id: "",
+    transcript_path:
+      "mock://_Meetings/2026-12-12_Weekly Sync Ops Review/Transcript/Weekly Sync Ops Review.md",
+    thumbnail_path: null,
+    summaries: [
+      {
+        preset_tag: "meeting_mom",
+        md_path:
+          "mock://_Meetings/2026-12-12_Weekly Sync Ops Review/Summary/Weekly Sync Ops Review_meeting_mom.md",
+        pdf_path: null,
+        mtime: 1797000000,
+      },
+    ],
+    updated_at: 1797000000,
+  },
 ];
 
 export const DOCUMENTS: Record<string, string> = {
@@ -501,6 +634,10 @@ export const DOCUMENTS: Record<string, string> = {
   "mock://Ekspor Indonesia/Summary/2026-11-15 - Cara Mengurus Izin Ekspor [Exhaustive].md": PERMIT_SUMMARY,
   "mock://Ekspor Indonesia/Summary/2026-11-15 - Cara Mengurus Izin Ekspor [Flowchart].md": PERMIT_FLOWCHART_SUMMARY,
   "mock://Archive Channel/2025-12-01 - Legacy Workflow Live Session.md": LEGACY_TRANSCRIPT,
+  "mock://_Meetings/2026-12-12_Weekly Sync Ops Review/Transcript/Weekly Sync Ops Review.md":
+    MEETING_TRANSCRIPT,
+  "mock://_Meetings/2026-12-12_Weekly Sync Ops Review/Summary/Weekly Sync Ops Review_meeting_mom.md":
+    MEETING_MOM,
 };
 
 export const MOCK_TRANSCRIPTS: TranscriptItem[] = LIBRARY_ITEMS.filter(

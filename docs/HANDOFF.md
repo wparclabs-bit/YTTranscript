@@ -1,4 +1,4 @@
-# HANDOFF — new session, v1.4.0 → v1.5.0
+# HANDOFF — session checkpoints (v1.4.0 → v1.8.0)
 
 > **Consumed 2026-12-07:** v1.5.0 shipped (merge `24d6e08`, annotated tag `v1.5.0`). This document is
 > kept as the record of that session's plan; the "current state" block and the mission below are
@@ -7,7 +7,46 @@
 
 ---
 
-## v1.7.0 checkpoint — RELEASED (2026-12-11, current)
+## v1.8.0 Stage 4 checkpoint — RELEASED (2026-12-12, current)
+
+- **Release line:** `main` (merged from `feat/v1.8.0-audio-meeting-suite`).
+  Stage 4 fixes are `7fe1fd8`, `88e7575`, `501a172`; the release commit,
+  `--no-ff` merge and annotated tag `v1.8.0` complete the release chain.
+- **Stage 4 Live QA fixes:** native media-picker cancel/filter + STT
+  chunk-cancel/MAX_PATH/fallback-archive guard (`7fe1fd8`); immediate STT
+  readiness sync and staged-key persistence through the main Save Settings
+  button (`88e7575`); Settings → AI Provider snap-back fix (open-gated seed,
+  preserve the edited profile, status-only bootstrap merge) plus the perpetual
+  [`MANUAL_QA_CHECKLIST.md`](MANUAL_QA_CHECKLIST.md) (`501a172`).
+- **Version bump:** `1.7.0 → 1.8.0` in `src/updater.py`, `src/ui_bridge.py`,
+  `frontend/package.json`, `frontend/package-lock.json`,
+  `frontend/src/lib/mockBridge.ts`, `scripts/package_portable.py`,
+  version-asserting tests, and the active release docs. Historical v1.7.0
+  changelog/commit references are untouched.
+- **Gates:** `py_compile` OK; **704/704** backend tests; `npm test` **8/8**;
+  `npm run typecheck` + `npm run build` PASS; PyInstaller
+  (`YTTranscript.spec`) PASS; `scripts/package_portable.py` PASS.
+- **Portable artifact:** `dist/YTTranscript-v1.8.0-Portable-win64.zip` —
+  **77,150,741 bytes** (73.58 MiB), 287 entries, `testzip()` clean, SHA-256
+  `676bcf14377690ad758d8da6afb2f97c05da7497d11ecb0b4dc67d1e4fd8df64`.
+  Audit: zero forbidden files/dirs; `audio_engine`, `stt_engine` and
+  `meeting_intake` present in the frozen archive.
+- **Clean-room frozen smoke:** extracted outside the repo with a fresh `data/`,
+  exit `0`, `mode:"real"`, `ready:true`, `version:"1.8.0"`, `presets:7`,
+  `configKeys:41`, `errors:[]`, `data/webview/` beside the `.exe`, no
+  `error.log`.
+- **Released:** commit + `--no-ff` merge to `main`, annotated tag `v1.8.0`,
+  push to `origin`, and GitHub Release with the portable ZIP
+  (`https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.8.0`).
+  Issue #5 closed; milestone `v1.8.0` completed. Older tags remain immutable.
+- **Plan/ADR:** [`V1_8_IMPLEMENTATION_PLAN.md`](V1_8_IMPLEMENTATION_PLAN.md)
+  Stage 4 · [`adr/0011-v18-audio-stt-meeting-engine.md`](adr/0011-v18-audio-stt-meeting-engine.md) ·
+  [`../ROADMAP.md`](../ROADMAP.md) §v1.8.0 · [`PROGRESS.md`](PROGRESS.md) top
+  entry · [`ARCHITECTURE.md`](ARCHITECTURE.md) §16.
+
+---
+
+## v1.7.0 checkpoint — RELEASED (2026-12-11; historical)
 
 - **Branch:** `feat/v1.7.0-workflow-suite` (from clean `main` @ `9be7551`, v1.6.0).
   Checkpoint commits: Stage 1 (`1af1c4f` ADR 0010 + plan + in-app update
@@ -78,6 +117,125 @@
    smoke `version:"1.7.0"`, `errors:[]`, no `error.log`), ZIP size + SHA-256
    recorded in `CHANGELOG.md`, `--no-ff` merge + annotated tag `v1.7.0`.
    Remaining: `git push origin main` + `git push origin v1.7.0` (approval).
+
+---
+
+## v1.8.0 Stage 3 checkpoint — DONE (2026-12-12; historical)
+
+- **Branch:** `feat/v1.8.0-audio-meeting-suite` (Stage 2 commit `a8e41b9`).
+  **No version bump, tag or push.**
+- **Plan:** [`V1_8_IMPLEMENTATION_PLAN.md`](V1_8_IMPLEMENTATION_PLAN.md) Stage 3
+  `[DONE]` · ADR 0011 §5–§6 · [`ARCHITECTURE.md`](ARCHITECTURE.md) §15.
+- **New backend:** `src/meeting_intake.py` — validate the 10 extensions, clean
+  titles, route `Output/_Meetings/<YYYY-MM-DD_Title>/` and
+  `Output/_LocalMedia/<Title>/` with `Transcript/` + `Summary/` + `assets/`,
+  `prepare_audio()` (ffmpeg voice extract + chunk; ≤18 MB native
+  `.mp3`/`.m4a`/`.wav` passthrough otherwise → Settings → Engine), and an STT
+  transcript renderer whose frontmatter carries Title/Date/Mode/Participants/
+  STT model/Duration/source so Studio can re-summarize without re-running STT.
+- **YouTube fallback:** `ytdlp_engine.download_audio_only` (`-f bestaudio/best`,
+  anti-429 + cookies) and `orchestration.transcribe_video_fallback` — Gemini
+  public-URL direct first (skipped with cookies), one warn then audio download
+  + chunked STT, archive append, existing auto-summary/export flow, temp
+  cleanup on completion and checkpoint/audio retention on partial 429.
+- **Preset/context:** `meeting_mom` (Executive Summary, Key Takeaways, Key
+  Decisions, `Task | PIC / Owner | Deadline | Status/Notes` table, Open
+  Questions & Risks), prompt version 8; participant normalization (≤12) with
+  strict no-hallucination mapping instructions; `summarize_file(participants=)`
+  and frontmatter reuse.
+- **Routing/parity:** media summaries use `Summary/<SafeTitle>_<preset>.md`;
+  the Library scanner treats `_Meetings`/`_LocalMedia` children as document
+  groups, `discover_transcripts` walks the deeper layout, and HTML/PDF/
+  Obsidian/Notion are covered with empty `video_id`/`source_url`.
+- **Bridge/UI:** `pick_media_file` (native dialog), `start_media_job` under the
+  `"media"` lock, five-stage media stepper in Live Pipeline, new **Meetings &
+  Media** view + Rail nav, `auto_transcribe_no_caption` toggle in Settings →
+  Transcription, mock parity (`?demo=meetings`, `?demo=meetingdoc`).
+- **Security:** exact-value STT error scrubbing at the adapter boundary;
+  Deepgram `nova-3` + `id_en` sends `language_hint=id&language_hint=en` with
+  `language=multi`. No key reaches config/logs/events.
+- **Verification:** `py_compile` OK; **672/672** backend tests (59 new);
+  `npm run typecheck` + `npm run build` PASS; real smoke `mode:"real",
+  ready:true, version:"1.7.0", presets:7, configKeys:41, errors:[]`, no
+  `error.log`; Dark + Light visual audit of Meetings & Media, Rail and a
+  `_Meetings` MoM in Document Studio, plus the media stepper and Settings
+  toggle.
+- **Next:** Stage 4 — manual Windows 11 QA, packaging audit (no `ffmpeg.exe`,
+  `stt_checkpoints`, `audio_tmp`), version bump + release chain and tag
+  `v1.8.0`, only with explicit approval (issue #5).
+
+---
+
+## v1.8.0 Stage 2 checkpoint — DONE (2026-12-12)
+
+- **Branch:** `feat/v1.8.0-audio-meeting-suite` (Stage 1 commit `1507101`,
+  from clean `main` @ `04c74d5`, v1.7.0). **No version bump, tag or push.**
+- **Plan:** [`V1_8_IMPLEMENTATION_PLAN.md`](V1_8_IMPLEMENTATION_PLAN.md) Stage 2
+  `[DONE]` · [`adr/0011-v18-audio-stt-meeting-engine.md`](adr/0011-v18-audio-stt-meeting-engine.md)
+  §2–§5 · [`ARCHITECTURE.md`](ARCHITECTURE.md) §14.
+- **Config:** 8 non-secret STT keys (`stt_provider`, `stt_model`,
+  `stt_language`, `stt_diarize`, `stt_speechmatics_region`,
+  `stt_chunk_minutes` 5–45, `stt_reuse_gemini_ai_key`,
+  `stt_delete_temp_audio`) — schema v2, 30 → 38 keys (safe payload 40).
+  Stray `stt_*_api_key` fields are stripped on load/save.
+- **Engine (`src/stt_engine.py`):** pure-REST Gemini (inline ≤10 MB, Files API
+  multipart → ACTIVE → generate → guaranteed DELETE; 404 →
+  `gemini-2.5-flash`; direct YouTube `fileData.fileUri`), Speechmatics
+  (`enhanced`, `eu1|us1|au1`, submit/poll/json-v2), Deepgram (`nova-3`,
+  `multi` for id_en, same-speaker utterance merging), AssemblyAI
+  (`universal-2`, upload/submit/poll, speaker labels, language detection).
+  Uniform `TranscriptSegment`/`SttResult`, `[MM:SS] **[Speaker N]**: text`
+  markdown, cumulative chunk offsets, 429/`Retry-After` + 5xx backoff, 3 s
+  inter-chunk throttle, atomic per-chunk checkpoints at
+  `data/stt_checkpoints/` with partial-result preservation and resume-skip.
+- **Vault/bridge:** keys only in DPAPI under `stt:<provider>`; bootstrap
+  `stt_key_statuses` (`configured | missing | locked_other_pc |
+  reusing_ai_profile`, 4-char hint, `reused_from_ai`); Gemini AI-key reuse;
+  `set_stt_api_key` / `clear_stt_api_key` / `test_stt_connection`.
+- **UI:** Settings → Transcription STT panel (provider/language/model/region/
+  chunk/diarization/reuse/delete, write-only key control with Replace/Clear,
+  Test Connection, inline result) + full mock parity (`?demo=stt`).
+- **Verification:** `py_compile` OK; **613/613** backend tests (571 + 42 new
+  in `tests/test_stt_engine.py`); `npm run typecheck` + `npm run build` PASS;
+  real smoke `mode:"real", ready:true, version:"1.7.0", configKeys:40,
+  errors:[]`, no `error.log`, no `data/stt_checkpoints/` created during
+  bootstrap; Dark + Light visual audit at 1280×820.
+- **Next:** Stage 3 — YouTube no-caption fallback, meeting/local media intake,
+  output routing and the `meeting_mom` preset (issue #4).
+
+---
+
+## v1.8.0 Stage 1 checkpoint — DONE (2026-12-12)
+
+- **Branch:** `feat/v1.8.0-audio-meeting-suite` from clean `main` @ `04c74d5`
+  (v1.7.0). **No version bump, tag or push.**
+- **Decision/plan:** [`adr/0011-v18-audio-stt-meeting-engine.md`](adr/0011-v18-audio-stt-meeting-engine.md) ·
+  [`V1_8_IMPLEMENTATION_PLAN.md`](V1_8_IMPLEMENTATION_PLAN.md) ·
+  [`ROADMAP.md`](../ROADMAP.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) §13.
+- **GitHub:** milestone *v1.8.0 — Audio & Meeting Engine (Phase A)* and
+  Phase B/C milestones; labels `v1.8.0`/`stt`/`audio`/`meeting`/`phase-a`/
+  `phase-b`/`phase-c`/`security`; issues **#2–#7**; project
+  *YTTranscript Super App Roadmap* (`https://github.com/users/wparclabs-bit/projects/3`)
+  with issue #2 moved to **In Progress**.
+- **Stage 1 shipped:** `src/audio_engine.py` (portable-first ffmpeg lookup,
+  system-PATH fallback, official BtbN/gyan.dev on-demand install with ZipSlip
+  guard + atomic replace, `ffmpeg -i` duration parsing without ffprobe,
+  voice-only mono 16 kHz 32 kbps extraction, 25-min/18-MB chunking with exact
+  offsets, guarded temp cleanup); bridge `ffmpeg_status`/`get_ffmpeg_status`/
+  `install_ffmpeg` under the `"update"` engine lock; Settings → Engine
+  **Audio Engine (ffmpeg)** card with status badge, version/path, download/
+  reinstall and live progress; `.gitignore` + `scripts/package_portable.py`
+  forbid/audit the sidecars and audio temp folders.
+- **Verification:** `py_compile` OK; **571/571** tests (531 + 40 new);
+  `npm run typecheck` + `npm run build` PASS; real smoke
+  `mode:"real", ready:true, version:"1.7.0", configKeys:32, errors:[]`, no
+  `error.log`; real BtbN install → `ffmpeg N-129876-gaf226e2171-20261211`;
+  150 s MP4 → 600,561 B voice MP3 → 3 chunks (`0.0 / 59.98 / 119.99` s,
+  sum 150.0) → cleanup.
+- **Next:** Stage 2 — Cloud STT engine (Gemini `gemini-3.8-flash` →
+  `gemini-2.5-flash`, Speechmatics `enhanced`/`eu1`, Deepgram `nova-3`,
+  AssemblyAI `universal-2`), separate STT settings + write-only DPAPI keys,
+  and 429/checkpoint resilience (issue #3).
 
 ---
 

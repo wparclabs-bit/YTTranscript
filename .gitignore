@@ -10,10 +10,14 @@ __pycache__/
 
 # External engine binary (download/replace separately)
 bin/yt-dlp.exe
+bin/ffmpeg.exe
+bin/ffprobe.exe
 
 # Runtime output and portable state
 Output/
 data/temp/
+data/audio_tmp/
+data/stt_checkpoints/
 data/error.log
 error.log
 data/archive.txt

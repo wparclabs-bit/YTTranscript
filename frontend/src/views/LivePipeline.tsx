@@ -41,6 +41,14 @@ const SUMMARY_STAGES = [
   { key: "pdf", label: "Export PDF" },
 ];
 
+const MEDIA_STAGES = [
+  { key: "extracting_audio", label: "Extract Audio" },
+  { key: "transcribing", label: "Transcribe" },
+  { key: "saving_transcript", label: "Save Transcript" },
+  { key: "summarizing", label: "AI Summarize" },
+  { key: "exporting_pdf", label: "Export" },
+];
+
 /**
  * Backend `stage` values (`src/ui_bridge.py`) mapped to stepper positions.
  *
@@ -76,11 +84,26 @@ const SUMMARY_STAGE_INDEX: Record<string, number> = {
   error: 0,
 };
 
-function stageIndex(job: JobState | null, isSummary: boolean, stageCount: number): number {
+const MEDIA_STAGE_INDEX: Record<string, number> = {
+  extracting_audio: 0,
+  transcribing: 1,
+  saving_transcript: 2,
+  summarizing: 3,
+  exporting_pdf: 4,
+  exporting_html: 4,
+  exporting_bundle: 4,
+  done: 3,
+  error: 0,
+};
+
+function stageIndex(
+  job: JobState | null,
+  map: Record<string, number>,
+  stageCount: number,
+): number {
   if (!job) return -1;
   // A terminal "done" job marks every step complete.
   if (job.status === "done") return stageCount;
-  const map = isSummary ? SUMMARY_STAGE_INDEX : DOWNLOAD_STAGE_INDEX;
   const index = map[job.stage];
   return index === undefined ? 0 : Math.min(index, stageCount);
 }
@@ -130,9 +153,14 @@ export function LivePipeline({
   }
 
   const isSummary = job.job === "summary";
+  const isMedia = job.job === "media";
   const isUpdate = job.job === "update";
-  const stages = isSummary ? SUMMARY_STAGES : DOWNLOAD_STAGES;
-  const current = stageIndex(job, isSummary, stages.length);
+  const stages = isMedia ? MEDIA_STAGES : isSummary ? SUMMARY_STAGES : DOWNLOAD_STAGES;
+  const current = stageIndex(
+    job,
+    isMedia ? MEDIA_STAGE_INDEX : isSummary ? SUMMARY_STAGE_INDEX : DOWNLOAD_STAGE_INDEX,
+    stages.length,
+  );
   const running = ["running", "paused", "cancelling"].includes(job.status);
   const finished = ["done", "cancelled", "error"].includes(job.status);
   // The backend emits `status: "running"` for every active phase; `paused` can
@@ -148,7 +176,13 @@ export function LivePipeline({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <Badge tone={isUpdate ? "warning" : "accent"}>
-              {isUpdate ? "yt-dlp update" : isSummary ? "Summary batch" : "Download batch"}
+              {isUpdate
+                ? "yt-dlp update"
+                : isMedia
+                  ? "Meeting & media"
+                  : isSummary
+                    ? "Summary batch"
+                    : "Download batch"}
             </Badge>
             <Badge tone={job.paused ? "warning" : finished ? "success" : "muted"}>
               {job.paused ? "Paused" : job.status}
@@ -160,6 +194,7 @@ export function LivePipeline({
           <div className="mt-1 text-[12px] text-muted">
             {job.total ? `${job.active_index} / ${job.total} items` : job.stage_label}
             {job.job === "download" ? " · sequential · native captions" : ""}
+            {isMedia ? " · speaker-labelled transcript" : ""}
           </div>
         </div>
         <div className="flex items-center gap-2">

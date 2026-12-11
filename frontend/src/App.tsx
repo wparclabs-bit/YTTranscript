@@ -3,6 +3,7 @@ import { FolderOpen, X } from "lucide-react";
 import { Rail } from "./components/Rail";
 import { Button, IconButton, Toast } from "./components/ui";
 import { getBridge } from "./lib/bridge";
+import { mergeBootstrapStatus } from "./lib/bootstrapStatus";
 import type {
   AppUpdateResult,
   Bootstrap,
@@ -10,6 +11,7 @@ import type {
   LibraryItem,
   LogEvent,
   SettingsSection,
+  SttReadinessMap,
   ViewId,
 } from "./lib/types";
 import { NewBatch } from "./views/NewBatch";
@@ -18,6 +20,7 @@ import { DocumentStudio } from "./views/DocumentStudio";
 import { ManualSummarize } from "./views/ManualSummarize";
 import { Watchlist } from "./views/Watchlist";
 import { SettingsModal } from "./views/SettingsModal";
+import { MeetingsMedia } from "./views/MeetingsMedia";
 
 type Theme = "dark" | "light";
 
@@ -218,6 +221,17 @@ export default function App() {
       setLogsExpanded(true);
     } else if (demo === "watchlist") {
       setView("watchlist");
+    } else if (demo === "meetings") {
+      setView("meetings");
+    } else if (demo === "meetingdoc") {
+      setSelectedId("path-weekly-sync");
+      setView("document");
+    } else if (demo === "engine") {
+      setSettingsSection("engine");
+      setSettingsOpen(true);
+    } else if (demo === "stt" || demo === "settings") {
+      setSettingsSection("transcription");
+      setSettingsOpen(true);
     }
   }, [bootstrap, bridge]);
 
@@ -353,6 +367,7 @@ export default function App() {
         }}
         onNewBatch={() => setView("batch")}
         onManual={() => setView("manual")}
+        onMeetings={() => setView("meetings")}
         onOpenPipeline={() => setView("pipeline")}
         onQueryChange={setQuery}
         onChannelChange={setChannel}
@@ -451,6 +466,21 @@ export default function App() {
                 onToast={notify}
               />
             ) : null}
+            {view === "meetings" ? (
+              <MeetingsMedia
+                bootstrap={bootstrap}
+                job={job}
+                onJobStarted={() => {
+                  setLogs([]);
+                  setView("pipeline");
+                }}
+                onOpenSettings={(section) => {
+                  setSettingsSection(section);
+                  setSettingsOpen(true);
+                }}
+                onToast={notify}
+              />
+            ) : null}
             {view === "manual" ? (
               <ManualSummarize
                 presets={bootstrap.presets}
@@ -483,21 +513,35 @@ export default function App() {
         ytdlpVersion={bootstrap.ytdlp_version}
         appVersion={bootstrap.version}
         appUpdate={appUpdate}
+        sttKeyStatuses={bootstrap.stt_key_statuses}
         onAppUpdateChange={setAppUpdate}
         theme={theme}
         onSectionChange={setSettingsSection}
         onClose={() => setSettingsOpen(false)}
-        onSaved={(config) =>
+        onSaved={(config, readiness: SttReadinessMap | undefined) => {
           setBootstrap((current) =>
             current
               ? {
                   ...current,
                   config,
+                  ...(readiness ? { stt_readiness: readiness } : {}),
                   ...(config.ai_selected_preset ? { presets: current.presets } : {}),
                 }
               : current,
-          )
-        }
+          );
+          // Key save/clear and settings changes must refresh the shared
+          // readiness/status snapshot that Meetings & Media reads. Merge only
+          // those fields: replacing the whole bootstrap re-creates
+          // `config` and resets the Settings modal's draft/profile selection
+          // (Live QA: AI Provider 3 -> 1 snapped back to 3).
+          void bridge.get_bootstrap().then((boot) => {
+            if (!boot.ok || !boot.data) return;
+            const fresh = boot.data;
+            setBootstrap((current) =>
+              current ? mergeBootstrapStatus(current, fresh) : fresh,
+            );
+          });
+        }}
         onPresetsChanged={(presets) => setBootstrap((current) => (current ? { ...current, presets } : current))}
         onArchiveChanged={(count) =>
           setBootstrap((current) => (current ? { ...current, archive_count: count } : current))

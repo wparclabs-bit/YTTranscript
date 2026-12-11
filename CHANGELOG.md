@@ -1,5 +1,38 @@
 # Changelog
 
+## v1.8.0 - 2026-12-12 (Released)
+
+Minor release: **Audio & Meeting Engine (Phase A)** (ADR 0011). Meetings and
+local media become first-class inputs beside YouTube: an on-demand audio engine,
+four cloud STT providers with write-only DPAPI keys, a no-caption YouTube
+fallback, and the built-in Minutes of Meeting preset. The core caption pipeline,
+the offline frontend and the single-job lock are unchanged.
+
+### Added
+- **Audio engine on demand** (`src/audio_engine.py`): Settings → Engine installs `bin/ffmpeg.exe` from an official static Windows build (BtbN primary, gyan.dev fallback) with a ZipSlip guard, size/PE checks and atomic replace. The portable ZIP never bundles it. Voice-only mono 16 kHz/32 kbps extraction, `ffmpeg -i` duration parsing without `ffprobe.exe`, and 25-minute/18-MB chunking with cumulative offsets for long meetings.
+- **Cloud speech-to-text** (`src/stt_engine.py`): four pure-REST adapters — Google Gemini (inline ≤10 MB, Files API upload/poll/DELETE, direct public YouTube URL), Speechmatics (`enhanced`, regional batch v2), Deepgram (`nova-3`, same-speaker merging, `id_en` language hints) and AssemblyAI (`universal-2`) — with timestamped speaker segments, `[MM:SS] **[Speaker N]**` Markdown, `Retry-After`/5xx backoff, a 3 s inter-chunk throttle, and atomic per-chunk checkpoints at `data/stt_checkpoints/` with resume/cleanup. Keys are write-only DPAPI entries under `stt:<provider>`; Gemini can reuse an existing AI-profile key. Settings → Transcription exposes provider/language/model/region/chunk/diarization/temp-audio controls, Test Connection, and immediate pre-flight readiness.
+- **Meeting & local-media intake** (`src/meeting_intake.py`, `orchestration.run_media_pipeline`): native file picker and **Meetings & Media** view route recordings to `Output/_Meetings/<YYYY-MM-DD>_<Title>/` or `Output/_LocalMedia/<Title>/` with transcript + summary + assets, participant context, and Library/Studio/HTML/PDF/Obsidian/Notion parity without a YouTube `video_id`. The built-in `meeting_mom` preset writes Executive Summary, Key Takeaways, Key Decisions, a PIC/Deadline action table and Open Questions & Risks; participants are mapped to speaker labels only when the dialogue supports it.
+- **YouTube no-caption fallback**: public videos can go straight to Gemini (`fileData.fileUri`); otherwise the app downloads audio only, extracts/chunks voice, runs chunked STT, writes the transcript and appends the archive only on full completion. Videos with captions keep the fast caption path untouched. Cancel/partial runs keep checkpoints and never poison `data/archive.txt`.
+- **Manual regression checklist** (`docs/MANUAL_QA_CHECKLIST.md`): perpetual pre-release checks for the v1.7.0 baseline plus QA-1…QA-5 (picker/Deepgram, Meeting MoM, long-media cancel/resume, no-caption dual path, concurrency lock) and the portable clean-room smoke.
+
+### Fixed
+- **Settings → AI Provider snap-back:** selecting profile slot 1 while slot 3 was active no longer reverts to slot 3 on a save/status refresh. The modal now seeds its draft only on the closed→open transition, preserves the profile being edited across config refreshes, and App merges only STT/ffmpeg status fields instead of replacing the whole bootstrap config. Regression-covered by 8 frontend state tests.
+- **STT readiness sync:** saving/clearing an STT key or using the main Save Settings button updates `Pre-flight readiness` immediately without a restart; a staged STT key is never silently dropped.
+- **Media/STT guards:** native picker cancel is silent and correctly filtered; chunk cancellation, MAX_PATH fitting, and fallback archive protection are covered by regression tests.
+
+### Portable artifact
+- Release artifact: `dist/YTTranscript-v1.8.0-Portable-win64.zip` — **77,150,741 bytes** (73.58 MiB), `testzip()` clean, 287 entries, zero user state/dev files (`secrets.dat`, `watchlist.json`, `config.json`, `prompts.json`, `archive.txt`, `error.log`, `bin/ffmpeg.exe`, `bin/ffprobe.exe`, `data/audio_tmp/`, `data/stt_checkpoints/`, `docs/`, `tests/`, non-empty `Output/` all excluded), `bin/yt-dlp.exe` included, `README.md` present (v1.8.0).
+- SHA-256: `676bcf14377690ad758d8da6afb2f97c05da7497d11ecb0b4dc67d1e4fd8df64`
+- Clean-room frozen smoke from the extracted ZIP (outside the repo, fresh `data/`): exit `0`, `mode:"real"`, `ready:true`, `version:"1.8.0"`, `presets:7`, `configKeys:41`, `errors:[]`, portable `data/webview/`, no `error.log`.
+- Prior artifacts untouched: the v1.7.0, v1.6.0, v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 ZIPs.
+
+### Verification
+- `py_compile` on all `src/*.py`: OK.
+- `py -3.12 -m unittest discover -s tests -p "test*.py"`: **704/704 PASS**.
+- Frontend `npm test`: **8/8 PASS**; `npm run typecheck` and `npm run build` PASS.
+- PyInstaller (`YTTranscript.spec`) and `scripts/package_portable.py`: PASS; `audio_engine`, `stt_engine` and `meeting_intake` present in the frozen archive.
+- Merge, annotated tag `v1.8.0` and push: released on `main` with the GitHub Release attached.
+
 ## v1.7.0 - 2026-12-11 (Released)
 
 Minor release: **Workflow Suite - In-App Update Checker, Obsidian & Notion

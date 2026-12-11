@@ -1,12 +1,13 @@
 {
   "name": "yt-studio-frontend",
   "private": true,
-  "version": "1.7.0",
+  "version": "1.8.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "test": "node --test tests/settingsProfileSync.test.ts tests/bootstrapStatus.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -21,6 +21,7 @@ from typing import Any, Callable
 from urllib.parse import urlparse
 
 import ai_providers
+import audio_engine
 import config_manager
 import diagram_dispatcher
 import exporters
@@ -28,11 +29,13 @@ import flowchart_render
 import flowchart_spec
 import html_exporter
 import library_index
+import meeting_intake
 import notion_exporter
 import obsidian_exporter
 import pdf_exporter
 import prompt_manager
 import secret_vault
+import stt_engine
 import summarizer
 import updater
 import watchlist_manager
@@ -60,17 +63,23 @@ from exporters import (
 )
 from orchestration import (
     JobController,
+    NoCaptionFallbackError,
     auto_export_after_summary,
     effective_custom_prompt,
     post_download_window,
     run_post_download_ai,
+    run_media_pipeline,
     scrub,
+    transcribe_video_fallback,
 )
 from secret_safety import sanitize
 
 STAGE_LABELS = {
     "resolving": "Resolving queue",
     "downloading": "Downloading captions",
+    "extracting_audio": "Extracting audio",
+    "transcribing": "Transcribing audio",
+    "saving_transcript": "Saving transcript",
     "parsing": "Building transcript",
     "summarizing": "Summarizing",
     "exporting_pdf": "Exporting PDF",
@@ -79,6 +88,7 @@ STAGE_LABELS = {
     "exporting_obsidian": "Exporting to Obsidian",
     "exporting_notion": "Exporting to Notion",
     "syncing_watchlist": "Checking watched sources",
+    "installing_ffmpeg": "Installing audio engine",
     "cooldown": "Anti-429 cooldown",
     "done": "Done",
     "cancelled": "Cancelled",
@@ -87,11 +97,20 @@ STAGE_LABELS = {
 
 SVG_ROOT_SIZE_RE = re.compile(r'<svg\b[^>]*\bwidth="([0-9.]+)"[^>]*\bheight="([0-9.]+)"')
 
+# Media pipeline progress text -> Live Pipeline stepper stage.
+MEDIA_STAGE_PREFIXES = (
+    ("Extracting", "extracting_audio"),
+    ("Transcribing", "transcribing"),
+    ("Saving", "saving_transcript"),
+    ("Summarizing", "summarizing"),
+    ("Exporting", "exporting_pdf"),
+)
+
 
 class UiBridge:
     """JS-facing API object passed to ``webview.create_window(js_api=...)``."""
 
-    VERSION = "1.7.0"
+    VERSION = "1.8.0"
 
     def __init__(
         self,
@@ -118,6 +137,13 @@ class UiBridge:
             ).strip()
             if notion_key:
                 self._transient_secrets.add(notion_key)
+            for key, value in dict(config).items():
+                if key == "stt_api_key" or (
+                    str(key).startswith("stt_") and str(key).endswith("_api_key")
+                ):
+                    text = str(value or "").strip()
+                    if text:
+                        self._transient_secrets.add(text)
             self.config: dict[str, Any] = normalize_config(dict(config))[0]
         else:
             self.config = load_config()[0]
@@ -192,6 +218,11 @@ class UiBridge:
         safe.pop("ai_api_key", None)
         safe.pop("notion_token", None)
         safe.pop("notion_api_key", None)
+        for key in list(safe):
+            if key == "stt_api_key" or (
+                str(key).startswith("stt_") and str(key).endswith("_api_key")
+            ):
+                safe.pop(key, None)
         safe["ai_profiles"] = [self._safe_profile(p) for p in safe.get("ai_profiles") or []]
         status, hint = self._notion_token_fields()
         safe["notion_token_status"] = status
@@ -353,9 +384,36 @@ class UiBridge:
             watchlist_items = watchlist_manager.load_watchlist()["items"]
         except Exception:
             watchlist_items = []
+        try:
+            ffmpeg_status = audio_engine.get_ffmpeg_status().to_dict()
+        except Exception:
+            ffmpeg_status = {
+                "available": False, "source": "missing", "path": "",
+                "version": "", "can_install": True,
+            }
+        try:
+            stt_key_statuses = stt_engine.stt_key_statuses(self.config)
+        except Exception:
+            stt_key_statuses = {
+                provider: {"status": "missing", "hint": "", "reused_from_ai": False}
+                for provider in config_manager.STT_PROVIDERS
+            }
+        try:
+            stt_readiness = stt_engine.stt_readiness(self.config)
+        except Exception:
+            stt_readiness = {
+                provider: {
+                    "ready": False, "configured": False,
+                    "reused_from_ai": False, "locked": False,
+                }
+                for provider in config_manager.STT_PROVIDERS
+            }
         return self._ok({
             "version": self.VERSION,
             "ytdlp_version": version,
+            "ffmpeg_status": ffmpeg_status,
+            "stt_key_statuses": stt_key_statuses,
+            "stt_readiness": stt_readiness,
             "config": self._safe_config(),
             "presets": prompt_manager.load_presets(),
             "archive_count": len(read_archive()),
@@ -380,6 +438,13 @@ class UiBridge:
             )
             if stray_notion.strip():
                 self._transient_secrets.add(stray_notion)
+            for key in list(patch):
+                if key == "stt_api_key" or (
+                    str(key).startswith("stt_") and str(key).endswith("_api_key")
+                ):
+                    stray_stt = str(patch.pop(key) or "")
+                    if stray_stt.strip():
+                        self._transient_secrets.add(stray_stt)
             merged = dict(self.config)
             merged.update(patch)
             merged.pop("ai_api_key", None)
@@ -714,44 +779,97 @@ class UiBridge:
                     track = engine.select_caption_track(info)
                     if not track:
                         reason = engine.describe_missing_track(info)
-                        record_error(reason, video_id=video_id)
-                        counts["skipped"] += 1
-                        self._log("WARN", "download", f"Skipped {video_id}: {reason}")
-                        continue
-                    source = track.get("source_kind") or track.get("source") or ""
-                    self._log(
-                        "INFO",
-                        "download",
-                        f"{video_id} captions: source={source} "
-                        f"track='{track.get('sub_langs', '')}' "
-                        f"original_language='{track.get('lang', '')}'",
-                    )
-                    self._stage("download", "downloading", total=total, active_index=index,
-                                current_title=str(info.get("title") or video_id),
-                                progress=progress, counts=counts)
-                    try:
-                        caption_file = engine.download_captions(
-                            video_id, track, cookies_path=cookies
-                        )
-                    except engine.CaptionsUnavailable as exc:
-                        record_error(f"Caption track unavailable: {exc}", video_id=video_id)
-                        counts["skipped"] += 1
-                        self._log("WARN", "download", f"Skipped {video_id}: {exc}")
-                        continue
-                    except engine.CaptionDownloadError as exc:
-                        record_error(f"Caption download failed: {exc}", video_id=video_id)
-                        counts["failed"] += 1
+                        if not config.get("auto_transcribe_no_caption"):
+                            record_error(reason, video_id=video_id)
+                            counts["skipped"] += 1
+                            self._log("WARN", "download", f"Skipped {video_id}: {reason}")
+                            continue
+                        title = str(info.get("title") or video_id)
+                        self._stage("download", "transcribing", total=total,
+                                    active_index=index, current_title=title,
+                                    progress=progress, counts=counts)
+                        try:
+                            fallback = transcribe_video_fallback(
+                                video_id, info, config,
+                                cookies_path=cookies,
+                                progress_cb=lambda msg: self._log("STT", "transcribe", msg),
+                                log_cb=lambda msg: self._log(
+                                    "WARN" if str(msg).startswith("[WARN]") else "STT",
+                                    "transcribe", msg,
+                                ),
+                                cancel_event=self._cancel_event,
+                            )
+                        except NoCaptionFallbackError as exc:
+                            counts["skipped"] += 1
+                            self._log(
+                                "WARN", "download",
+                                f"Skipped {video_id}: {reason} - {exc}",
+                            )
+                            continue
+                        except engine.RateLimitError:
+                            counts["failed"] += 1
+                            record_error("HTTP 429 rate-limited by YouTube", video_id=video_id)
+                            self._log(
+                                "ERROR", "download",
+                                f"Failed {video_id}: HTTP 429 rate-limited by YouTube",
+                            )
+                            self._stage("download", "error", status="error", total=total,
+                                        active_index=index, counts=counts)
+                            break
+                        if fallback.get("cancelled") or self._cancel_event.is_set():
+                            counts["cancelled"] += total - index + 1
+                            self._log(
+                                "WARN", "download",
+                                f"Cancelled {video_id}; resume state was kept",
+                            )
+                            break
+                        saved_path = fallback.get("transcript_path")
+                        if not saved_path:
+                            counts["failed"] += 1
+                            self._log(
+                                "ERROR", "download",
+                                f"Failed {video_id}: STT produced no transcript",
+                            )
+                            continue
+                        result = {"md": saved_path}
+                        self._stage("download", "saving_transcript", total=total,
+                                    active_index=index, current_title=title,
+                                    progress=progress, counts=counts)
+                    else:
+                        source = track.get("source_kind") or track.get("source") or ""
                         self._log(
-                            "ERROR", "download",
-                            f"Failed {video_id}: caption download failed: {exc}",
+                            "INFO",
+                            "download",
+                            f"{video_id} captions: source={source} "
+                            f"track='{track.get('sub_langs', '')}' "
+                            f"original_language='{track.get('lang', '')}'",
                         )
-                        continue
-                    self._stage("download", "parsing", total=total, active_index=index,
-                                current_title=str(info.get("title") or video_id),
-                                progress=progress, counts=counts)
-                    cues = parse_caption_file(caption_file)
-                    grouped = build_paragraphs(cues, info.get("chapters"), config)
-                    result = write_all(info, cues, grouped, config, video_id, track=track)
+                        self._stage("download", "downloading", total=total, active_index=index,
+                                    current_title=str(info.get("title") or video_id),
+                                    progress=progress, counts=counts)
+                        try:
+                            caption_file = engine.download_captions(
+                                video_id, track, cookies_path=cookies
+                            )
+                        except engine.CaptionsUnavailable as exc:
+                            record_error(f"Caption track unavailable: {exc}", video_id=video_id)
+                            counts["skipped"] += 1
+                            self._log("WARN", "download", f"Skipped {video_id}: {exc}")
+                            continue
+                        except engine.CaptionDownloadError as exc:
+                            record_error(f"Caption download failed: {exc}", video_id=video_id)
+                            counts["failed"] += 1
+                            self._log(
+                                "ERROR", "download",
+                                f"Failed {video_id}: caption download failed: {exc}",
+                            )
+                            continue
+                        self._stage("download", "parsing", total=total, active_index=index,
+                                    current_title=str(info.get("title") or video_id),
+                                    progress=progress, counts=counts)
+                        cues = parse_caption_file(caption_file)
+                        grouped = build_paragraphs(cues, info.get("chapters"), config)
+                        result = write_all(info, cues, grouped, config, video_id, track=track)
                 except engine.RateLimitError:
                     counts["failed"] += 1
                     record_error("HTTP 429 rate-limited by YouTube", video_id=video_id)
@@ -1581,6 +1699,89 @@ class UiBridge:
         except Exception as exc:
             return self._err(exc)
 
+    # -- Cloud STT settings (v1.8.0 Stage 2, ADR 0011) -----------------------
+    # Keys are write-only DPAPI entries under ``stt:<provider>``. The bridge
+    # never returns a plaintext key; only status + 4-char hint ride payloads.
+    def _stt_status_payload(self, provider: str = "") -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "stt_key_statuses": stt_engine.stt_key_statuses(self.config),
+            "stt_readiness": stt_engine.stt_readiness(self.config),
+            "config": self._safe_config(),
+        }
+        if provider:
+            payload["provider"] = provider
+        return payload
+
+    def set_stt_api_key(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            provider = ""
+            api_key = ""
+            if args and isinstance(args[0], dict):
+                payload = dict(args[0])
+                provider = str(payload.get("provider") or "")
+                api_key = str(
+                    payload.get("api_key") or payload.get("transient_api_key") or ""
+                )
+            elif len(args) >= 2:
+                provider, api_key = str(args[0] or ""), str(args[1] or "")
+            elif args:
+                provider = str(args[0] or "")
+            provider = str(kwargs.get("provider") or provider).strip()
+            api_key = str(kwargs.get("api_key") or kwargs.get("transient_api_key") or api_key)
+            provider = stt_engine.normalize_provider(provider)
+            api_key = api_key.strip()
+            if api_key:
+                self._transient_secrets.add(api_key)
+                secret_vault.set_secret(stt_engine.vault_key(provider), api_key)
+            else:
+                secret_vault.clear_secret(stt_engine.vault_key(provider))
+            self._refresh_secret_cache()
+            return self._ok(self._stt_status_payload(provider))
+        except Exception as exc:
+            return self._err(exc)
+
+    def clear_stt_api_key(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        provider = str(
+            (args[0] if args else "") or kwargs.get("provider") or ""
+        ).strip()
+        return self.set_stt_api_key(provider, "")
+
+    def test_stt_connection(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            provider = str(
+                (args[0] if args else "") or kwargs.get("provider") or ""
+            ).strip()
+            provider = stt_engine.normalize_provider(provider)
+            key, status, reused = stt_engine.resolve_stt_key(provider, self.config)
+            if not key:
+                if status == "locked_other_pc":
+                    message = (
+                        f"The {provider} key is locked to another Windows PC/user. "
+                        "Re-enter it in Settings -> Transcription."
+                    )
+                else:
+                    message = (
+                        f"Missing {provider} API key. Add it in Settings -> Transcription."
+                    )
+                return self._err(message)
+            self._transient_secrets.add(key)
+            result = stt_engine.test_stt_connection(
+                provider,
+                api_key=key,
+                region=str(self.config.get("stt_speechmatics_region") or "eu1"),
+            )
+            self._refresh_secret_cache()
+            return self._ok({
+                "ok": bool(result.ok),
+                "message": self._scrub(result.message),
+                "status_code": result.status_code,
+                "provider": provider,
+                "api_key_status": status,
+                "reused_from_ai": reused,
+            })
+        except Exception as exc:
+            return self._err(exc)
+
     def test_notion_connection(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         if self.job_controller.is_active():
             return self._err(f"Another job is active ({self.job_controller.active_job})")
@@ -1816,6 +2017,40 @@ class UiBridge:
         finally:
             self.job_controller.release("update")
 
+    def get_ffmpeg_status(self) -> dict[str, Any]:
+        try:
+            return self._ok(audio_engine.get_ffmpeg_status().to_dict())
+        except Exception as exc:
+            return self._err(exc)
+
+    def install_ffmpeg(self) -> dict[str, Any]:
+        if not self.job_controller.try_acquire("update"):
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        self._stage("audio-engine", "installing_ffmpeg", status="running")
+        self._spawn(self._run_ffmpeg_install)
+        return self._ok({"started": True})
+
+    def _run_ffmpeg_install(self) -> None:
+        try:
+            def status(message: str) -> None:
+                self._log("INFO", "audio-engine", message)
+
+            result = audio_engine.install_ffmpeg_sidecar(progress_cb=status)
+            message = f"Audio engine installed (ffmpeg {result.version or 'unknown'})."
+            self._log("OK", "audio-engine", message)
+            self._stage("audio-engine", "done", status="done", progress=1.0)
+            self.emit("job_state", {
+                "job": "audio-engine", "status": "done", "active_index": 0, "total": 1,
+                "current_title": "", "stage": "done", "stage_label": STAGE_LABELS["done"],
+                "progress": 1.0, "paused": False, "counts": {},
+                "message": message, "ffmpeg_status": result.to_dict(),
+            })
+        except Exception as exc:
+            self._log("ERROR", "audio-engine", self._scrub(exc))
+            self._stage("audio-engine", "error", status="error")
+        finally:
+            self.job_controller.release("update")
+
     def clear_archive(self) -> dict[str, Any]:
         try:
             ensure_layout()
@@ -2004,6 +2239,11 @@ class UiBridge:
             return ("Cookies (*.txt)", "All files (*.*)")
         if kind == "transcripts":
             return ("Markdown transcripts (*.md)", "All files (*.*)")
+        if kind == "media":
+            return (
+                "Audio and Video (*.mp4;*.mkv;*.webm;*.mov;*.m4a;*.mp3;*.wav;*.ogg;*.opus;*.flac)",
+                "All files (*.*)",
+            )
         return ("All files (*.*)",)
 
     def _dialog(self, kind: str, *, multiple: bool = False, folder: bool = False) -> Any:
@@ -2036,6 +2276,143 @@ class UiBridge:
             return self._ok({"path": str(path) if path else None})
         except Exception as exc:
             return self._err(exc)
+
+    # -- meeting & local media intake (v1.8.0 Stage 3, ADR 0011) -------------
+    def pick_media_file(self) -> dict[str, Any]:
+        """Native OS picker for one meeting/media file (PyWebView dialog)."""
+        try:
+            selected = self._dialog("media")
+            path = self._first(selected)
+            if not path:
+                return self._ok(None)
+            return self._ok(meeting_intake.validate_media_file(path))
+        except Exception as exc:
+            return self._err(exc)
+
+    def start_media_job(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Start a meeting/local-media transcription under the single-job lock."""
+        if not isinstance(payload, dict):
+            return self._err("Media job payload must be an object")
+        if not self.job_controller.try_acquire("media"):
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        try:
+            info = meeting_intake.validate_media_file(payload.get("file_path") or "")
+            mode = meeting_intake.resolve_mode(payload.get("mode") or "meeting")
+            title = meeting_intake.clean_title(payload.get("title") or info["title"])
+            participants = ", ".join(
+                prompt_manager.normalize_participants(payload.get("participants"))
+            )
+            preset_id = str(payload.get("preset_id") or "").strip()
+            if not preset_id:
+                preset_id = (
+                    "meeting_mom"
+                    if mode == "meeting"
+                    else str(self.config.get("ai_selected_preset") or "exhaustive")
+                )
+            auto_summarize = payload.get("auto_summarize", True)
+            if isinstance(auto_summarize, str):
+                auto_summarize = auto_summarize.strip().lower() in {
+                    "1", "true", "yes", "on",
+                }
+            else:
+                auto_summarize = bool(auto_summarize)
+            plan = meeting_intake.media_output_plan(
+                resolve_output_dir(self.config), mode, title
+            )
+            title = plan["safe_title"]
+            config = dict(self.config)
+            self._cancel_event.clear()
+            self._pause_event.clear()
+            self._stage("media", "extracting_audio", total=1, active_index=1,
+                        current_title=title, progress=0.0)
+            self._spawn(lambda: self._run_media(
+                info=info, mode=mode, title=title, participants=participants,
+                preset_id=preset_id, auto_summarize=auto_summarize, config=config,
+            ))
+            return self._ok({
+                "started": True,
+                "title": title,
+                "mode": mode,
+                "document_dir": str(plan["document_dir"]),
+            })
+        except Exception as exc:
+            self.job_controller.release("media")
+            return self._err(exc)
+
+    def _run_media(
+        self,
+        *,
+        info: dict[str, Any],
+        mode: str,
+        title: str,
+        participants: str,
+        preset_id: str,
+        auto_summarize: bool,
+        config: dict[str, Any],
+    ) -> None:
+        counts = {"success": 0, "skipped": 0, "failed": 0, "cancelled": 0}
+
+        def on_progress(message: str) -> None:
+            text = str(message or "")
+            stage = next(
+                (name for prefix, name in MEDIA_STAGE_PREFIXES
+                 if text.startswith(prefix)),
+                "",
+            )
+            if stage:
+                self._stage("media", stage, total=1, active_index=1,
+                            current_title=title, progress=0.4, counts=counts)
+            level = "AI" if stage in ("summarizing", "exporting_pdf") else "STT"
+            self._log(level, "media", text)
+
+        try:
+            outcome = run_media_pipeline(
+                info["path"],
+                config,
+                mode=mode,
+                title=title,
+                participants=participants,
+                preset_id=preset_id,
+                auto_summarize=auto_summarize,
+                progress_cb=on_progress,
+                log_cb=lambda msg: self._log(
+                    "WARN" if str(msg).startswith("[WARN]") else "media", "media", msg
+                ),
+                cancel_event=self._cancel_event,
+            )
+            for warning in outcome.warnings:
+                self._log("WARN", "media", warning)
+            if outcome.ok and outcome.transcript_path:
+                counts["success"] = 1
+                self._log("OK", "media", f"Saved: {Path(outcome.transcript_path).name}")
+                if outcome.summary_path:
+                    self._log(
+                        "OK", "media", f"Summary: {Path(outcome.summary_path).name}"
+                    )
+            elif self._cancel_event.is_set():
+                counts["cancelled"] = 1
+            else:
+                counts["failed"] = 1
+                self._log("WARN", "media", outcome.message or "Media job failed")
+            final = "cancelled" if self._cancel_event.is_set() else (
+                "done" if outcome.ok else "error"
+            )
+            extra: dict[str, str] = {}
+            if final == "done" and outcome.document_dir:
+                extra["result_dir"] = str(Path(outcome.document_dir).resolve())
+                if outcome.transcript_path and outcome.document_dir:
+                    extra["result_path"] = str(Path(outcome.transcript_path).resolve())
+            self._stage("media", final, status=final, total=1, active_index=1,
+                        current_title=title, progress=1.0 if final == "done" else 0.0,
+                        counts=counts, **extra)
+        except Exception as exc:
+            counts["failed"] = 1
+            self._log("ERROR", "media", self._scrub(exc))
+            self._stage("media", "error", status="error", total=1, active_index=1,
+                        current_title=title, counts=counts)
+        finally:
+            self.job_controller.release("media")
+            self.emit("library_updated", {"reason": "media"})
 
     def pick_transcript_files(self) -> dict[str, Any]:
         try:

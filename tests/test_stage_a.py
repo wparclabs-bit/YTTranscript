@@ -199,6 +199,7 @@ class PromptManagerTests(unittest.TestCase):
             "brief": ("Executive Brief", "Brief"),
             "study": ("Deep Study Notes", "Study Notes"),
             "sop": ("Actionable SOP / Playbook", "SOP"),
+            "meeting_mom": ("Minutes of Meeting (MoM)", "MoM"),
             "flowchart": ("Editorial Flowchart", "Flowchart"),
             "custom": ("Custom Prompt", "Custom"),
         }

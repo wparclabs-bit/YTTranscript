@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bot,
   Database,
+  Download,
   KeyRound,
   MessageSquareText,
+  Mic,
   Moon,
   Pin,
   Plus,
@@ -20,11 +22,23 @@ import type {
   AiProviderKind,
   AppUpdateResult,
   Config,
+  FfmpegStatus,
   NotionParentType,
   Preset,
   SettingsSection,
+  SttKeyInfo,
+  SttKeyStatuses,
+  SttLanguage,
+  SttProvider,
+  SttReadinessMap,
+  SttRegion,
 } from "../lib/types";
 import { Badge, Button, IconButton, Select, Toggle, inputClass } from "../components/ui";
+import {
+  initialProfileSelection,
+  reconcileProfileSelection,
+  shouldSeedSettingsDraft,
+} from "./settingsProfileSync";
 
 const PROFILE_TEMPLATES: AiProfile[] = [
   {
@@ -100,6 +114,67 @@ function keyStatusBadge(profile: AiProfile) {
   return <Badge tone="warning">Missing Key</Badge>;
 }
 
+function ffmpegBadge(status: FfmpegStatus | null) {
+  if (!status) return <Badge>Checking…</Badge>;
+  if (status.source === "bundled_sidecar") return <Badge tone="success">Installed</Badge>;
+  if (status.source === "system_path") return <Badge tone="accent">System PATH</Badge>;
+  return <Badge tone="warning">Not Installed</Badge>;
+}
+
+const STT_PROVIDERS: Array<{
+  id: SttProvider;
+  label: string;
+  subtitle: string;
+  defaultModel: string;
+}> = [
+  {
+    id: "gemini",
+    label: "Google Gemini",
+    subtitle:
+      "Best Indo–English accuracy · diarization · Files API · direct YouTube URL for no-caption videos.",
+    defaultModel: "gemini-3.8-flash",
+  },
+  {
+    id: "speechmatics",
+    label: "Speechmatics",
+    subtitle: "Best all-rounder · fast, accurate batch diarization · configurable region.",
+    defaultModel: "enhanced",
+  },
+  {
+    id: "deepgram",
+    label: "Deepgram",
+    subtitle: "Fastest response and highest free quota · nova-3 with merged speaker turns.",
+    defaultModel: "nova-3",
+  },
+  {
+    id: "assemblyai",
+    label: "AssemblyAI",
+    subtitle: "Long-meeting async backup · universal-2 with speaker labels.",
+    defaultModel: "universal-2",
+  },
+];
+
+const STT_LANGUAGES: Array<{ id: SttLanguage; label: string }> = [
+  { id: "id_en", label: "Indo–English (Code-Switch)" },
+  { id: "id", label: "Indonesian" },
+  { id: "en", label: "English" },
+  { id: "auto", label: "Auto-Detect" },
+];
+
+const STT_REGIONS: Array<{ id: SttRegion; label: string }> = [
+  { id: "eu1", label: "EU1 (Europe)" },
+  { id: "us1", label: "US1 (United States)" },
+  { id: "au1", label: "AU1 (Australia)" },
+];
+
+function sttKeyBadge(info: SttKeyInfo | undefined) {
+  if (!info) return <Badge>Checking…</Badge>;
+  if (info.status === "configured") return <Badge tone="success">Key configured</Badge>;
+  if (info.status === "reusing_ai_profile") return <Badge tone="accent">Reusing Gemini AI key</Badge>;
+  if (info.status === "locked_other_pc") return <Badge tone="danger">Key locked</Badge>;
+  return <Badge tone="warning">No key</Badge>;
+}
+
 type Theme = "dark" | "light";
 
 type SettingsModalProps = {
@@ -111,11 +186,12 @@ type SettingsModalProps = {
   ytdlpVersion: string;
   appVersion?: string;
   appUpdate?: AppUpdateResult | null;
+  sttKeyStatuses?: SttKeyStatuses;
   onAppUpdateChange?: (result: AppUpdateResult) => void;
   theme: Theme;
   onSectionChange: (section: SettingsSection) => void;
   onClose: () => void;
-  onSaved: (config: Config) => void;
+  onSaved: (config: Config, readiness?: SttReadinessMap) => void;
   onPresetsChanged: (presets: Preset[]) => void;
   onArchiveChanged: (count: number) => void;
   onThemeChange: (theme: Theme) => void;
@@ -147,6 +223,7 @@ export function SettingsModal({
   ytdlpVersion,
   appVersion = "",
   appUpdate = null,
+  sttKeyStatuses,
   onAppUpdateChange,
   theme,
   onSectionChange,
@@ -170,6 +247,14 @@ export function SettingsModal({
   const [models, setModels] = useState<string[]>([]);
   const [clearConfirm, setClearConfirm] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
+  const [ffmpeg, setFfmpeg] = useState<FfmpegStatus | null>(null);
+  const [ffmpegMessage, setFfmpegMessage] = useState("");
+  const [sttStatuses, setSttStatuses] = useState<SttKeyStatuses | null>(sttKeyStatuses ?? null);
+  const [sttKeyInput, setSttKeyInput] = useState("");
+  const [sttEnteringKey, setSttEnteringKey] = useState(false);
+  const [sttClearConfirm, setSttClearConfirm] = useState(false);
+  const [sttTestBusy, setSttTestBusy] = useState(false);
+  const [sttTestResult, setSttTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [notionTokenInput, setNotionTokenInput] = useState("");
   const [enteringNotionToken, setEnteringNotionToken] = useState(false);
   const [notionClearConfirm, setNotionClearConfirm] = useState(false);
@@ -179,9 +264,18 @@ export function SettingsModal({
   const [promptText, setPromptText] = useState(presets[0]?.system_prompt ?? "");
   const [presetName, setPresetName] = useState(presets[0]?.name ?? "");
   const [presetTag, setPresetTag] = useState(presets[0]?.file_tag ?? "");
+  // Seed the local draft only on the closed -> open transition. Config
+  // refreshes while the modal is open (save response, STT status poll) must
+  // never reset the draft or the profile the user is editing.
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (!shouldSeedSettingsDraft(open, wasOpenRef.current)) return;
+    wasOpenRef.current = true;
     setDraft(config);
     setClearConfirm(false);
     setConnection(null);
@@ -193,17 +287,55 @@ export function SettingsModal({
     setEnteringNotionToken(false);
     setNotionClearConfirm(false);
     setNotionConnection(null);
-    const activeId = config.ai_active_profile_id ?? config.ai_profiles?.[0]?.id ?? "";
-    setSelectedProfileId(activeId);
-    const active = config.ai_profiles?.find((profile) => profile.id === activeId) ?? config.ai_profiles?.[0] ?? null;
-    setProfileDraft(active ? { ...active } : null);
-    setModelInput(config.ai_active_model || active?.default_model || "");
+    setSttStatuses(sttKeyStatuses ?? null);
+    setSttKeyInput("");
+    setSttEnteringKey(false);
+    setSttClearConfirm(false);
+    setSttTestBusy(false);
+    setSttTestResult(null);
+    const seeded = initialProfileSelection(config);
+    setSelectedProfileId(seeded.selectedProfileId);
+    setProfileDraft(seeded.profileDraft);
+    setModelInput(seeded.modelInput);
   }, [open, config]);
 
   // Show the startup check result (if any) without forcing a re-check.
   useEffect(() => {
     if (open) setAppUpdateResult(appUpdate);
   }, [open, appUpdate?.checked_at]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Audio engine status: refresh on open and follow install progress/events.
+  useEffect(() => {
+    if (!open) return;
+    setFfmpegMessage("");
+    setBusy((current) => (current === "ffmpeg" ? null : current));
+    void bridge.get_ffmpeg_status().then((result) => {
+      if (result.ok && result.data) setFfmpeg(result.data);
+    });
+    return bridge.subscribe((event) => {
+      const payload = event.payload as Record<string, unknown>;
+      if (event.type === "log" && payload.scope === "audio-engine") {
+        setFfmpegMessage(String(payload.message ?? ""));
+      } else if (event.type === "job_state" && payload.job === "audio-engine") {
+        if (payload.status === "done" || payload.status === "error") {
+          setBusy((current) => (current === "ffmpeg" ? null : current));
+          void bridge.get_ffmpeg_status().then((result) => {
+            if (result.ok && result.data) setFfmpeg(result.data);
+          });
+        }
+      }
+    });
+  }, [open, bridge]);
+
+  // STT key statuses refresh on open (bootstrap is the safe status source).
+  useEffect(() => {
+    if (!open) return;
+    void bridge.get_bootstrap().then((result) => {
+      if (result.ok && result.data?.stt_key_statuses) {
+        setSttStatuses(result.data.stt_key_statuses);
+      }
+    });
+  }, [open, bridge]);
 
   const selectedPreset = useMemo(
     () => presets.find((preset) => preset.id === presetId) ?? presets[0],
@@ -227,6 +359,12 @@ export function SettingsModal({
   }, [open, onClose]);
 
   if (!open) return null;
+
+  const profiles = draft.ai_profiles ?? [];
+  const selectedProfile =
+    profiles.find((profile) => profile.id === selectedProfileId) ?? profiles[0] ?? null;
+  const sttInfo = sttStatuses?.[draft.stt_provider];
+  const sttMeta = STT_PROVIDERS.find((provider) => provider.id === draft.stt_provider) ?? STT_PROVIDERS[0];
 
   const savedRecentRows = (() => {
     const rows: Array<{
@@ -266,34 +404,59 @@ export function SettingsModal({
 
   const saveSettings = async () => {
     setBusy("save");
+    // A staged STT key must never be silently dropped by the main Save button.
+    let readiness: SttReadinessMap | undefined;
+    let keySaved = false;
+    if (sttKeyInput.trim()) {
+      const keyResult = await bridge.set_stt_api_key(draft.stt_provider, sttKeyInput);
+      if (!keyResult.ok || !keyResult.data) {
+        setBusy(null);
+        onToast(keyResult.error ?? "Could not save the STT API key");
+        return;
+      }
+      keySaved = true;
+      readiness = keyResult.data.stt_readiness;
+      setSttStatuses(keyResult.data.stt_key_statuses);
+    }
     const result = await bridge.save_settings(draft);
     setBusy(null);
     if (result.ok && result.data) {
-      onSaved(result.data.config);
-      onToast("Settings saved");
+      if (keySaved) {
+        setSttKeyInput("");
+        setSttEnteringKey(false);
+      }
+      const boot = await bridge.get_bootstrap();
+      if (boot.ok && boot.data) {
+        if (boot.data.stt_key_statuses) setSttStatuses(boot.data.stt_key_statuses);
+        readiness = boot.data.stt_readiness ?? readiness;
+      }
+      // Reflect any backend normalization without resetting the profile the
+      // user is editing (the open-gated sync effect above no longer does).
+      setDraft(result.data.config);
+      onSaved(result.data.config, readiness);
+      onToast(keySaved ? "Settings and STT API key saved" : "Settings saved");
     } else {
       onToast(result.error ?? "Could not save settings");
     }
   };
 
-  const profiles = draft.ai_profiles ?? [];
-  const selectedProfile =
-    profiles.find((profile) => profile.id === selectedProfileId) ?? profiles[0] ?? null;
   const isPinned = (profileId: string, model: string) =>
     (draft.ai_saved_models ?? []).some((saved) => saved.profile_id === profileId && saved.model === model);
 
   const applyConfig = (next: Config) => {
     onSaved(next);
     setDraft(next);
-    const currentId = next.ai_active_profile_id ?? next.ai_profiles?.[0]?.id ?? "";
-    const current =
-      next.ai_profiles?.find((profile) => profile.id === selectedProfileId) ??
-      next.ai_profiles?.find((profile) => profile.id === currentId) ??
-      next.ai_profiles?.[0] ??
-      null;
-    if (current) {
-      setSelectedProfileId(current.id);
-      setProfileDraft({ ...current });
+    // Preserve the profile the user is editing; only fall back to the
+    // active profile when it disappeared from the incoming config.
+    const reconciled = reconcileProfileSelection(next, {
+      selectedProfileId,
+      profileDraft,
+      modelInput,
+    });
+    if (reconciled.selectedProfileId !== selectedProfileId) {
+      setSelectedProfileId(reconciled.selectedProfileId);
+      setProfileDraft(reconciled.profileDraft);
+      setModelInput(reconciled.modelInput);
     }
   };
 
@@ -649,6 +812,64 @@ export function SettingsModal({
     const result = await bridge.update_ytdlp();
     setBusy(null);
     setUpdateStatus(result.ok ? "Update requested — watch the live pipeline." : result.error ?? "Update failed");
+  };
+
+  const installFfmpeg = async () => {
+    setBusy("ffmpeg");
+    setFfmpegMessage("Requesting the audio engine download…");
+    const result = await bridge.install_ffmpeg();
+    if (!result.ok) {
+      setBusy(null);
+      setFfmpegMessage(result.error ?? "Could not start the audio engine download");
+    }
+  };
+
+  const saveSttKey = async () => {
+    setBusy("stt-key");
+    const result = await bridge.set_stt_api_key(draft.stt_provider, sttKeyInput);
+    setBusy(null);
+    if (result.ok && result.data) {
+      setSttStatuses(result.data.stt_key_statuses);
+      onSaved(result.data.config, result.data.stt_readiness);
+      setSttKeyInput("");
+      setSttEnteringKey(false);
+      setSttClearConfirm(false);
+      setSttTestResult(null);
+      onToast("STT API key saved securely");
+    } else {
+      onToast(result.error ?? "Could not save the STT key");
+    }
+  };
+
+  const clearSttKey = async () => {
+    if (!sttClearConfirm) {
+      setSttClearConfirm(true);
+      return;
+    }
+    setBusy("stt-key");
+    const result = await bridge.clear_stt_api_key(draft.stt_provider);
+    setBusy(null);
+    setSttClearConfirm(false);
+    if (result.ok && result.data) {
+      setSttStatuses(result.data.stt_key_statuses);
+      onSaved(result.data.config, result.data.stt_readiness);
+      setSttTestResult(null);
+      onToast("STT API key cleared");
+    } else {
+      onToast(result.error ?? "Could not clear the STT key");
+    }
+  };
+
+  const testStt = async () => {
+    setSttTestBusy(true);
+    setSttTestResult(null);
+    const result = await bridge.test_stt_connection(draft.stt_provider);
+    setSttTestBusy(false);
+    if (result.ok && result.data) {
+      setSttTestResult({ ok: result.data.ok, message: result.data.message });
+    } else {
+      setSttTestResult({ ok: false, message: result.error ?? "Connection test failed" });
+    }
   };
 
   return (
@@ -1022,6 +1243,256 @@ export function SettingsModal({
               <div className="space-y-4">
                 <div>
                   <h3 className="text-[14px] font-semibold text-ink">Transcription & archive</h3>
+                  <p className="mt-1 text-[12px] text-muted">Cloud speech-to-text for meetings and local media; captions and the archive stay below.</p>
+                </div>
+                <div className="rounded-lg border border-subtle bg-input p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Mic className="h-3.5 w-3.5 shrink-0 text-accent" />
+                    <div className="text-[12px] font-medium text-secondary">Cloud speech-to-text (STT)</div>
+                    {sttKeyBadge(sttInfo)}
+                  </div>
+                  <p className="mt-1 max-w-[520px] text-[11px] leading-relaxed text-muted">{sttMeta.subtitle}</p>
+
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    <label className="block">
+                      <span className="mb-1 block text-[12px] font-medium text-secondary">Provider</span>
+                      <Select
+                        value={draft.stt_provider}
+                        onChange={(value) => {
+                          setDraft((current) => ({ ...current, stt_provider: value as SttProvider }));
+                          setSttKeyInput("");
+                          setSttEnteringKey(false);
+                          setSttClearConfirm(false);
+                          setSttTestResult(null);
+                        }}
+                      >
+                        {STT_PROVIDERS.map((provider) => (
+                          <option key={provider.id} value={provider.id}>{provider.label}</option>
+                        ))}
+                      </Select>
+                    </label>
+                    <label className="block">
+                      <span className="mb-1 block text-[12px] font-medium text-secondary">Language mode</span>
+                      <Select
+                        value={draft.stt_language}
+                        onChange={(value) =>
+                          setDraft((current) => ({ ...current, stt_language: value as SttLanguage }))
+                        }
+                      >
+                        {STT_LANGUAGES.map((language) => (
+                          <option key={language.id} value={language.id}>{language.label}</option>
+                        ))}
+                      </Select>
+                    </label>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    <label className="block">
+                      <span className="mb-1 block text-[12px] font-medium text-secondary">Model override</span>
+                      <input
+                        className={`${inputClass} font-mono`}
+                        value={draft.stt_model}
+                        onChange={(event) =>
+                          setDraft((current) => ({ ...current, stt_model: event.target.value }))
+                        }
+                        placeholder={`Provider default (${sttMeta.defaultModel})`}
+                      />
+                    </label>
+                    {draft.stt_provider === "speechmatics" ? (
+                      <label className="block">
+                        <span className="mb-1 block text-[12px] font-medium text-secondary">Region</span>
+                        <Select
+                          value={draft.stt_speechmatics_region}
+                          onChange={(value) =>
+                            setDraft((current) => ({
+                              ...current,
+                              stt_speechmatics_region: value as SttRegion,
+                            }))
+                          }
+                        >
+                          {STT_REGIONS.map((region) => (
+                            <option key={region.id} value={region.id}>{region.label}</option>
+                          ))}
+                        </Select>
+                      </label>
+                    ) : (
+                      <label className="block">
+                        <span className="mb-1 block text-[12px] font-medium text-secondary">Chunk size (minutes)</span>
+                        <input
+                          className={`${inputClass} max-w-[140px] font-mono`}
+                          type="number"
+                          min={5}
+                          max={45}
+                          value={draft.stt_chunk_minutes}
+                          onChange={(event) =>
+                            setDraft((current) => ({
+                              ...current,
+                              stt_chunk_minutes: Number.parseInt(event.target.value, 10) || 25,
+                            }))
+                          }
+                        />
+                      </label>
+                    )}
+                  </div>
+
+                  {draft.stt_provider === "speechmatics" ? (
+                    <label className="mt-3 block max-w-[180px]">
+                      <span className="mb-1 block text-[12px] font-medium text-secondary">Chunk size (minutes)</span>
+                      <input
+                        className={`${inputClass} font-mono`}
+                        type="number"
+                        min={5}
+                        max={45}
+                        value={draft.stt_chunk_minutes}
+                        onChange={(event) =>
+                          setDraft((current) => ({
+                            ...current,
+                            stt_chunk_minutes: Number.parseInt(event.target.value, 10) || 25,
+                          }))
+                        }
+                      />
+                    </label>
+                  ) : null}
+
+                  <div className="mt-3 grid grid-cols-2 gap-3 rounded-lg border border-subtle bg-surface/50 p-3">
+                    <Toggle
+                      checked={draft.stt_diarize}
+                      onChange={(value) => setDraft((current) => ({ ...current, stt_diarize: value }))}
+                      label="Speaker diarization"
+                      hint="Label speaker turns consistently across chunks."
+                    />
+                    <Toggle
+                      checked={draft.stt_delete_temp_audio}
+                      onChange={(value) =>
+                        setDraft((current) => ({ ...current, stt_delete_temp_audio: value }))
+                      }
+                      label="Auto-delete temp audio"
+                      hint="Completed runs remove voice chunks; partial runs keep them for resume."
+                    />
+                    {draft.stt_provider === "gemini" ? (
+                      <div className="col-span-2 border-t border-subtle pt-3">
+                        <Toggle
+                          checked={draft.stt_reuse_gemini_ai_key}
+                          onChange={(value) =>
+                            setDraft((current) => ({ ...current, stt_reuse_gemini_ai_key: value }))
+                          }
+                          label="Reuse the Gemini AI key when no dedicated STT key is set"
+                          hint="Uses an existing Gemini Provider Profile key from the DPAPI vault."
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="mt-3 rounded-lg border border-subtle bg-surface/50 p-3">
+                    <Toggle
+                      checked={draft.auto_transcribe_no_caption}
+                      onChange={(value) =>
+                        setDraft((current) => ({
+                          ...current,
+                          auto_transcribe_no_caption: value,
+                        }))
+                      }
+                      label="Auto-transcribe YouTube videos without captions"
+                      hint="Falls back to the active STT provider when no caption track exists; videos with captions keep the fast caption path."
+                    />
+                  </div>
+
+                  <div className="mt-3 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[12px] font-medium text-secondary">API key</span>
+                      {sttInfo?.status === "configured" ? (
+                        <Badge tone="success">
+                          Configured{sttInfo.hint ? ` · ${sttInfo.hint}` : ""}
+                        </Badge>
+                      ) : null}
+                      {sttInfo?.status === "reusing_ai_profile" ? (
+                        <Badge tone="accent">
+                          Reusing Gemini AI key{sttInfo.hint ? ` · ${sttInfo.hint}` : ""}
+                        </Badge>
+                      ) : null}
+                      {sttInfo?.status === "locked_other_pc" ? (
+                        <Badge tone="danger">Locked to another PC</Badge>
+                      ) : null}
+                    </div>
+                    {sttInfo?.status === "locked_other_pc" ? (
+                      <div className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[11.5px] leading-relaxed text-warning">
+                        This key was encrypted for another Windows PC/user (DPAPI), so it cannot be
+                        read here. Paste the key again to re-activate it.
+                      </div>
+                    ) : null}
+                    {sttEnteringKey || !sttInfo || sttInfo.status === "missing" ? (
+                      <div className="flex gap-2">
+                        <input
+                          className={inputClass}
+                          type="password"
+                          autoComplete="off"
+                          value={sttKeyInput}
+                          onChange={(event) => setSttKeyInput(event.target.value)}
+                          placeholder="Paste STT API key…"
+                        />
+                        <Button
+                          size="sm"
+                          busy={busy === "stt-key"}
+                          disabled={!sttKeyInput.trim()}
+                          icon={<KeyRound className="h-3.5 w-3.5 shrink-0" />}
+                          onClick={() => void saveSttKey()}
+                        >
+                          Save Key
+                        </Button>
+                        {sttEnteringKey ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setSttEnteringKey(false);
+                              setSttKeyInput("");
+                            }}
+                          >
+                            Cancel
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button size="sm" variant="ghost" onClick={() => setSttEnteringKey(true)}>
+                          Replace
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant={sttClearConfirm ? "danger" : "ghost"}
+                          busy={busy === "stt-key"}
+                          onClick={() => void clearSttKey()}
+                        >
+                          {sttClearConfirm ? "Confirm clear key" : "Clear"}
+                        </Button>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="border border-subtle"
+                        busy={sttTestBusy}
+                        onClick={() => void testStt()}
+                      >
+                        Test Connection
+                      </Button>
+                      {sttTestResult ? (
+                        <span role="status" aria-live="polite">
+                          <Badge tone={sttTestResult.ok ? "success" : "warning"}>
+                            {sttTestResult.ok ? "✓" : "×"} {sttTestResult.message}
+                          </Badge>
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="text-[11px] text-muted">
+                      Keys are encrypted at rest with Windows DPAPI and can never be viewed again —
+                      Replace or Clear only. A locked key is never sent to the frontend.
+                    </p>
+                  </div>
+                </div>
+                <div>
+                  <h4 className="text-[13px] font-semibold text-ink">Captions & archive</h4>
                   <p className="mt-1 text-[12px] text-muted">Sequential fetching, hard cap 10, native-language captions only.</p>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -1209,6 +1680,43 @@ export function SettingsModal({
                     </Button>
                   </div>
                   {updateStatus ? <div className="mt-2 text-[11.5px] text-muted">{updateStatus}</div> : null}
+                </div>
+                <div className="rounded-lg border border-subtle bg-input p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="text-[12px] font-medium text-secondary">Audio Engine (ffmpeg)</div>
+                        {ffmpegBadge(ffmpeg)}
+                      </div>
+                      <div className="mt-0.5 font-mono text-[13px] text-ink tabular-nums">
+                        {ffmpeg
+                          ? ffmpeg.available
+                            ? `ffmpeg ${ffmpeg.version || "unknown"}`
+                            : "ffmpeg not found"
+                          : "Checking…"}
+                      </div>
+                      <p className="mt-1 max-w-[430px] text-[11px] leading-relaxed text-muted">
+                        {ffmpeg?.available
+                          ? ffmpeg.path
+                          : "On-demand sidecar for meeting and local media transcription. Installs into bin/ and is never bundled in the portable ZIP."}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="shrink-0 whitespace-nowrap"
+                      busy={busy === "ffmpeg"}
+                      disabled={ffmpeg ? !ffmpeg.can_install : false}
+                      icon={<Download className="h-3.5 w-3.5 shrink-0" />}
+                      onClick={() => void installFfmpeg()}
+                    >
+                      {ffmpeg?.available ? "Reinstall" : "Download Audio Engine"}
+                    </Button>
+                  </div>
+                  {ffmpegMessage ? (
+                    <div role="status" aria-live="polite" className="mt-2 text-[11.5px] text-muted">
+                      {ffmpegMessage}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="rounded-lg border border-subtle bg-input p-3">
                   <div className="flex items-start justify-between gap-3">

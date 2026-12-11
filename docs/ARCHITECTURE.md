@@ -1,8 +1,10 @@
-# ARCHITECTURE — YTTranscript v1.7.0
+# ARCHITECTURE - YTTranscript (v1.8.0 released; Phase A complete)
 
-**Status:** v1.7.0 architecture, released on `main` (annotated tag `v1.7.0`). Forward plan lives in
-[`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage history in
-[`PROGRESS.md`](PROGRESS.md).
+**Status:** v1.8.0 released on `main` (annotated tag `v1.8.0`, 2026-12-12;
+version bumped, portable ZIP built/audited, clean-room frozen smoke PASS).
+v1.7.0 is the previous release. Forward plan lives in
+[`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage
+history in [`PROGRESS.md`](PROGRESS.md).
 
 ---
 
@@ -13,10 +15,11 @@ YTTranscript.exe (PyInstaller onedir)
 ├── src/main.py            entry point → web_app.run(argv)
 ├── src/web_app.py         PyWebView window, loopback static server, smoke probe
 ├── src/ui_bridge.py       UiBridge — every JS ↔ Python call
-├── src/*.py               pure-Python backend (no Node, no browser, no ffmpeg)
+├── src/*.py               pure-Python backend (no Node, no browser; ffmpeg is optional)
 ├── _internal/frontend/dist   built React Studio (offline, no CDN)
 ├── assets/fonts/*.ttf     Host Grotesk, Carlito ×4, JetBrains Mono
 ├── bin/yt-dlp.exe         external, swappable engine
+├── bin/ffmpeg.exe         OPTIONAL on-demand audio sidecar (ADR 0011, never bundled)
 └── data/ Output/          portable writable state (never %APPDATA%, never the registry)
 ```
 
@@ -38,7 +41,7 @@ YTTranscript.exe (PyInstaller onedir)
 | `src/web_app.py` | Window creation, loopback static server for `frontend/dist`, WebView2 profile at `data/webview/`, `--smoke` / `--dev-url` probes |
 | `src/ui_bridge.py` | The whole public API surface (see §6), job spawning, stage/event emission |
 | `src/config_manager.py` | `app_root()`, config schema + normalisation, `atomic_write_text`, archive, prompt/archive paths, temp cleanup |
-| `src/orchestration.py` | `JobController` single-job lock, cooldown windows, `run_post_download_ai` |
+| `src/orchestration.py` | `JobController` single-job lock, cooldown windows, `run_post_download_ai`; **v1.8.0 Stage 3:** `transcribe_video_fallback`, `transcribe_media_source`, `run_media_pipeline` |
 | `src/error_log.py` / `src/secret_safety.py` | Lazy, scrubbed `error.log`; API-key redaction used by every logger |
 
 ### Ingestion
@@ -46,6 +49,9 @@ YTTranscript.exe (PyInstaller onedir)
 | Module | Responsibility |
 |---|---|
 | `src/ytdlp_engine.py` | URL/playlist parsing, metadata, caption-track selection (manual → original automatic), `yt-dlp` invocation with anti-429 flags |
+| `src/audio_engine.py` | **v1.8.0 Stage 1 (ADR 0011):** on-demand `bin/ffmpeg.exe` sidecar (portable-first, PATH fallback, mirror download, ZipSlip guard, atomic replace), `ffmpeg -i` duration parsing (no ffprobe), voice-only mono 16 kHz extraction, long-meeting chunk splitting with exact offsets, temp-workspace cleanup |
+| `src/stt_engine.py` | **v1.8.0 Stage 2 (ADR 0011):** four pure-REST cloud STT adapters (Gemini inline/Files API/direct YouTube, Speechmatics batch v2, Deepgram nova-3 with utterance merging, AssemblyAI universal-2), uniform timestamped speaker segments/markdown, `Retry-After`/5xx backoff, inter-chunk throttle, atomic per-chunk checkpoints with resume, cheap connection probes; **Stage 3:** boundary exact-value error scrubbing + nova-3 `language_hint` |
+| `src/meeting_intake.py` | **v1.8.0 Stage 3 (ADR 0011 §5-§6):** media validation (10 extensions), title/mode resolution, `Output/_Meetings/` + `Output/_LocalMedia/` routing, ffmpeg-aware audio preparation with native passthrough, STT transcript renderer with metadata frontmatter |
 | `src/caption_parser.py` | json3/VTT parsing, non-speech stripping, chapter buckets, paragraph assembly, `[MM:SS]` helpers |
 | `src/exporters.py` | Transcript/summary path building (`_fitted_path`), Markdown rendering, thumbnail download, atomic `write_all`, `save_flowchart_svgs` |
 
@@ -53,11 +59,11 @@ YTTranscript.exe (PyInstaller onedir)
 
 | Module | Responsibility |
 |---|---|
-| `src/prompt_manager.py` | Six built-in presets (`BUILTIN_PROMPTS_VERSION = 7`), edit/reset/persist `data/prompts.json`, `is_flowchart_preset` |
-| `src/summarizer.py` | AI summary engine (language retry, Map-Reduce, **two-stage visual planner**, flowchart JSON retry); routes every call through the provider seam |
+| `src/prompt_manager.py` | Seven built-in presets (`BUILTIN_PROMPTS_VERSION = 8`), including **`meeting_mom`** (MoM + PIC/Deadline action table); edit/reset/persist `data/prompts.json`; participant normalization + prompt context |
+| `src/summarizer.py` | AI summary engine (language retry, Map-Reduce, **two-stage visual planner**, flowchart JSON retry); routes every call through the provider seam; **Stage 3:** participant context + media-aware summary targets (`<Title>_<preset>.md`) |
 | `src/ai_providers.py` | **ADR 0009 multi-provider seam:** `ResolvedProviderConfig` snapshot + native HTTP for `openai_compatible`, `anthropic` (`x-api-key`, `anthropic-version`) and `gemini` (`x-goog-api-key` header, never `?key=`), with the legacy retry/timeout/scrub policy. `summarizer._chat_completion` is the choke point (tests patch it) and delegates here |
 | `src/secret_vault.py` | **ADR 0009 DPAPI vault:** `data/secrets.dat` (JSON wrapper, atomic write); `crypt32.CryptProtectData` via `ctypes` (`CRYPTPROTECT_UI_FORBIDDEN`); hint stored outside ciphertext; statuses `configured`/`missing`/`locked_other_pc`; injectable cipher backend for tests |
-| `src/library_index.py` | Read-only library scan, document reads with output-root validation, thumbnail data URLs |
+| `src/library_index.py` | Read-only library scan (channel folders plus `_Meetings`/`_LocalMedia` event groups), document reads with output-root validation, thumbnail data URLs |
 
 ### Editorial diagram engine (v1.4.0)
 
@@ -92,7 +98,7 @@ YTTranscript.exe (PyInstaller onedir)
 | Path | Responsibility |
 |---|---|
 | `App.tsx` | Shell, theme, view routing, event subscription |
-| `views/NewBatch.tsx`, `views/LivePipeline.tsx`, `views/ManualSummarize.tsx`, `views/Watchlist.tsx`, `views/DocumentStudio.tsx`, `views/SettingsModal.tsx` | The six Studio surfaces (Watchlist added in v1.7.0 Stage 3) |
+| `views/NewBatch.tsx`, `views/LivePipeline.tsx`, `views/ManualSummarize.tsx`, `views/Watchlist.tsx`, `views/MeetingsMedia.tsx`, `views/DocumentStudio.tsx`, `views/SettingsModal.tsx` | The seven Studio surfaces (Meetings & Media added in v1.8.0 Stage 3) |
 | `components/MarkdownView.tsx` | Markdown renderer; routes `language-yt-flowchart-json` and `language-mermaid`; strips hybrid chrome |
 | `components/MermaidDiagram.tsx` | Editorial-first viewer: asks the bridge, falls back to bundled Mermaid (`mermaid@^11`) |
 | `components/FlowchartDiagram.tsx` | Dedicated `yt-flowchart-json` viewer |
@@ -215,6 +221,9 @@ fallback) only when the block is unsupported or malformed.
 | Exports (v1.7.0) | `pick_obsidian_vault_dir`, `export_summary_to_obsidian`, `set_notion_token`, `clear_notion_token`, `test_notion_connection`, `export_summary_to_notion` (exports synchronous under the `summary` job lock, returning the vault path / Notion page URL in `data`) |
 | Shell / OS | `open_output_folder`, `open_result_folder`, `open_archive_file`, `open_path`, `reveal_in_explorer`, `open_external_url`, `read_clipboard`, `pick_url_txt_file`, `pick_cookies_file`, `pick_transcript_files`, `pick_transcript_folder` |
 | Maintenance | `update_ytdlp`, `clear_archive`, `emit`, `set_window`, `shutdown` |
+| Audio engine (v1.8.0) | `get_ffmpeg_status`, `install_ffmpeg` (runs under the same `"update"` engine lock as `update_ytdlp`; status also rides `get_bootstrap()` as `ffmpeg_status`) |
+| Cloud STT (v1.8.0) | `set_stt_api_key`, `clear_stt_api_key`, `test_stt_connection` (write-only; `stt_key_statuses` + STT config ride `get_bootstrap()`/`save_settings`) |
+| Meetings & media (v1.8.0) | `pick_media_file` (native `OPEN_DIALOG`), `start_media_job(payload)` under the `"media"` single-job lock; progress rides `job_state` with `job:"media"` and the `extracting_audio → transcribing → saving_transcript → summarizing → exporting_*` stages |
 | App updates (v1.7.0) | `check_app_update`, `dismiss_app_update` (`open_external_url` is hardened: http(s) only, no embedded credentials/whitespace) |
 | Watchlist (v1.7.0) | `list_watchlist`, `add_watch_item`, `update_watch_item`, `delete_watch_item`, `dismiss_watch_videos`, `sync_watchlist(item_id?)` (sync synchronous under the `sync` job lock; state also rides `get_bootstrap()` as `watchlist`/`watchlist_new_count`) |
 
@@ -228,11 +237,12 @@ writing.
 
 - **Offline UI:** zero CDN fonts/scripts/styles; Mermaid, fonts and assets are bundled.
 - **Portable storage:** no `%APPDATA%`, `LocalAppData`, `ProgramData` or registry writes.
-- **Secret safety:** API keys and bearer tokens never reach logs, events, `job_state` or `error.log`.
+- **Secret safety:** API keys and bearer tokens never reach logs, events, `job_state` or `error.log`. STT keys live only in the DPAPI vault under `stt:<provider>`; payloads expose status + 4-char hint + `reused_from_ai` only, and Gemini can transparently reuse a configured AI-profile key.
+- **STT checkpoints:** per-chunk progress lives in `data/stt_checkpoints/` (gitignored, ZIP-excluded), contains no credentials, is written atomically after every chunk, survives partial failures, is skipped on resume and deleted on completion.
 - **Write-only credentials (ADR 0009):** keys live only in the DPAPI vault (`data/secrets.dat`, gitignored, excluded from the ZIP); `data/config.json` (schema v2) holds non-secret Provider Profiles (`ai_profiles`, `ai_active_profile_id`, `ai_active_model`) and Saved/Recent Models only. `get_bootstrap`/`save_settings` return `api_key_status` + `api_key_hint` (`sk-p••••`), never a raw key; there is no Show/Hide for a saved key. Moving the folder to another PC keeps all profiles/history and flags keys `locked_other_pc` for re-entry. The v1.7.0 Notion Integration Token follows the identical contract under the vault entry `integration:notion`: `config.json`/`save_config`/`save_settings` strip any stray token field, payloads carry only `notion_token_status`/`notion_token_hint` (blank hint unless `configured`), there is no Show/Hide, and `ntn_`/`secret_` shapes are scrubbed by `secret_safety.TOKEN_RE` plus the active-secret cache in `UiBridge._scrub` and `orchestration.scrub`.
 - **Single job:** one `JobController` lock across downloads, summaries, PDF/HTML export, transcription, sync and `yt-dlp` updates.
 - **Anti-429:** sequential processing, 10-video cap, archive skip, `--sleep-requests 1.5 --sleep-subtitles 5`, randomized 45–75 s cooldown, halt-and-notify on 429.
-- **Pure-Python export:** no `ffmpeg`, Node, Deno, Playwright or browser at runtime.
+- **Pure-Python export:** no Node, Deno, Playwright or browser at runtime; `ffmpeg.exe` is an **optional on-demand audio sidecar only** (ADR 0011), never used by HTML/PDF rendering and never bundled in the portable ZIP.
 - **Editorial SVG invariants:** no `<script>`, `<foreignObject>`, `<marker>` or `dominant-baseline`; explicit polygon arrowheads; numeric baselines; one accent per diagram; valid XML; 0 raster images through MuPDF; natural width ≤ 840 px.
 
 ---
@@ -412,3 +422,214 @@ writing.
   **Mark as Seen** dismisses without downloading. `get_bootstrap()` carries
   `watchlist` + `watchlist_new_count` so the Rail badge is correct at
   startup; the full mock bridge (`?demo=watchlist`) mirrors every method.
+
+---
+
+## 13. Audio engine: on-demand ffmpeg sidecar & voice preprocessor (ADR 0011, v1.8.0 Stage 1)
+
+Stage 1 is isolated from Cloud STT and meeting UI: it only guarantees that the
+app can acquire a portable ffmpeg and turn any supported media into compact
+voice audio for later transcription.
+
+- **Resolution:** `audio_engine.locate_ffmpeg()` checks the portable
+  `bin/ffmpeg.exe` **first** and only then falls back to `shutil.which("ffmpeg")`.
+  `get_ffmpeg_status()` returns
+  `{available, source: bundled_sidecar | system_path | missing, path, version,
+  can_install}`; the version is parsed from the `ffmpeg -version` banner.
+  `get_bootstrap()` carries the same payload as `ffmpeg_status`.
+- **On-demand install:** `install_ffmpeg_sidecar(progress_cb)` streams an
+  official static Windows build (BtbN GitHub release primary, gyan.dev
+  essentials mirror fallback), enforces HTTP/rate-limit and size limits,
+  `ZipFile.testzip()`-verifies the archive, rejects absolute/`..`/drive/NUL/
+  symlink entries (ZipSlip guard), accepts only `.../bin/ffmpeg.exe`, checks
+  the PE (`MZ`) magic, then writes `bin/ffmpeg.exe.tmp` and `os.replace()`s it
+  atomically. The staging ZIP/folder is always removed and a failed install
+  never replaces an existing binary.
+- **Voice preprocessing:** `extract_voice_audio()` runs
+  `-vn -map_metadata -1 -ac 1 -ar 16000 -b:a 32k` to a mono 16 kHz MP3
+  (~14 MB/hour) and returns `AudioAsset(path, duration_sec, size_bytes,
+  mime_type)`. Duration comes from parsing the `Duration:` line on
+  `ffmpeg -i` stderr, so **`ffprobe.exe` is not needed**.
+- **Long meetings:** `split_audio_chunks()` returns one chunk for short audio
+  and otherwise uses the `segment` muxer (stream-copy first, re-encode
+  fallback), clearing stale `chunk_*.mp3` files first. Chunk limits are
+  25 min / 18 MB (whichever binds first, floor 60 s). Offsets are cumulative
+  measured chunk durations, giving Stage 2 the exact `start_sec` needed for
+  timestamp stitching. `create_audio_workdir()`/`cleanup_audio_workdir()` keep
+  temporary audio under `data/audio_tmp` (or the system temp root) and refuse
+  to delete anything outside those roots.
+- **Bridge/UI:** `get_ffmpeg_status()` and `install_ffmpeg()`; the installer
+  runs on a worker thread under the existing `"update"` engine lock (so it can
+  never collide with downloads, summaries, sync or a yt-dlp update), emits
+  `audio-engine` log/job events, and finishes with `ffmpeg_status`. Settings →
+  Engine renders an **Audio Engine (ffmpeg)** card beside yt-dlp/App Updates
+  with an `Installed | System PATH | Not Installed` badge, version/path, a
+  download/reinstall button and live progress; the full mock bridge mirrors it.
+- **Packaging/git safety:** `bin/ffmpeg.exe`, `bin/ffprobe.exe`,
+  `data/audio_tmp/` and `data/stt_checkpoints/` are gitignored and explicitly
+  forbidden/audited by `scripts/package_portable.py`, so the portable ZIP stays
+  at the v1.8.0 ~77 MB size.
+- **Verification:** 571/571 backend tests (531 + 40 new), `py_compile` OK,
+  frontend typecheck/build PASS, real smoke `mode:"real", ready:true,
+  errors:[]`, no `error.log`. A real BtbN install followed by a 150 s
+  video → 600,561 B voice MP3 → 3 chunks (`0.0 / 59.98 / 119.99`, durations
+  summing to 150.0) was verified locally. No version bump, tag or push.
+
+---
+
+## 14. Cloud STT engine, DPAPI STT vault & checkpointing (ADR 0011, v1.8.0 Stage 2)
+
+Stage 2 is engine-only: it turns one voice chunk into speaker-labelled segments
+and makes long meetings resumable, but does **not** wire meeting intake or the
+YouTube no-caption pipeline (Stage 3).
+
+- **Config:** eight additive schema-v2 keys — `stt_provider` (`gemini` default),
+  `stt_model` (`""` = provider default; validated against `[A-Za-z0-9._:-]`),
+  `stt_language` (`id_en` default, `id`, `en`, `auto`), `stt_diarize`,
+  `stt_speechmatics_region` (`eu1` default, `us1`, `au1`), `stt_chunk_minutes`
+  (5–45, default 25), `stt_reuse_gemini_ai_key`, `stt_delete_temp_audio`.
+  Schema stays v2: 30 → 38 keys; `get_bootstrap()` safe config is 40 fields.
+  Any `stt_api_key`/`stt_*_api_key` in a loaded or saved config is dropped
+  with a warning and never serialized.
+- **Write-only keys:** `stt:gemini`, `stt:speechmatics`, `stt:deepgram`,
+  `stt:assemblyai` in `data/secrets.dat` (DPAPI). `stt_key_statuses()` returns
+  `{status, hint, reused_from_ai}` with statuses
+  `configured | missing | locked_other_pc | reusing_ai_profile`. The bridge
+  never receives a plaintext key. When Gemini has no dedicated key and
+  `stt_reuse_gemini_ai_key` is on, `resolve_stt_key()` transparently uses a
+  configured Gemini AI Provider Profile key from the same vault; locked keys
+  are never silently bypassed.
+- **Adapters (`src/stt_engine.py`, pure REST):**
+  - **Gemini:** `gemini-3.8-flash`, one 404 fallback to `gemini-2.5-flash`;
+    ≤10 MB inline `inlineData`, larger files through the Files API
+    (`multipart/related` upload → poll `ACTIVE` → `generateContent` →
+    `DELETE in finally`); direct public YouTube URLs via
+    `fileData.fileUri` (`transcribe_youtube_url_gemini`, host-allowlisted).
+  - **Speechmatics:** batch v2 `enhanced`, `diarization: speaker`, region
+    `eu1|us1|au1`, multipart `data_file` + `config`, poll, `json-v2`
+    word/punctuation → speaker-turn grouping.
+  - **Deepgram:** `nova-3`, `diarize=true&smart_format=true&utterances=true`,
+    `language=multi` for `id_en`/`auto`, same-speaker utterances merged within
+    1.2 s (eliminates 1–2-word fragmentation).
+  - **AssemblyAI:** raw upload → `/v2/transcript` with
+    `speech_models:["universal-2"]`, `speaker_labels`, `language_code`
+    (or `language_detection` for `auto`), poll → utterance normalization.
+- **Uniform output:** `TranscriptSegment(start_sec, end_sec, speaker, text)` and
+  `SttResult(provider, model, segments, markdown, duration_sec,
+  chunks_completed, chunks_total, partial, checkpoint_path, warnings)`.
+  Speakers normalize to `Speaker N` (`S1`, `Speaker A`, `0`, …); markdown is
+  `[MM:SS] **[Speaker N]**: text` (`HH:MM:SS` for hour-long starts). Chunk-local
+  timestamps shift by the measured `AudioChunk.start_sec`.
+- **Resilience:** `_request_with_retry` honors numeric and HTTP-date
+  `Retry-After`, backs off exponentially on 429/5xx/network, fails 401/403
+  immediately, and bounds every retry. Chunks run sequentially with a 3 s
+  polite inter-chunk delay. After each successful chunk, an atomic checkpoint
+  (`data/stt_checkpoints/<fingerprint>.json`, no credentials) records the
+  segments and offsets. A failed chunk keeps the checkpoint and returns a
+  `partial` result (or raises `SttPartialError` with `.result` when
+  `allow_partial=False`); a re-run skips completed chunks and deletes the
+  checkpoint only after all chunks finish. `transcribe_audio()` adds
+  split → transcribe → cleanup and keeps temp audio on partial runs for resume.
+- **Connection tester:** one cheap metadata GET per provider — Gemini
+  `/v1beta/models`, Speechmatics `/v2/jobs?limit=1`, Deepgram `/v1/projects`,
+  AssemblyAI `/v2/transcript?limit=1`; zero audio cost and every error is
+  scrubbed.
+- **Bridge/UI:** `stt_key_statuses` in `get_bootstrap()`, plus
+  `set_stt_api_key`, `clear_stt_api_key`, `test_stt_connection`. Settings →
+  Transcription renders the STT card (provider roles, language mode, model,
+  region, chunk size, diarization, temp-audio deletion, Gemini AI-key reuse,
+  write-only Replace/Clear key control and Test Connection). The offline mock
+  bridge mirrors every method (`?demo=stt`).
+- **Verification:** 613/613 backend tests (571 + 42 new), `py_compile` OK,
+  frontend typecheck/build PASS, real smoke `mode:"real", ready:true,
+  version:"1.7.0", configKeys:40, errors:[]`, no `error.log`, no
+  `data/stt_checkpoints/` at bootstrap; Dark + Light visual audit at
+  1280×820. No version bump, tag or push.
+
+---
+
+## 16. Stage 4 packaging & release readiness (v1.8.0)
+
+The Stage 4 gate adds the manual regression checklist, the Live QA fixes and the
+release artifacts:
+
+- **Snap-back fix:** `Settings → AI Provider` selection is seeded only on the
+  closed→open transition; config refreshes preserve the edited profile, and
+  `App.onSaved` merges only STT/ffmpeg status fields so the bootstrap config
+  identity stays stable.
+- **Manual QA:** [`MANUAL_QA_CHECKLIST.md`](MANUAL_QA_CHECKLIST.md) covers the
+  v1.7.0 baseline plus QA-1…QA-5 (picker/Deepgram, Meeting MoM, long-media
+  cancel/resume, no-caption dual path, concurrency lock) and the clean-room
+  portable smoke.
+- **Artifact invariants:** the ZIP excludes `bin/ffmpeg.exe`, `bin/ffprobe.exe`,
+  `data/audio_tmp/`, `data/stt_checkpoints/`, `config.json`, `prompts.json`,
+  `secrets.dat`, `watchlist.json`, `archive.txt`, `error.log`, `docs/` and
+  non-empty `Output/`; `tests/` and `node_modules/` stay out. The v1.8.0 build
+  is 77,150,741 bytes (287 entries, SHA-256 `676bcf14…4fd8df64`) with
+  `audio_engine`, `stt_engine` and `meeting_intake` in the frozen archive.
+- **Release chain:** frontend build → PyInstaller (`YTTranscript.spec`) →
+  `scripts/package_portable.py` → clean-room frozen smoke (`version:"1.8.0"`,
+  `presets:7`, `configKeys:41`, `errors:[]`, no `error.log`) → merge/tag/push.
+  v1.8.0 was released on `main` with annotated tag `v1.8.0` on 2026-12-12.
+
+---
+
+## 15. Meeting / local-media intake & the no-caption fallback (ADR 0011, v1.8.0 Stage 3)
+
+Stage 3 connects the audio engine and the cloud STT adapters to the Library,
+without changing the YouTube caption path.
+
+- **Config:** `auto_transcribe_no_caption` (default `true`) joins the STT keys;
+  the safe bootstrap payload is now 41 fields (schema stays v2).
+- **YouTube fallback (`UiBridge._run_download`):** a video with a usable
+  caption track takes the unchanged `download_captions → parse → write_all`
+  path. Only `select_caption_track() is None` plus the toggle on enters
+  `orchestration.transcribe_video_fallback()`:
+  - **Path A:** Gemini + no cookies file → `transcribe_youtube_url_gemini`
+    (`fileData.fileUri`, zero download). Any `SttError` logs one `[WARN]` and
+    falls through.
+  - **Path B:** `ytdlp_engine.download_audio_only` (`-f bestaudio/best`,
+    anti-429 flags and cookies), voice extract + chunk, `transcribe_chunks`,
+    transcript save to `Output/<Channel>/Transcript/`, `append_archive`, then
+    the existing auto-summary and warn-only export hooks.
+  - A missing STT key skips the video with one actionable Settings →
+    Transcription warning. Finished runs delete the temp workspace
+    (`stt_delete_temp_audio`), partial runs keep it + the checkpoints.
+- **Local intake (`meeting_intake` + `orchestration.run_media_pipeline`):**
+  validate the file, resolve `meeting` vs `local_media`, route the event folder,
+  prepare audio (ffmpeg always extracts/chunks; without ffmpeg only a ≤18 MB
+  `.mp3`/`.m4a`/`.wav` passes through, otherwise Settings → Engine), transcribe,
+  save the transcript, optionally summarize, warn-only export. Progress order is
+  fixed and drives the media stepper.
+- **Output convention:** each event folder is a channel-shaped document group:
+
+  ```text
+  Output/_Meetings/<YYYY-MM-DD_Title>/
+  ├── Transcript/<Title>.md            # YAML: title/date/mode/participants/STT/duration
+  ├── Summary/<Title>_<preset>.md      # e.g. Weekly Sync_meeting_mom.md
+  └── assets/
+  ```
+
+  `library_index._document_groups` scans the event children, attaches summaries
+  by `<Title>_` prefix, and `exporters.discover_transcripts` accepts the deeper
+  `.../Transcript/*.md` layout. Documents with an empty `video_id`/`source_url`
+  export through HTML/PDF/Obsidian/Notion unchanged.
+- **Preset:** `meeting_mom` ("Minutes of Meeting (MoM)", tag `MoM`) with
+  Executive Summary, Key Takeaways, Key Decisions, an action-items table
+  (`Task | PIC / Owner | Deadline | Status/Notes`) and Open Questions & Risks.
+  `prompt_manager.normalize_participants` (≤12 names, ≤60 chars) and
+  `participant_context` instruct the model to map `[Speaker N]` only when the
+  dialogue supports it; the list also lives in the transcript frontmatter so a
+  later Studio re-summary reuses it.
+- **Frontend:** Rail → **Meetings & Media** (`views/MeetingsMedia.tsx`): mode
+  switch, native picker card, editable title, participants, preset, auto-summarize,
+  STT/ffmpeg readiness strip with Settings links, Transcribe & Summarize /
+  Transcribe Only. Live Pipeline has a five-stage media stepper; Settings →
+  Transcription exposes the no-caption toggle. Mock parity: `?demo=meetings`
+  and `?demo=meetingdoc`.
+- **Security:** adapter errors are re-wrapped with exact-value scrubbing at
+  `_transcribe_chunk` (Deepgram/Speechmatics/AssemblyAI keys match no token
+  pattern); Deepgram nova-3 + `id_en` sends repeated
+  `language_hint=id&language_hint=en` beside `language=multi`.
+- **Verification:** 672/672 backend tests (59 new), real smoke
+  `presets:7, configKeys:41, errors:[]`, no `error.log`; Dark + Light audits.

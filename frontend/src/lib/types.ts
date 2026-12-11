@@ -71,6 +71,57 @@ export type Config = {
   /** Write-only Notion token fields (v1.7.0 Stage 2): status/hint only, never the token. */
   notion_token_status?: AiApiKeyStatus;
   notion_token_hint?: string;
+  /** v1.8.0 Stage 2 cloud STT (ADR 0011): non-secret choices only. */
+  stt_provider: SttProvider;
+  stt_model: string;
+  stt_language: SttLanguage;
+  stt_diarize: boolean;
+  stt_speechmatics_region: SttRegion;
+  stt_chunk_minutes: number;
+  stt_reuse_gemini_ai_key: boolean;
+  stt_delete_temp_audio: boolean;
+  /** v1.8.0 Stage 3: transcribe YouTube videos that have no captions. */
+  auto_transcribe_no_caption: boolean;
+};
+
+export type SttProvider = "gemini" | "speechmatics" | "deepgram" | "assemblyai";
+export type SttLanguage = "id_en" | "id" | "en" | "auto";
+export type SttRegion = "eu1" | "us1" | "au1";
+export type SttKeyStatus = AiApiKeyStatus | "reusing_ai_profile";
+
+/** Write-only STT key metadata: status + masked hint only, never a raw key. */
+export type SttKeyInfo = {
+  status: SttKeyStatus;
+  hint: string;
+  reused_from_ai: boolean;
+};
+
+export type SttKeyStatuses = Record<SttProvider, SttKeyInfo>;
+
+/** Boolean-only readiness for the pre-flight UI. Never a key, hint or length. */
+export type SttReadiness = {
+  ready: boolean;
+  configured: boolean;
+  reused_from_ai: boolean;
+  locked: boolean;
+};
+
+export type SttReadinessMap = Record<SttProvider, SttReadiness>;
+
+export type SttKeyResult = {
+  provider: SttProvider;
+  stt_key_statuses: SttKeyStatuses;
+  stt_readiness: SttReadinessMap;
+  config: Config;
+};
+
+export type SttConnectionResult = {
+  ok: boolean;
+  message: string;
+  status_code: number | null;
+  provider: SttProvider;
+  api_key_status: SttKeyStatus;
+  reused_from_ai: boolean;
 };
 
 export type NotionParentType = "page" | "database";
@@ -130,6 +181,45 @@ export type AppUpdateResult = {
   message: string;
 };
 
+export type FfmpegSource = "bundled_sidecar" | "system_path" | "missing";
+
+/** Structured audio-engine status (mirrors `audio_engine.FfmpegStatus`). */
+export type FfmpegStatus = {
+  available: boolean;
+  source: FfmpegSource;
+  path: string;
+  version: string;
+  can_install: boolean;
+};
+
+/** v1.8.0 Stage 3 meeting / local-media intake. */
+export type MediaMode = "meeting" | "local_media";
+
+export type MediaFileInfo = {
+  path: string;
+  name: string;
+  ext: string;
+  size_bytes: number;
+  title: string;
+};
+
+export type MediaJobPayload = {
+  file_path: string;
+  mode: MediaMode;
+  title?: string;
+  participants?: string;
+  preset_id?: string;
+  auto_summarize?: boolean;
+  provider_profile_id?: string;
+};
+
+export type MediaJobResult = {
+  started: boolean;
+  title: string;
+  mode: MediaMode;
+  document_dir: string;
+};
+
 export type Preset = {
   id: string;
   name: string;
@@ -161,6 +251,9 @@ export type LibraryItem = {
 export type Bootstrap = {
   version: string;
   ytdlp_version: string;
+  ffmpeg_status?: FfmpegStatus;
+  stt_key_statuses?: SttKeyStatuses;
+  stt_readiness?: SttReadinessMap;
   config: Config;
   presets: Preset[];
   archive_count: number;
@@ -474,6 +567,14 @@ export type Bridge = {
   ): Promise<Envelope<WatchItemPayload>>;
   sync_watchlist(itemId?: string | null): Promise<Envelope<WatchSyncResult>>;
   update_ytdlp(): Promise<Envelope<{ started: boolean }>>;
+  get_ffmpeg_status(): Promise<Envelope<FfmpegStatus>>;
+  install_ffmpeg(): Promise<Envelope<{ started: boolean }>>;
+  /** Native OS file picker (PyWebView OPEN_DIALOG); null when cancelled. */
+  pick_media_file(): Promise<Envelope<MediaFileInfo | null>>;
+  start_media_job(payload: MediaJobPayload): Promise<Envelope<MediaJobResult>>;
+  set_stt_api_key(provider: SttProvider, apiKey: string): Promise<Envelope<SttKeyResult>>;
+  clear_stt_api_key(provider: SttProvider): Promise<Envelope<SttKeyResult>>;
+  test_stt_connection(provider: SttProvider): Promise<Envelope<SttConnectionResult>>;
   clear_archive(): Promise<Envelope<{ archive_count: number }>>;
   open_output_folder(): Promise<Envelope<{ path: string }>>;
   open_result_folder(path?: string): Promise<Envelope<{ path: string }>>;
@@ -492,5 +593,5 @@ export type Bridge = {
   readonly mode: "real" | "mock";
 };
 
-export type ViewId = "batch" | "pipeline" | "document" | "manual" | "watchlist";
+export type ViewId = "batch" | "pipeline" | "document" | "manual" | "watchlist" | "meetings";
 export type SettingsSection = "ai" | "transcription" | "presets" | "engine" | "exports";

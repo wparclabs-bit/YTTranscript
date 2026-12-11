@@ -21,13 +21,22 @@ APP_FOLDER_NAME = "YTTranscript"
 
 HARD_MAX_BATCH = 10
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
-AI_PRESET_IDS = ("exhaustive", "brief", "study", "sop", "flowchart", "custom")
+AI_PRESET_IDS = ("exhaustive", "brief", "study", "sop", "meeting_mom", "flowchart", "custom")
 AI_CHUNK_MIN = 8000
 AI_CHUNK_MAX = 120000
 
 CONFIG_SCHEMA_VERSION = 2
 PROVIDER_KINDS = ("openai_compatible", "anthropic", "gemini")
 AI_RECENT_MODELS_MAX = 20
+
+# v1.8.0 Stage 2 cloud STT (ADR 0011). Non-secret choices only; keys live in
+# the DPAPI vault under ``stt:<provider>``.
+STT_PROVIDERS = ("gemini", "speechmatics", "deepgram", "assemblyai")
+STT_LANGUAGES = ("id_en", "id", "en", "auto")
+STT_SPEECHMATICS_REGIONS = ("eu1", "us1", "au1")
+STT_CHUNK_MIN = 5
+STT_CHUNK_MAX = 45
+STT_DEFAULT_CHUNK_MINUTES = 25
 
 # Built-in Provider Profile quick-add templates (non-secret metadata only).
 # API keys for these profiles live in the DPAPI vault (data/secrets.dat),
@@ -136,6 +145,19 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "notion_parent_id": "",
     "notion_parent_type": "page",
     "notion_auto_export": False,
+    # v1.8.0 Stage 2 cloud STT (ADR 0011). Keys are NEVER stored here; they
+    # live write-only in the DPAPI vault (stt:<provider>).
+    "stt_provider": "gemini",
+    "stt_model": "",
+    "stt_language": "id_en",
+    "stt_diarize": True,
+    "stt_speechmatics_region": "eu1",
+    "stt_chunk_minutes": STT_DEFAULT_CHUNK_MINUTES,
+    "stt_reuse_gemini_ai_key": True,
+    "stt_delete_temp_audio": True,
+    # v1.8.0 Stage 3 (ADR 0011 §5): when a YouTube video has no usable caption
+    # track, fall back to cloud STT instead of skipping it.
+    "auto_transcribe_no_caption": True,
 }
 
 
@@ -423,7 +445,7 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
         config["max_batch_size"] = HARD_MAX_BATCH
         warnings.append(f"max_batch_size exceeded the hard cap of {HARD_MAX_BATCH}; clamped")
 
-    for key in ("use_archive", "strip_non_speech", "ai_auto_summarize", "ai_export_pdf", "ai_export_html", "ai_overwrite_existing", "app_update_check_on_startup", "obsidian_auto_export", "notion_auto_export"):
+    for key in ("use_archive", "strip_non_speech", "ai_auto_summarize", "ai_export_pdf", "ai_export_html", "ai_overwrite_existing", "app_update_check_on_startup", "obsidian_auto_export", "notion_auto_export", "stt_diarize", "stt_reuse_gemini_ai_key", "stt_delete_temp_audio", "auto_transcribe_no_caption"):
         value = config[key]
         if isinstance(value, bool):
             continue
@@ -632,6 +654,66 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
         config["ai_chunk_char_limit"] = AI_CHUNK_MAX
         warnings.append(f"ai_chunk_char_limit exceeded {AI_CHUNK_MAX}; clamped")
 
+    # --- v1.8.0 Stage 2 cloud STT settings (ADR 0011) -----------------------
+    # Non-secret choices only. A stray key field is dropped, never persisted.
+    stray_stt = sorted(
+        key for key in (raw if isinstance(raw, dict) else {})
+        if str(key) == "stt_api_key"
+        or (str(key).startswith("stt_") and str(key).endswith("_api_key"))
+    )
+    for key in stray_stt:
+        config.pop(key, None)
+    if stray_stt:
+        warnings.append(
+            "STT API keys are never stored in config.json; "
+            "use Settings -> Transcription (DPAPI vault)"
+        )
+
+    provider = str(config.get("stt_provider") or "").strip().lower()
+    if provider not in STT_PROVIDERS:
+        if provider:
+            warnings.append(
+                f"stt_provider was unknown; reset to {DEFAULT_CONFIG['stt_provider']}"
+            )
+        provider = DEFAULT_CONFIG["stt_provider"]
+    config["stt_provider"] = provider
+    config["stt_model"] = str(config.get("stt_model") or "").strip()
+    if config["stt_model"] and not re.fullmatch(r"[A-Za-z0-9._:-]{1,80}", config["stt_model"]):
+        config["stt_model"] = ""
+        warnings.append("stt_model was invalid; reset to the provider default")
+
+    language = str(config.get("stt_language") or "").strip().lower()
+    if language not in STT_LANGUAGES:
+        if language:
+            warnings.append(
+                f"stt_language was unknown; reset to {DEFAULT_CONFIG['stt_language']}"
+            )
+        language = DEFAULT_CONFIG["stt_language"]
+    config["stt_language"] = language
+
+    region = str(config.get("stt_speechmatics_region") or "").strip().lower()
+    if region not in STT_SPEECHMATICS_REGIONS:
+        if region:
+            warnings.append(
+                "stt_speechmatics_region was unknown; "
+                f"reset to {DEFAULT_CONFIG['stt_speechmatics_region']}"
+            )
+        region = DEFAULT_CONFIG["stt_speechmatics_region"]
+    config["stt_speechmatics_region"] = region
+
+    try:
+        minutes = int(config.get("stt_chunk_minutes"))
+    except (TypeError, ValueError):
+        minutes = DEFAULT_CONFIG["stt_chunk_minutes"]
+        warnings.append("stt_chunk_minutes was not a number; reset to default")
+    if minutes < STT_CHUNK_MIN:
+        minutes = STT_CHUNK_MIN
+        warnings.append(f"stt_chunk_minutes was below {STT_CHUNK_MIN}; clamped")
+    elif minutes > STT_CHUNK_MAX:
+        minutes = STT_CHUNK_MAX
+        warnings.append(f"stt_chunk_minutes exceeded {STT_CHUNK_MAX}; clamped")
+    config["stt_chunk_minutes"] = minutes
+
     return config, warnings
 
 
@@ -687,6 +769,10 @@ def save_config(config: dict[str, Any]) -> dict[str, Any]:
     # Defense in depth: Notion tokens must never be serialized to config.json.
     normalized.pop("notion_token", None)
     normalized.pop("notion_api_key", None)
+    # Defense in depth: STT API keys only ever live in the DPAPI vault.
+    for key in list(normalized):
+        if key == "stt_api_key" or (key.startswith("stt_") and key.endswith("_api_key")):
+            normalized.pop(key, None)
     if legacy_key.strip():
         try:
             import secret_vault

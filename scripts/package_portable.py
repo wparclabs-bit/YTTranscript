@@ -8,6 +8,9 @@ dist/YTTranscript-v1.8.1-Portable-win64.zip with a top-level YTTranscript/ folde
 The frozen v1.6.0/v1.5.1/v1.5.0/v1.4.0/v1.3.2/v1.3.1/v1.3.0/v1.2.1/v1.2/v1.1 ZIPs are never touched.
 On-demand audio sidecars (`bin/ffmpeg.exe`, `bin/ffprobe.exe`) and audio temp
 state (`data/audio_tmp/`, `data/stt_checkpoints/`) are never packaged (ADR 0011).
+The Phase B local whisper sidecar (`bin/whisper/`), its GGML models
+(`data/models/`, `*.gguf`, `ggml-*.bin`) are likewise user state and never
+packaged (ADR 0012).
 
 No user state ships: data/ and Output/ are created empty for local use and are
 omitted from the ZIP (the app regenerates them on first launch).
@@ -29,6 +32,8 @@ ARCHIVE = DIST / "YTTranscript-v1.8.1-Portable-win64.zip"
 FORBIDDEN_DIRS = {
     "src", "docs", ".taste-skill", "build", "__pycache__", "tests", "temp", "node_modules",
     "stt_checkpoints", "audio_tmp",
+    # Phase B local whisper user state (ADR 0012): sidecar + downloaded models.
+    "whisper", "models",
 }
 FORBIDDEN_FILES = {
     "config.json", "prompts.json", "error.log", "archive.txt", "secrets.dat", "watchlist.json",
@@ -80,6 +85,16 @@ def audit() -> None:
     assert not (PORTABLE / "data" / "stt_checkpoints").exists(), "STT checkpoints leaked"
     assert not (PORTABLE / "bin" / "ffmpeg.exe").exists(), "on-demand ffmpeg sidecar leaked"
     assert not (PORTABLE / "bin" / "ffprobe.exe").exists(), "on-demand ffprobe sidecar leaked"
+    assert not (PORTABLE / "bin" / "whisper").exists(), "local whisper sidecar leaked"
+    assert not (PORTABLE / "data" / "models").exists(), "whisper models leaked"
+    leaked_weights = sorted(
+        str(path.relative_to(PORTABLE))
+        for path in PORTABLE.rglob("*")
+        if path.is_file()
+        and (path.suffix == ".gguf"
+             or (path.name.startswith("ggml-") and path.name.endswith(".bin")))
+    )
+    assert not leaked_weights, f"whisper model weights present in package: {leaked_weights[:5]}"
     output_files = [
         str(path.relative_to(PORTABLE))
         for path in (PORTABLE / "Output").rglob("*") if path.is_file()
@@ -127,6 +142,7 @@ def audit_zip() -> None:
     forbidden_parts = (
         "/node_modules/", "/data/webview/", "/data/temp/", "/Output/",
         "/data/audio_tmp/", "/data/stt_checkpoints/",
+        "/bin/whisper/", "/data/models/",
     )
     assert not any(part in name for name in names for part in forbidden_parts), "forbidden path in ZIP"
     forbidden_names = {
@@ -136,6 +152,14 @@ def audit_zip() -> None:
     assert not any(name.rsplit("/", 1)[-1] in forbidden_names for name in names), "user state in ZIP"
     assert "YTTranscript/bin/ffmpeg.exe" not in names, "on-demand ffmpeg sidecar in ZIP"
     assert "YTTranscript/bin/ffprobe.exe" not in names, "on-demand ffprobe sidecar in ZIP"
+    assert "YTTranscript/bin/whisper/whisper-cli.exe" not in names, "local whisper sidecar in ZIP"
+    leaked_weights = [
+        name for name in names
+        if name.endswith(".gguf")
+        or (name.rsplit("/", 1)[-1].startswith("ggml-")
+            and name.rsplit("/", 1)[-1].endswith(".bin"))
+    ]
+    assert not leaked_weights, f"whisper model weights in ZIP: {leaked_weights[:5]}"
     stray_pyc = [name for name in names if name.endswith(".pyc") and "/_internal/" not in name]
     assert not stray_pyc, f"bytecode outside bundle in ZIP: {stray_pyc[:5]}"
 

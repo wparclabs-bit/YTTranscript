@@ -39,6 +39,7 @@ import stt_engine
 import summarizer
 import updater
 import watchlist_manager
+import whisper_local
 import ytdlp_engine as engine
 from caption_parser import build_paragraphs, parse_caption_file
 from config_manager import (
@@ -89,6 +90,8 @@ STAGE_LABELS = {
     "exporting_notion": "Exporting to Notion",
     "syncing_watchlist": "Checking watched sources",
     "installing_ffmpeg": "Installing audio engine",
+    "installing_whisper": "Installing local whisper engine",
+    "downloading_whisper_model": "Downloading whisper model",
     "cooldown": "Anti-429 cooldown",
     "done": "Done",
     "cancelled": "Cancelled",
@@ -1706,6 +1709,7 @@ class UiBridge:
         payload: dict[str, Any] = {
             "stt_key_statuses": stt_engine.stt_key_statuses(self.config),
             "stt_readiness": stt_engine.stt_readiness(self.config),
+            "whisper_status": whisper_local.whisper_status_payload(self.config),
             "config": self._safe_config(),
         }
         if provider:
@@ -1753,6 +1757,19 @@ class UiBridge:
             ).strip()
             provider = stt_engine.normalize_provider(provider)
             key, status, reused = stt_engine.resolve_stt_key(provider, self.config)
+            if provider in stt_engine.STT_KEYLESS_PROVIDERS:
+                result = stt_engine.test_stt_connection(
+                    provider, api_key="",
+                    model=str(self.config.get("stt_model") or ""),
+                )
+                return self._ok({
+                    "ok": bool(result.ok),
+                    "message": self._scrub(result.message),
+                    "status_code": result.status_code,
+                    "provider": provider,
+                    "api_key_status": status,
+                    "reused_from_ai": reused,
+                })
             if not key:
                 if status == "locked_other_pc":
                     message = (
@@ -2048,6 +2065,122 @@ class UiBridge:
         except Exception as exc:
             self._log("ERROR", "audio-engine", self._scrub(exc))
             self._stage("audio-engine", "error", status="error")
+        finally:
+            self.job_controller.release("update")
+
+    # -- Local whisper.cpp (Phase B Slice B1, ADR 0012) -----------------------
+    # Same single-job pattern as install_ffmpeg: try_acquire("update") up
+    # front, progress through log/job_state events, release in finally.
+    @staticmethod
+    def _bridge_text_arg(args: Any, kwargs: Any, *keys: str, fallback: str = "") -> str:
+        if args and str(args[0] or "").strip():
+            return str(args[0]).strip()
+        for key in keys:
+            if str((kwargs or {}).get(key) or "").strip():
+                return str(kwargs[key]).strip()
+        return fallback
+
+    def get_whisper_status(self) -> dict[str, Any]:
+        try:
+            return self._ok(whisper_local.get_whisper_status(self.config))
+        except Exception as exc:
+            return self._err(exc)
+
+    def install_whisper_binary(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        variant = self._bridge_text_arg(
+            args, kwargs, "variant", "model_id",
+            fallback=str(self.config.get("stt_whisper_variant") or "cpu"),
+        ).lower()
+        if not self.job_controller.try_acquire("update"):
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        self._cancel_event.clear()
+        self._stage("whisper-local", "installing_whisper", status="running")
+        self._spawn(lambda: self._run_whisper_binary_install(variant))
+        return self._ok({"started": True})
+
+    def _run_whisper_binary_install(self, variant: str) -> None:
+        try:
+            def status(message: str) -> None:
+                self._log("INFO", "whisper-local", message)
+
+            result = whisper_local.install_whisper_binary(
+                variant, progress_cb=status, cancel_event=self._cancel_event)
+            message = f"Local whisper engine installed ({result.variant})."
+            self._log("OK", "whisper-local", message)
+            self._stage("whisper-local", "done", status="done", progress=1.0)
+            self.emit("job_state", {
+                "job": "whisper-local", "status": "done", "active_index": 0, "total": 1,
+                "current_title": "", "stage": "done", "stage_label": STAGE_LABELS["done"],
+                "progress": 1.0, "paused": False, "counts": {},
+                "message": message,
+                "whisper_status": whisper_local.whisper_status_payload(self.config),
+            })
+        except whisper_local.WhisperCancelledError as exc:
+            self._log("WARN", "whisper-local", self._scrub(exc))
+            self._stage("whisper-local", "cancelled", status="cancelled")
+        except Exception as exc:
+            self._log("ERROR", "whisper-local", self._scrub(exc))
+            self._stage("whisper-local", "error", status="error")
+        finally:
+            self.job_controller.release("update")
+
+    def install_whisper_model(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        model_id = self._bridge_text_arg(args, kwargs, "model_id", "model", "id")
+        if not self.job_controller.try_acquire("update"):
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        self._cancel_event.clear()
+        self._stage("whisper-local", "downloading_whisper_model", status="running")
+        self._spawn(lambda: self._run_whisper_model_install(model_id))
+        return self._ok({"started": True})
+
+    def _run_whisper_model_install(self, model_id: str) -> None:
+        try:
+            def status(message: str) -> None:
+                self._log("INFO", "whisper-local", message)
+
+            result = whisper_local.install_whisper_model(
+                model_id, progress_cb=status, cancel_event=self._cancel_event)
+            message = f"Whisper model installed ({result['file']})."
+            self._log("OK", "whisper-local", message)
+            self._stage("whisper-local", "done", status="done", progress=1.0)
+            self.emit("job_state", {
+                "job": "whisper-local", "status": "done", "active_index": 0, "total": 1,
+                "current_title": "", "stage": "done", "stage_label": STAGE_LABELS["done"],
+                "progress": 1.0, "paused": False, "counts": {},
+                "message": message,
+                "whisper_status": whisper_local.whisper_status_payload(self.config),
+            })
+        except whisper_local.WhisperCancelledError as exc:
+            self._log("WARN", "whisper-local", self._scrub(exc))
+            self._stage("whisper-local", "cancelled", status="cancelled")
+        except Exception as exc:
+            self._log("ERROR", "whisper-local", self._scrub(exc))
+            self._stage("whisper-local", "error", status="error")
+        finally:
+            self.job_controller.release("update")
+
+    def cancel_whisper_download(self) -> dict[str, Any]:
+        """Cancel an in-flight whisper binary/model download (ADR 0012)."""
+        self._cancel_event.set()
+        self._log("WARN", "whisper-local", "Cancellation requested")
+        return self._ok({
+            "cancelled": True,
+            "active_job": self.job_controller.active_job,
+        })
+
+    def delete_whisper_model(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        model_id = self._bridge_text_arg(args, kwargs, "model_id", "model", "id")
+        if not self.job_controller.try_acquire("update"):
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        try:
+            deleted = whisper_local.delete_whisper_model(model_id)
+            return self._ok({
+                "deleted": bool(deleted),
+                "model": whisper_local.canonical_model_file(model_id),
+                "whisper_status": whisper_local.whisper_status_payload(self.config),
+            })
+        except Exception as exc:
+            return self._err(exc)
         finally:
             self.job_controller.release("update")
 

@@ -879,7 +879,12 @@ class VaultResolutionTests(unittest.TestCase):
         config = self._config_with_gemini_ai()
         secret_vault.set_secret("gemini-default", AI_SENTINEL)
         statuses = stt_engine.stt_key_statuses(config)
-        self.assertEqual(set(statuses), {"gemini", "speechmatics", "deepgram", "assemblyai"})
+        # Phase B (ADR 0012): whisper_local joined as a keyless 5th provider.
+        self.assertEqual(
+            set(statuses),
+            {"gemini", "speechmatics", "deepgram", "assemblyai", "whisper_local"})
+        self.assertEqual(statuses["whisper_local"]["status"], "configured")
+        self.assertEqual(statuses["whisper_local"]["hint"], "local")
         self.assertEqual(statuses["deepgram"]["status"], "configured")
         self.assertEqual(statuses["deepgram"]["hint"], "dg_S••••")
         self.assertEqual(statuses["gemini"]["status"], "reusing_ai_profile")
@@ -906,6 +911,22 @@ class VaultResolutionTests(unittest.TestCase):
         for provider in config_manager.STT_PROVIDERS:
             key, status, reused = stt_engine.resolve_stt_key(provider, config)
             entry = readiness[provider]
+            if provider in stt_engine.STT_KEYLESS_PROVIDERS:
+                # Keyless local provider (ADR 0012): readiness mirrors the
+                # installed binary/model/ffmpeg, not a vault key. In this
+                # clean test environment nothing is installed, so it must
+                # honestly report not-ready while staying "configured".
+                self.assertEqual(key, "", provider)
+                self.assertFalse(entry["ready"], provider)
+                self.assertTrue(entry["configured"], provider)
+                self.assertFalse(entry["reused_from_ai"], provider)
+                self.assertFalse(entry["locked"], provider)
+                self.assertEqual(
+                    set(entry),
+                    {"ready", "configured", "reused_from_ai", "locked"},
+                    provider,
+                )
+                continue
             self.assertEqual(entry["ready"], bool(key), provider)
             self.assertEqual(entry["configured"], status == "configured", provider)
             self.assertEqual(entry["reused_from_ai"], reused, provider)
@@ -1052,7 +1073,10 @@ class BridgeSttTests(unittest.TestCase):
             result = self.bridge.get_bootstrap()
         self.assertTrue(result["ok"], result)
         statuses = result["data"]["stt_key_statuses"]
-        self.assertEqual(set(statuses), {"gemini", "speechmatics", "deepgram", "assemblyai"})
+        # Phase B (ADR 0012): whisper_local joined as a keyless 5th provider.
+        self.assertEqual(
+            set(statuses),
+            {"gemini", "speechmatics", "deepgram", "assemblyai", "whisper_local"})
         self.assertFalse(checkpoints.exists())
         for field in (
             "stt_provider", "stt_model", "stt_language", "stt_diarize",

@@ -10,6 +10,7 @@ import {
   MOCK_STT_KEY_STATUSES,
   MOCK_STT_READINESS,
   MOCK_TRANSCRIPTS,
+  MOCK_WHISPER_STATUS,
   PRESETS,
   thumbnailDataUrl,
 } from "./mockData";
@@ -51,8 +52,17 @@ import type {
   WatchItemPayload,
   WatchlistPayload,
   WatchSyncResult,
+  WhisperStatusPayload,
+  WhisperVariant,
   YtEvent,
 } from "./types";
+
+const MOCK_WHISPER_VARIANT_BYTES: Record<WhisperVariant, { asset: string; bytes: number }> = {
+  cpu: { asset: "whisper-bin-x64.zip", bytes: 9168428 },
+  blas: { asset: "whisper-blas-bin-x64.zip", bytes: 21955392 },
+  cuda12: { asset: "whisper-bin-win-cuda-12.4.0-x64.zip", bytes: 735571214 },
+  cuda11: { asset: "whisper-bin-win-cuda-11.8.0-x64.zip", bytes: 766166703 },
+};
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -149,6 +159,7 @@ export class MockBridge implements Bridge {
   private ffmpegStatus: FfmpegStatus = clone(MOCK_FFMPEG_STATUS);
   private sttKeyStatuses: SttKeyStatuses = clone(MOCK_STT_KEY_STATUSES);
   private sttReadiness: SttReadinessMap = clone(MOCK_STT_READINESS);
+  private whisperStatus: WhisperStatusPayload = clone(MOCK_WHISPER_STATUS);
   private jobToken = 0;
 
   subscribe(listener: (event: YtEvent) => void): () => void {
@@ -192,11 +203,12 @@ export class MockBridge implements Bridge {
   async get_bootstrap(): Promise<Envelope<Bootstrap>> {
     await delay(80);
     return ok({
-      version: "1.8.1",
+      version: "1.8.2",
       ytdlp_version: this.ytdlpVersion,
       ffmpeg_status: clone(this.ffmpegStatus),
       stt_key_statuses: clone(this.sttKeyStatuses),
       stt_readiness: clone(this.sttReadiness),
+      whisper_status: clone({ ...this.syncWhisperStatus(), hardware: undefined }),
       config: clone(this.config),
       presets: clone(this.presets),
       archive_count: this.archiveCount,
@@ -905,7 +917,7 @@ export class MockBridge implements Bridge {
       // browser audit default view stays clean.
       return ok({
         status: "update_available",
-        current_version: "1.8.1",
+        current_version: "1.8.2",
         latest_version: "1.9.0",
         release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.9.0",
         release_notes_excerpt: "Mock release notes: next workflow milestone preview.",
@@ -916,13 +928,13 @@ export class MockBridge implements Bridge {
     }
     return ok({
       status: "up_to_date",
-      current_version: "1.8.1",
-      latest_version: "1.8.1",
-      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.8.1",
+      current_version: "1.8.2",
+      latest_version: "1.8.2",
+      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.8.2",
       release_notes_excerpt: "",
       published_at: "2026-12-11T10:00:00Z",
       checked_at,
-      message: "You are up to date (v1.8.1).",
+      message: "You are up to date (v1.8.2).",
     });
   }
 
@@ -1255,6 +1267,181 @@ export class MockBridge implements Bridge {
     return ok({ started: true });
   }
 
+  /** Recompute whisper readiness from mock binary/model/ffmpeg state. */
+  private syncWhisperStatus(): WhisperStatusPayload {
+    const configuredModel = String(this.config.stt_model || "").trim().toLowerCase();
+    const activeModel = this.whisperStatus.models.some((model) => model.file === configuredModel)
+      ? configuredModel
+      : "ggml-small.bin";
+    const modelDownloaded = this.whisperStatus.models.some(
+      (model) => model.file === activeModel && model.downloaded,
+    );
+    const binaryReady = this.whisperStatus.binary.available;
+    const ffmpegReady = this.ffmpegStatus.available;
+    this.whisperStatus = {
+      ...this.whisperStatus,
+      active_model: activeModel,
+      active_variant: this.config.stt_whisper_variant || this.whisperStatus.binary.variant || "cpu",
+      readiness: {
+        ready: binaryReady && modelDownloaded && ffmpegReady,
+        binary: binaryReady,
+        model: modelDownloaded,
+        ffmpeg: ffmpegReady,
+      },
+    };
+    this.sttReadiness = {
+      ...this.sttReadiness,
+      whisper_local: {
+        ready: this.whisperStatus.readiness.ready,
+        configured: true,
+        reused_from_ai: false,
+        locked: false,
+      },
+    };
+    return this.whisperStatus;
+  }
+
+  async get_whisper_status(): Promise<Envelope<WhisperStatusPayload>> {
+    await delay(120);
+    return ok(clone(this.syncWhisperStatus()));
+  }
+
+  async install_whisper_binary(variant: WhisperVariant): Promise<Envelope<{ started: boolean }>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    const info = MOCK_WHISPER_VARIANT_BYTES[variant] ?? MOCK_WHISPER_VARIANT_BYTES.cpu;
+    const chosen = MOCK_WHISPER_VARIANT_BYTES[variant] ? variant : "cpu";
+    this.activeJob = "whisper-local";
+    this.cancelled = false;
+    const token = ++this.jobToken;
+    void (async () => {
+      this.jobState({
+        job: "whisper-local", status: "running", total: 1, active_index: 0,
+        stage: "installing_whisper", stage_label: "Installing local whisper engine", progress: 0.15,
+      });
+      this.log("INFO", "whisper-local", `Downloading whisper.cpp engine (${chosen})… 42%`);
+      await delay(650);
+      if (token !== this.jobToken) return;
+      this.log("INFO", "whisper-local", "Verifying whisper engine archive…");
+      this.jobState({
+        job: "whisper-local", status: "running", total: 1, active_index: 0,
+        stage: "installing_whisper", stage_label: "Installing local whisper engine", progress: 0.7,
+      });
+      await delay(500);
+      if (token !== this.jobToken) return;
+      this.whisperStatus = {
+        ...this.whisperStatus,
+        binary: {
+          available: true,
+          variant: chosen,
+          path: "bin/whisper/whisper-cli.exe",
+          version: "b5907",
+          manifest: {
+            tag: "b5907",
+            variant: chosen,
+            asset: info.asset,
+            sha256: "",
+            bytes: info.bytes,
+            installed_at: new Date().toISOString(),
+          },
+        },
+      };
+      this.syncWhisperStatus();
+      this.log("OK", "whisper-local", `Local whisper engine installed (${chosen}).`);
+      this.jobState({
+        job: "whisper-local", status: "done", total: 1, active_index: 1,
+        stage: "done", stage_label: "Done", progress: 1,
+        message: `Local whisper engine installed (${chosen}).`,
+        whisper_status: clone({ ...this.whisperStatus, hardware: undefined }),
+      });
+      this.activeJob = null;
+    })();
+    return ok({ started: true });
+  }
+
+  async install_whisper_model(modelId: string): Promise<Envelope<{ started: boolean }>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    const model = this.whisperStatus.models.find(
+      (candidate) => candidate.id === modelId || candidate.file === modelId,
+    );
+    if (!model) return err(`Unknown whisper model: ${modelId}`);
+    this.activeJob = "whisper-local";
+    this.cancelled = false;
+    const token = ++this.jobToken;
+    void (async () => {
+      this.jobState({
+        job: "whisper-local", status: "running", total: 1, active_index: 0,
+        stage: "downloading_whisper_model", stage_label: "Downloading whisper model", progress: 0.2,
+      });
+      this.log("INFO", "whisper-local", `Downloading whisper model ${model.file}… 55%`);
+      await delay(700);
+      if (token !== this.jobToken) return;
+      this.whisperStatus = {
+        ...this.whisperStatus,
+        models: this.whisperStatus.models.map((candidate) => (
+          candidate.id === model.id
+            ? { ...candidate, downloaded: true, size_bytes: candidate.size }
+            : candidate
+        )),
+      };
+      this.syncWhisperStatus();
+      this.log("OK", "whisper-local", `Whisper model installed (${model.file}).`);
+      this.jobState({
+        job: "whisper-local", status: "done", total: 1, active_index: 1,
+        stage: "done", stage_label: "Done", progress: 1,
+        message: `Whisper model installed (${model.file}).`,
+        whisper_status: clone({ ...this.whisperStatus, hardware: undefined }),
+      });
+      this.activeJob = null;
+    })();
+    return ok({ started: true });
+  }
+
+  async delete_whisper_model(
+    modelId: string,
+  ): Promise<Envelope<{ deleted: boolean; model: string | null; whisper_status: WhisperStatusPayload }>> {
+    await delay(160);
+    const model = this.whisperStatus.models.find(
+      (candidate) => candidate.id === modelId || candidate.file === modelId,
+    );
+    if (!model) return err(`Unknown whisper model: ${modelId}`);
+    if (!model.downloaded) {
+      return ok({
+        deleted: false,
+        model: model.file,
+        whisper_status: clone({ ...this.syncWhisperStatus(), hardware: undefined }),
+      });
+    }
+    this.whisperStatus = {
+      ...this.whisperStatus,
+      models: this.whisperStatus.models.map((candidate) => (
+        candidate.id === model.id
+          ? { ...candidate, downloaded: false, size_bytes: 0 }
+          : candidate
+      )),
+    };
+    this.syncWhisperStatus();
+    this.log("WARN", "whisper-local", `Whisper model deleted (${model.file}).`);
+    return ok({
+      deleted: true,
+      model: model.file,
+      whisper_status: clone({ ...this.whisperStatus, hardware: undefined }),
+    });
+  }
+
+  async cancel_whisper_download(): Promise<Envelope<{ cancelled: boolean; active_job: string | null }>> {
+    await delay(30);
+    this.cancelled = true;
+    this.jobToken += 1;
+    this.activeJob = null;
+    this.jobState({
+      job: "whisper-local", status: "cancelled", total: 1, active_index: 0,
+      stage: "cancelled", stage_label: "Cancelled", progress: 0,
+      message: "Whisper download cancelled.",
+    });
+    this.log("WARN", "whisper-local", "Cancellation requested");
+    return ok({ cancelled: true, active_job: null });
+  }
+
   async pick_media_file(): Promise<Envelope<MediaFileInfo | null>> {
     await delay(140);
     return ok(clone(MOCK_MEDIA_FILE));
@@ -1341,6 +1528,15 @@ export class MockBridge implements Bridge {
 
   async set_stt_api_key(provider: SttProvider, apiKey: string): Promise<Envelope<SttKeyResult>> {
     await delay(80);
+    if (provider === "whisper_local") {
+      // Keyless provider: the vault is never touched (mirrors the real bridge).
+      return ok({
+        provider,
+        stt_key_statuses: clone(this.sttKeyStatuses),
+        stt_readiness: clone(this.sttReadiness),
+        config: clone(this.config),
+      });
+    }
     const configured = Boolean(apiKey.trim());
     const hint = configured ? `${apiKey.trim().slice(0, 4)}••••` : "";
     this.sttKeyStatuses = {
@@ -1374,8 +1570,36 @@ export class MockBridge implements Bridge {
     return this.set_stt_api_key(provider, "");
   }
 
-  async test_stt_connection(provider: SttProvider): Promise<Envelope<SttConnectionResult>> {
+  async test_stt_connection(
+    provider: SttProvider,
+    modelId?: string,
+  ): Promise<Envelope<SttConnectionResult>> {
     await delay(450);
+    if (provider === "whisper_local") {
+      const status = this.syncWhisperStatus();
+      // A draft-selected model (pre-Save) wins over the saved active model.
+      const target = modelId
+        ? status.models.find((model) => model.id === modelId || model.file === modelId)
+        : status.models.find((model) => model.file === status.active_model);
+      const ready = Boolean(
+        status.readiness.binary && target?.downloaded && this.ffmpegStatus.available,
+      );
+      const message = ready
+        ? `Local whisper.cpp engine is ready (${target?.file ?? status.active_model}).`
+        : !status.readiness.binary
+          ? "Local whisper.cpp engine is not installed. Install it in Settings → Transcription & Archive."
+          : !target?.downloaded
+            ? `Whisper model ${target?.file ?? modelId ?? status.active_model} is not installed. Download it in Settings.`
+            : "Install the FFmpeg sidecar in Settings → Engine.";
+      return ok({
+        ok: ready,
+        message,
+        status_code: ready ? 200 : null,
+        provider,
+        api_key_status: "configured",
+        reused_from_ai: false,
+      });
+    }
     const info = this.sttKeyStatuses[provider];
     const ready = info.status === "configured" || info.status === "reusing_ai_profile";
     return ok({

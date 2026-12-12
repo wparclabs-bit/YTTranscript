@@ -4,13 +4,31 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.8.1 - Sequential AI Provider Settings UX & CI Release Guard** (merge `eafdd46`, released 2026-12-12) |
-| Previous release | **v1.8.0 - Audio & Meeting Engine (Phase A)** (annotated tag `v1.8.0`, released 2026-12-12) |
-| Older release | **v1.7.0** (merge `3eb5f7e`, annotated tag `v1.7.0`) |
-| Next milestone | **v1.8.x Phase B** (local whisper.cpp + NVIDIA NIM Riva gRPC STT, issue #6) and **v1.9.0 Phase C** (WASAPI live recorder, issue #7) |
-| Test baseline | **706/706** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **16/16** frontend state tests (`npm test`); 531 at v1.7.0 → 571 Stage 1 → 613 Stage 2 → 672 Stage 3 → 704 Stage 4 → 706 v1.8.1 |
+| Current release | **v1.8.2 - Phase B Local Offline whisper.cpp STT** (release candidate on `feat/phase-b1-local-whisper`; merge/tag pending) |
+| Previous release | **v1.8.1 - Sequential AI Provider Settings UX & CI Release Guard** (merge `eafdd46`, released 2026-12-12) |
+| Older release | **v1.8.0 - Audio & Meeting Engine (Phase A)** (annotated tag `v1.8.0`, released 2026-12-12) |
+| Next milestone | **v1.9.0 Phase C** (WASAPI live recorder, issue #7); Phase B Slice B2 (NVIDIA NIM Riva gRPC) is **Deferred** (ADR 0012 §7) |
+| Test baseline | **752/752** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **29/29** frontend state tests (`npm test`); 704 at v1.8.0 → 706 v1.8.1 → 752 v1.8.2 |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser or network dependency for rendering/export; `ffmpeg.exe` is an **optional on-demand audio sidecar** (never bundled in the ZIP) |
 | Tag rule | `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+
+---
+
+## v1.8.2 — release candidate 2026-12-12 (`feat/phase-b1-local-whisper`)
+
+Phase B Slice B1 (issue #6): local offline `whisper.cpp` STT per ADR 0012 —
+pinned `b5907` sidecar variants (`cpu`/`blas`/`cuda12`/`cuda11`) installed on
+demand into `bin/whisper/` with SHA-256 verification, ZipSlip guard and atomic
+swap; a 5-model GGML manager (`tiny`…`medium`) in `data/models/whisper/` with
+cancelable verified downloads and two-step delete; keyless execution through
+the existing segment/checkpoint pipeline (WAV 16 kHz mono via ffmpeg, CUDA
+`--no-gpu` retry, explicit no-diarization warning); and a sequential local
+setup panel + live readiness in Settings → Transcription & Archive and
+Meetings & Media. **Slice B2 (NVIDIA NIM Riva gRPC) is Deferred / Out of
+Scope for v1.8.2** (ADR 0012 §7). Artifact
+`dist/YTTranscript-v1.8.2-Portable-win64.zip` — 77,200,410 bytes, SHA-256
+`d139cc38d5c729524867af7026de3fce01da73ed83705605a7db96f143a25c51`; zero
+Whisper payload in the ZIP. Manual clean-room smoke pending before merge/tag.
 
 ---
 
@@ -111,9 +129,10 @@ GitHub milestone *v1.8.0 — Audio & Meeting Engine (Phase A)*; issues #2–#5.
   ZIP audit PASS; clean-room frozen smoke PASS. Released on `main` with
   annotated tag `v1.8.0`.
 
-**Deferred to later milestones:** local whisper.cpp (CPU/GPU auto-detect) +
-NVIDIA NIM Riva gRPC STT → **v1.8.x Phase B** (issue #6); Windows WASAPI
-loopback + mic dual-track live recorder → **v1.9.0 Phase C** (issue #7).
+**Deferred to later milestones:** NVIDIA NIM Riva gRPC STT (Slice B2) →
+**Deferred** per ADR 0012 §7; Windows WASAPI loopback + mic dual-track live
+recorder → **v1.9.0 Phase C** (issue #7), the next milestone. Local
+whisper.cpp shipped as Phase B Slice B1 in **v1.8.2** (issue #6).
 
 ---
 

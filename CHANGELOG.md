@@ -1,5 +1,38 @@
 # Changelog
 
+## v1.8.2 - 2026-12-12 (Release candidate)
+
+Minor release: **Phase B — Local Offline `whisper.cpp` STT** (ADR 0012, Slice B1;
+issue #6). An on-demand `whisper.cpp` sidecar plus a pinned GGML model manager
+make speech-to-text available 100% offline and keyless, beside the four Phase A
+pure-REST cloud providers. Slice B2 (NVIDIA NIM Riva gRPC) is **Deferred /
+Out of Scope** for this release (see ADR 0012 §7): the cloud lineup plus local
+whisper.cpp already cover the product's STT needs without `grpcio`/`protobuf`
+bloat, PyInstaller `roots.pem` risk, or `function-id` UUID friction.
+
+### Added
+- **Local whisper.cpp sidecar** (`src/whisper_local.py`): pinned `b5907` binary variants `cpu` / `blas` / `cuda12` / `cuda11` installed on demand into `bin/whisper/` — `nvidia-smi` hardware detection (≤2 s, cached, advisory only), mandatory SHA-256 verification, ZipSlip guard, allowlisted extraction (`whisper-cli.exe` + `*.dll`, never the deprecated `main.exe` shim), and atomic folder swap. `bin/whisper/` is gitignored user state.
+- **GGML model manager**: five pinned models (`tiny`, `base`, `small`, `large-v3-turbo-q5_0`, `medium`) in `data/models/whisper/` with streaming `.part` downloads, SHA-256 verification before atomic rename, cancelable downloads, and a two-step delete confirm. `data/models/` is gitignored user state.
+- **Keyless local execution**: `whisper_local` never touches the DPAPI vault. Chunks convert to WAV 16 kHz mono PCM via the ffmpeg sidecar, run through `whisper-cli.exe -oj` with `CREATE_NO_WINDOW`, and parse `offsets.from/to` into the standard segment/checkpoint contracts (`data/stt_checkpoints/`, resume/cancel unchanged). CUDA launch failures retry once with `--no-gpu`; the lack of speaker diarization is surfaced as an explicit warning (speaker labels stay empty).
+- **Setup UI**: `Settings -> Transcription & Archive` gains a sequential local panel (runtime variant + hardware line, model list, three-part readiness checklist, offline **Test Local Engine**) while cloud-only key/region controls hide for the local provider; **Meetings & Media** shows a live `Local Whisper (Offline)` readiness badge with the specific missing prerequisite. Draft model selection updates readiness and the offline test before Save.
+
+### Fixed
+- **Windows 8.3 short-path test/CI compatibility** (landed after v1.8.1): temp-root resolution in the test suite and the `windows-latest` CI gate, so backend tests pass regardless of `RUNNER_TEMP` short names.
+
+### Portable artifact
+- Release candidate: `dist/YTTranscript-v1.8.2-Portable-win64.zip` — **77,200,410 bytes** (73.62 MiB), `testzip()` clean, 287 entries.
+- SHA-256: `d139cc38d5c729524867af7026de3fce01da73ed83705605a7db96f143a25c51`
+- Audit: zero user state/dev files and **zero** Whisper payload (`bin/whisper/`, `data/models/`, `*.gguf`, `ggml-*.bin`, `whisper-cli.exe`) alongside the usual exclusions (no `ffmpeg.exe`, `ffprobe.exe`, `config.json`, `prompts.json`, `secrets.dat`, `watchlist.json`, `archive.txt`, `error.log`, `docs/`, `tests/`, `data/audio_tmp/`, `data/stt_checkpoints/`, `data/webview/`, non-empty `Output/`, or stray `.pyc`).
+- Clean-room extraction prepared at `%TEMP%\yttranscript-v182-cleanroom\YTTranscript\YTTranscript.exe` for manual smoke (initial tree: portable artefacts only, no `data/`, no `bin/whisper/`, no `secrets.dat`).
+
+### Verification
+- `py_compile` on all `src/*.py`: OK.
+- Backend: **752/752 PASS**.
+- Frontend: **29/29 state tests PASS**; `npm run typecheck` and `npm run build` PASS.
+- PyInstaller (`YTTranscript.spec`) + `scripts/package_portable.py`: PASS.
+- Live isolated E2E in `%TEMP%` (blas sidecar + `ggml-tiny.bin` downloads SHA-verified, offline connection test, WAV transcription with diarization warning) PASS; temp workspace deleted afterwards.
+- Manual clean-room smoke of the frozen `.exe` remains pending before merge/tag.
+
 ## v1.8.1 - 2026-12-12 (Release candidate)
 
 Patch release: **Sequential AI Provider Settings UX & CI Release Guard**. Builds

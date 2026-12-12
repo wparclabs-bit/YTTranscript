@@ -45,6 +45,9 @@ CHECKPOINT_DIR = DATA_DIR / "stt_checkpoints"
 CHECKPOINT_VERSION = 1
 STT_VAULT_PREFIX = "stt:"
 
+# Phase B Slice B1 (ADR 0012): keyless providers never touch the DPAPI vault.
+STT_KEYLESS_PROVIDERS = frozenset({"whisper_local"})
+
 GEMINI_DEFAULT_MODEL = "gemini-3.8-flash"
 GEMINI_FALLBACK_MODEL = "gemini-2.5-flash"
 GEMINI_INLINE_LIMIT = 10 * 1024 * 1024
@@ -60,6 +63,8 @@ DEFAULT_MODELS = {
     "speechmatics": "enhanced",
     "deepgram": "nova-3",
     "assemblyai": "universal-2",
+    # Local GGML filename (ADR 0012 §3); resolved via whisper_local catalog.
+    "whisper_local": "ggml-small.bin",
 }
 
 TIMEOUT = (10, 120)
@@ -224,6 +229,9 @@ def resolve_stt_key(
     ``configured | missing | locked_other_pc | reusing_ai_profile``.
     """
     provider = normalize_provider(provider)
+    if provider in STT_KEYLESS_PROVIDERS:
+        # Keyless local provider: never read the vault (ADR 0012 §4).
+        return "", "configured", False
     plaintext, status = secret_vault.get_secret(vault_key(provider))
     if status == "configured" and plaintext:
         return plaintext.strip(), "configured", False
@@ -239,10 +247,17 @@ def resolve_stt_key(
 
 
 def stt_key_statuses(config: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
-    """Write-only status map for all four providers (no raw keys)."""
+    """Write-only status map for all providers (no raw keys)."""
     cfg = dict(config or {})
     statuses: dict[str, dict[str, Any]] = {}
     for provider in STT_PROVIDERS:
+        if provider in STT_KEYLESS_PROVIDERS:
+            statuses[provider] = {
+                "status": "configured",
+                "hint": "local",
+                "reused_from_ai": False,
+            }
+            continue
         status, hint = secret_vault.get_status_and_hint(vault_key(provider))
         reused = False
         if status == "locked_other_pc":
@@ -275,6 +290,17 @@ def stt_readiness(config: dict[str, Any] | None = None) -> dict[str, dict[str, b
     cfg = dict(config or {})
     readiness: dict[str, dict[str, bool]] = {}
     for provider in STT_PROVIDERS:
+        if provider in STT_KEYLESS_PROVIDERS:
+            try:
+                import whisper_local
+
+                readiness[provider] = whisper_local.local_readiness(cfg)
+            except Exception:
+                readiness[provider] = {
+                    "ready": False, "configured": True,
+                    "reused_from_ai": False, "locked": False,
+                }
+            continue
         try:
             key, status, reused = resolve_stt_key(provider, cfg)
         except Exception:
@@ -1191,13 +1217,20 @@ def _transcribe_chunk(
     diarize: bool = True,
     region: str = "eu1",
     timeout: Any = TIMEOUT,
+    cancel_event: Any = None,
     **_: Any,
 ) -> ChunkTranscript:
     provider = normalize_provider(provider)
-    if not str(api_key or "").strip():
-        raise SttAuthError(f"Missing {provider} API key")
     requested_model = str(model or "").strip()
     model = requested_model if MODEL_RE.fullmatch(requested_model) else DEFAULT_MODELS[provider]
+    if provider in STT_KEYLESS_PROVIDERS:
+        import whisper_local
+
+        return whisper_local.transcribe_chunk_whisper_local(
+            chunk, model=model, language=language, diarize=diarize,
+            cancel_event=cancel_event)
+    if not str(api_key or "").strip():
+        raise SttAuthError(f"Missing {provider} API key")
     audio_path = Path(chunk.path)
     duration = float(getattr(chunk, "duration_sec", 0.0) or 0.0)
     try:
@@ -1359,10 +1392,13 @@ def transcribe_chunks(
     chunks; the checkpoint is deleted once every chunk is complete.
     """
     provider = normalize_provider(provider)
-    if not str(api_key or "").strip():
+    if provider not in STT_KEYLESS_PROVIDERS and not str(api_key or "").strip():
         raise SttAuthError(f"Missing {provider} API key")
     if language not in STT_LANGUAGES:
         language = "id_en"
+    # Local whisper has no speaker diarization (ADR 0012 §4): toggling the
+    # cloud setting must not invalidate local checkpoints.
+    effective_diarize = False if provider in STT_KEYLESS_PROVIDERS else bool(diarize)
     ordered = sorted(
         [item for item in chunks if getattr(item, "path", None) is not None],
         key=lambda value: int(getattr(value, "index", 0)),
@@ -1373,7 +1409,8 @@ def transcribe_chunks(
 
     directory = Path(checkpoint_dir) if checkpoint_dir is not None else CHECKPOINT_DIR
     fingerprint = checkpoint_key or checkpoint_fingerprint(
-        ordered, provider=provider, model=model, language=language, diarize=diarize
+        ordered, provider=provider, model=model, language=language,
+        diarize=effective_diarize
     )
     checkpoint_path = _checkpoint_path(directory, fingerprint)
     checkpoint = _load_checkpoint(checkpoint_path)
@@ -1433,7 +1470,8 @@ def transcribe_chunks(
             transcript = _transcribe_chunk(
                 provider, item,
                 api_key=api_key, model=model or resolved_model, language=language,
-                diarize=diarize, region=region,
+                diarize=effective_diarize, region=region,
+                cancel_event=cancel_event,
             )
         except Exception as exc:
             message = sanitize(exc, api_key, extra_secrets=[api_key])
@@ -1465,7 +1503,7 @@ def transcribe_chunks(
             "fingerprint": fingerprint,
             "provider": provider,
             "language": language,
-            "diarize": bool(diarize),
+            "diarize": bool(effective_diarize),
             "chunks_total": total,
             "resolved_model": resolved_model,
             "chunks": {str(key): value for key, value in sorted(completed.items())},
@@ -1475,7 +1513,10 @@ def transcribe_chunks(
         except OSError as exc:
             warnings.append(f"Could not write checkpoint: {exc}")
 
-        if position < len(pending) - 1 and min_interval_sec > 0:
+        # Inter-chunk throttling guards cloud rate limits; local runs have
+        # no server to be polite to, so they never sleep between chunks.
+        if (position < len(pending) - 1 and min_interval_sec > 0
+                and provider not in STT_KEYLESS_PROVIDERS):
             _sleep(min_interval_sec)
 
     if len(completed) == total:
@@ -1601,10 +1642,11 @@ def transcribe_audio(
     import audio_engine
 
     provider = normalize_provider(provider)
-    if not str(api_key or "").strip() and config:
-        api_key, _status, _reused = resolve_stt_key(provider, config)
-    if not str(api_key or "").strip():
-        raise SttAuthError(f"Missing {provider} API key")
+    if provider not in STT_KEYLESS_PROVIDERS:
+        if not str(api_key or "").strip() and config:
+            api_key, _status, _reused = resolve_stt_key(provider, config)
+        if not str(api_key or "").strip():
+            raise SttAuthError(f"Missing {provider} API key")
     source = Path(audio_path)
     minutes = max(5, min(45, int(chunk_minutes or 25)))
     folder = Path(workdir) if workdir is not None else audio_engine.create_audio_workdir(
@@ -1672,14 +1714,25 @@ def _probe_headers(provider: str, api_key: str) -> dict[str, str]:
 
 def test_stt_connection(
     provider: str,
-    api_key: str,
+    api_key: str = "",
     *,
     region: str = "eu1",
     timeout: Any = PROBE_TIMEOUT,
+    model: str = "",
 ) -> SttConnectionResult:
-    """Verify credentials with a single metadata request (no audio billed)."""
+    """Verify credentials with a single metadata request (no audio billed).
+
+    The keyless local provider verifies 100% offline instead: the
+    ``whisper-cli.exe --version`` probe must succeed and the selected model
+    file must be installed (ADR 0012 §4).
+    """
     try:
         provider = normalize_provider(provider)
+        if provider in STT_KEYLESS_PROVIDERS:
+            import whisper_local
+
+            ok, message = whisper_local.verify_local_installation(model=model)
+            return SttConnectionResult(ok, message, 200 if ok else None)
         if not str(api_key or "").strip():
             return SttConnectionResult(False, f"Missing {provider} API key")
         response = _request_with_retry(
@@ -1703,7 +1756,8 @@ def test_stt_connection(
 
 __all__ = [
     "CHECKPOINT_DIR", "DEFAULT_MODELS", "GEMINI_DEFAULT_MODEL", "GEMINI_FALLBACK_MODEL",
-    "GEMINI_INLINE_LIMIT", "MERGE_GAP_SEC", "STT_PROVIDERS", "STT_LANGUAGES",
+    "GEMINI_INLINE_LIMIT", "MERGE_GAP_SEC", "STT_KEYLESS_PROVIDERS",
+    "STT_PROVIDERS", "STT_LANGUAGES",
     "ChunkTranscript", "SttAuthError", "SttConnectionResult", "SttError",
     "SttPartialError", "SttRateLimitError", "SttRequestError", "SttResult",
     "SpeakerMapper", "TranscriptSegment", "build_gemini_prompt",

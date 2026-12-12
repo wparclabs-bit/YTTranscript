@@ -160,6 +160,11 @@ class RealBridge implements Bridge {
   update_ytdlp() { return this.call("update_ytdlp"); }
   get_ffmpeg_status() { return this.call("get_ffmpeg_status"); }
   install_ffmpeg() { return this.call("install_ffmpeg"); }
+  get_whisper_status() { return this.call("get_whisper_status"); }
+  install_whisper_binary(variant: string) { return this.call("install_whisper_binary", variant); }
+  install_whisper_model(modelId: string) { return this.call("install_whisper_model", modelId); }
+  delete_whisper_model(modelId: string) { return this.call("delete_whisper_model", modelId); }
+  cancel_whisper_download() { return this.call("cancel_whisper_download"); }
   pick_media_file() { return this.call<MediaFileInfo | null>("pick_media_file"); }
   start_media_job(payload: MediaJobPayload) {
     return this.call<MediaJobResult>("start_media_job", payload);
@@ -168,7 +173,11 @@ class RealBridge implements Bridge {
     return this.call("set_stt_api_key", provider, apiKey);
   }
   clear_stt_api_key(provider: SttProvider) { return this.call("clear_stt_api_key", provider); }
-  test_stt_connection(provider: SttProvider) { return this.call("test_stt_connection", provider); }
+  test_stt_connection(provider: SttProvider, modelId?: string) {
+    return modelId
+      ? this.call("test_stt_connection", provider, modelId)
+      : this.call("test_stt_connection", provider);
+  }
   clear_archive() { return this.call("clear_archive"); }
   open_output_folder() { return this.call("open_output_folder"); }
   open_result_folder(path?: string) { return this.call("open_result_folder", path ?? ""); }

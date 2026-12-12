@@ -288,7 +288,7 @@ def transcribe_media_source(
     uploaded as-is; anything else raises an actionable MediaIntakeError.
     """
     provider = stt_engine.normalize_provider(provider)
-    if not str(api_key or "").strip():
+    if provider not in stt_engine.STT_KEYLESS_PROVIDERS and not str(api_key or "").strip():
         raise stt_engine.SttAuthError(
             f"Missing {provider} API key. Add it in Settings → Transcription."
         )
@@ -364,7 +364,7 @@ def transcribe_video_fallback(
 
     provider = stt_engine.normalize_provider(cfg.get("stt_provider") or "gemini")
     api_key, _status, _reused = stt_engine.resolve_stt_key(provider, cfg)
-    if not str(api_key or "").strip():
+    if provider not in stt_engine.STT_KEYLESS_PROVIDERS and not str(api_key or "").strip():
         raise NoCaptionFallbackError(
             "No captions are available and the "
             f"{provider} STT key is missing. Add it in Settings → Transcription "
@@ -604,7 +604,7 @@ def run_media_pipeline(
     resolved_title = plan["safe_title"]
     provider = stt_engine.normalize_provider(cfg.get("stt_provider") or "gemini")
     api_key, key_status, _reused = stt_engine.resolve_stt_key(provider, cfg)
-    if not str(api_key or "").strip():
+    if provider not in stt_engine.STT_KEYLESS_PROVIDERS and not str(api_key or "").strip():
         raise meeting_intake.MediaIntakeError(
             f"Missing {provider} STT API key ({key_status}). "
             "Add it in Settings → Transcription, then start the job again."

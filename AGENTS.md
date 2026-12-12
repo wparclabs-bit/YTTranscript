@@ -1,4 +1,4 @@
-# AGENTS.md — YTTranscript (v1.8.1 release candidate)
+# AGENTS.md — YTTranscript (v1.8.2 release candidate)
 
 Portable Windows 11 YouTube transcript + AI summary desktop app. This file is the first thing an agent should read; [`ROADMAP.md`](ROADMAP.md) is the canonical forward plan.
 
@@ -8,9 +8,9 @@ Portable Windows 11 YouTube transcript + AI summary desktop app. This file is th
 - **Entry point:** `src/main.py` → `web_app.run(argv)` in `src/web_app.py`.
 - **Bridge:** `src/ui_bridge.py` exposes the JS API via `window.pywebview.api`; the native window is kept private as `_window`.
 - **Serving:** PyWebView's built-in local HTTP server (`http_server=True`) serves the bundled `frontend/dist`; keep this path unless you re-verify frozen mode.
-- **Backend modules:** `config_manager`, `ytdlp_engine`, `audio_engine`, `stt_engine`, `meeting_intake`, `caption_parser`, `exporters`, `summarizer`, `ai_providers`, `secret_vault`, `pdf_exporter`, `orchestration`, `library_index`, `prompt_manager`, `updater`, `error_log`, `secret_safety`, `obsidian_exporter`, `notion_exporter`, `watchlist_manager`.
+- **Backend modules:** `config_manager`, `ytdlp_engine`, `audio_engine`, `stt_engine`, `whisper_local`, `meeting_intake`, `caption_parser`, `exporters`, `summarizer`, `ai_providers`, `secret_vault`, `pdf_exporter`, `orchestration`, `library_index`, `prompt_manager`, `updater`, `error_log`, `secret_safety`, `obsidian_exporter`, `notion_exporter`, `watchlist_manager`.
 - **Diagram engine (v1.4.0):** `diagram_skills`, `diagram_dispatcher`, `mermaid_to_flowchart`, `editorial_svg`, `flowchart_spec`, `flowchart_render`, and `diagram_family_{flow,hierarchy,structural,interaction,schema,quant}`.
-- **Artifacts:** v1.8.1 is a release candidate on `fix/v1.8.1-ai-provider-ux` (AI Provider sequential UX + CI release guard; portable ZIP built for clean-room smoke, merge/tag pending). v1.8.0 is the latest published release on `main` (annotated tag `v1.8.0`, 2026-12-12); v1.7.0 is the previous release (merge `3eb5f7e`, annotated tag `v1.7.0`); `v1.6.0`/`v1.5.1`/`v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` are immutable.
+- **Artifacts:** v1.8.2 is a release candidate on `feat/phase-b1-local-whisper` (Phase B Slice B1 local offline whisper.cpp STT, ADR 0012; portable ZIP built for clean-room smoke, merge/tag pending; Slice B2 NVIDIA NIM Riva gRPC is Deferred). v1.8.1 is the latest published release on `main` (merge `eafdd46`, annotated tag `v1.8.1`, 2026-12-12); v1.8.0 is the previous release (annotated tag `v1.8.0`, 2026-12-12); v1.7.0 is the previous release (merge `3eb5f7e`, annotated tag `v1.7.0`); `v1.6.0`/`v1.5.1`/`v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` are immutable.
 - **Full module map and data flow:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## 2. Removed legacy code
@@ -37,7 +37,7 @@ Portable Windows 11 YouTube transcript + AI summary desktop app. This file is th
 - **`error.log`:** resolve at the portable root (never `_internal/`), create lazily on the first `[WARN]`/`[ERROR]`, sanitize every line, keep single-warning dedup.
 - **On-demand audio sidecar:** `bin/ffmpeg.exe`/`bin/ffprobe.exe` are user state, never bundled; `.gitignore` and `scripts/package_portable.py` must keep rejecting them plus `data/audio_tmp/` and `data/stt_checkpoints/`. Duration comes from `ffmpeg -i` stderr (no ffprobe). Voice audio is mono 16 kHz/32 kbps and chunked at 25 min/18 MB with exact offsets.
 - **Cloud STT:** four pure-REST adapters only (Gemini, Speechmatics, Deepgram, AssemblyAI) with zero new dependencies. STT settings are non-secret config; keys are write-only DPAPI entries `stt:<provider>` with `configured | missing | locked_other_pc | reusing_ai_profile` status. Checkpoints are atomic, credential-free, resume-skipping and deleted on completion; 429/5xx retries honor `Retry-After` and are bounded.
-- **Tags are immutable:** never move, overwrite, or rebuild the `v1.7.0`/`v1.6.0`/`v1.5.1`/`v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` tags or their release ZIPs; checksums must stay reproducible.
+- **Tags are immutable:** never move, overwrite, or rebuild the `v1.8.1`/`v1.8.0`/`v1.7.0`/`v1.6.0`/`v1.5.1`/`v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` tags or their release ZIPs; checksums must stay reproducible.
 
 ## 4. Commands (Windows 11)
 
@@ -77,7 +77,7 @@ py -3.12 scripts/package_portable.py
 - [`ROADMAP.md`](ROADMAP.md) — **canonical** forward plan: released v1.8.0, the v1.7.0 baseline, the deferred backlog and the mandatory release chain. `docs/ROADMAP.md` is a historical pointer.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — shipped module map, data flow, render seam, PDF pipeline, bridge surface.
 - `docs/PROGRESS.md` — authoritative stage history + "Resume here"; update at the end of every stage and on interruption.
-- `docs/adr/` — 11 decision records; `0007` (Flowchart JSON engine), `0008` (18-skill suite + vector-native PDF), and `0011` (v1.8 Audio & Meeting Engine) cover the diagram and audio engines.
+- `docs/adr/` — 12 decision records; `0007` (Flowchart JSON engine), `0008` (18-skill suite + vector-native PDF), `0011` (v1.8 Audio & Meeting Engine), and `0012` (Phase B local whisper.cpp; NIM gRPC Deferred) cover the diagram and audio engines.
 - [`docs/V1_8_IMPLEMENTATION_PLAN.md`](docs/V1_8_IMPLEMENTATION_PLAN.md) — v1.8.0 Phase A Stages 1–4 (all `[DONE]`; v1.8.0 released 2026-12-12).
 - [`docs/MANUAL_QA_CHECKLIST.md`](docs/MANUAL_QA_CHECKLIST.md) — perpetual pre-release manual regression checklist (core v1.7.0 baseline + Audio & Meeting QA-1…QA-5 + clean-room portable smoke).
 - `docs/plans/editorial-flowchart-engine.md` — working handoff for the diagram engine (v1.3 M1 → v1.4.0).
@@ -97,4 +97,4 @@ py -3.12 scripts/package_portable.py
 
 ## 7. Next tasks
 
-See [`ROADMAP.md`](ROADMAP.md). **v1.8.1 is a release candidate** on `fix/v1.8.1-ai-provider-ux`: sequential `Settings -> AI Provider` UX (01–04), unified model binding, auto-save staged write-only keys, three-tier dark surface elevation, and CI release anti-overwrite guards. Verification: **706/706** backend + **16/16** frontend state tests, typecheck/build PASS, portable ZIP built/audited for clean-room smoke. v1.8.0 remains the latest published release. **Next: clean-room smoke, then merge/tag only with explicit approval.** Phase B (local whisper.cpp + NIM gRPC, #6) and Phase C (WASAPI live recorder, #7) remain separate milestones. Do not move the released tags.
+See [`ROADMAP.md`](ROADMAP.md). **v1.8.2 is a release candidate** on `feat/phase-b1-local-whisper`: Phase B Slice B1 local offline `whisper.cpp` STT (pinned `b5907` sidecar, GGML model manager, keyless pipeline, setup panel + live readiness). Slice B2 (NVIDIA NIM Riva gRPC, #6) is **Deferred** (ADR 0012 §7). Verification: **752/752** backend + **29/29** frontend state tests, typecheck/build PASS, portable ZIP built/audited for clean-room smoke, live isolated E2E PASS. v1.8.1 remains the latest published release. **Next: manual clean-room smoke, then merge/tag only with explicit approval; Phase C (WASAPI live recorder, #7) is the next milestone.** Do not move the released tags.

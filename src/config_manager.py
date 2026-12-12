@@ -31,7 +31,9 @@ AI_RECENT_MODELS_MAX = 20
 
 # v1.8.0 Stage 2 cloud STT (ADR 0011). Non-secret choices only; keys live in
 # the DPAPI vault under ``stt:<provider>``.
-STT_PROVIDERS = ("gemini", "speechmatics", "deepgram", "assemblyai")
+# Phase B Slice B1 (ADR 0012): ``whisper_local`` is keyless — it never reads
+# or writes the vault; readiness comes from the installed binary + model.
+STT_PROVIDERS = ("gemini", "speechmatics", "deepgram", "assemblyai", "whisper_local")
 STT_LANGUAGES = ("id_en", "id", "en", "auto")
 STT_SPEECHMATICS_REGIONS = ("eu1", "us1", "au1")
 STT_CHUNK_MIN = 5
@@ -155,6 +157,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "stt_chunk_minutes": STT_DEFAULT_CHUNK_MINUTES,
     "stt_reuse_gemini_ai_key": True,
     "stt_delete_temp_audio": True,
+    # Phase B Slice B1 (ADR 0012): installed whisper.cpp sidecar variant.
+    "stt_whisper_variant": "cpu",
     # v1.8.0 Stage 3 (ADR 0011 §5): when a YouTube video has no usable caption
     # track, fall back to cloud STT instead of skipping it.
     "auto_transcribe_no_caption": True,
@@ -682,6 +686,24 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
         config["stt_model"] = ""
         warnings.append("stt_model was invalid; reset to the provider default")
 
+    # Provider-switch isolation (ADR 0012 §3): the local model namespace is
+    # GGML filenames; cloud namespaces never hold a local file (and vice versa).
+    if provider == "whisper_local":
+        import whisper_local
+
+        canonical = whisper_local.canonical_model_file(config["stt_model"])
+        if canonical is None:
+            if config["stt_model"]:
+                warnings.append(
+                    "stt_model was not a local whisper model; "
+                    f"reset to {whisper_local.DEFAULT_MODEL_FILE}"
+                )
+            canonical = whisper_local.DEFAULT_MODEL_FILE
+        config["stt_model"] = canonical
+    elif config["stt_model"].startswith("ggml-") and config["stt_model"].endswith(".bin"):
+        config["stt_model"] = ""
+        warnings.append("stt_model held a local whisper model; reset to the provider default")
+
     language = str(config.get("stt_language") or "").strip().lower()
     if language not in STT_LANGUAGES:
         if language:
@@ -700,6 +722,13 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
             )
         region = DEFAULT_CONFIG["stt_speechmatics_region"]
     config["stt_speechmatics_region"] = region
+
+    whisper_variant = str(config.get("stt_whisper_variant") or "").strip().lower()
+    if whisper_variant not in ("cpu", "blas", "cuda12", "cuda11"):
+        if whisper_variant:
+            warnings.append("stt_whisper_variant was unknown; reset to cpu")
+        whisper_variant = "cpu"
+    config["stt_whisper_variant"] = whisper_variant
 
     try:
         minutes = int(config.get("stt_chunk_minutes"))

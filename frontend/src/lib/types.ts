@@ -80,11 +80,18 @@ export type Config = {
   stt_chunk_minutes: number;
   stt_reuse_gemini_ai_key: boolean;
   stt_delete_temp_audio: boolean;
+  /** Phase B Slice B1 (ADR 0012): installed local whisper.cpp sidecar variant. */
+  stt_whisper_variant: WhisperVariant;
   /** v1.8.0 Stage 3: transcribe YouTube videos that have no captions. */
   auto_transcribe_no_caption: boolean;
 };
 
-export type SttProvider = "gemini" | "speechmatics" | "deepgram" | "assemblyai";
+export type SttProvider =
+  | "gemini"
+  | "speechmatics"
+  | "deepgram"
+  | "assemblyai"
+  | "whisper_local";
 export type SttLanguage = "id_en" | "id" | "en" | "auto";
 export type SttRegion = "eu1" | "us1" | "au1";
 export type SttKeyStatus = AiApiKeyStatus | "reusing_ai_profile";
@@ -122,6 +129,67 @@ export type SttConnectionResult = {
   provider: SttProvider;
   api_key_status: SttKeyStatus;
   reused_from_ai: boolean;
+};
+
+/** Phase B Slice B1 (ADR 0012): local whisper.cpp sidecar variants. */
+export type WhisperVariant = "cpu" | "blas" | "cuda12" | "cuda11";
+
+export type WhisperHardwareInfo = {
+  cpu_threads: number;
+  gpu_name: string | null;
+  driver_version: string | null;
+  cuda_version: string | null;
+  nvidia_smi: boolean;
+  recommended_variant: WhisperVariant;
+};
+
+export type WhisperBinaryManifest = {
+  tag?: string;
+  variant?: string;
+  asset?: string;
+  sha256?: string;
+  bytes?: number;
+  installed_at?: string;
+};
+
+export type WhisperBinaryStatus = {
+  available: boolean;
+  variant: string;
+  path: string;
+  version: string;
+  manifest: WhisperBinaryManifest;
+};
+
+export type WhisperModelItem = {
+  id: string;
+  file: string;
+  size: number;
+  sha256: string;
+  url: string;
+  downloaded: boolean;
+  path: string;
+  size_bytes: number;
+};
+
+/** Breakdown behind the boolean readiness entry for ``whisper_local``. */
+export type WhisperReadiness = {
+  ready: boolean;
+  binary: boolean;
+  model: boolean;
+  ffmpeg: boolean;
+};
+
+/**
+ * Payload of ``get_whisper_status`` (full, with hardware) and the lighter
+ * ``whisper_status`` bootstrap field (hardware omitted there).
+ */
+export type WhisperStatusPayload = {
+  hardware?: WhisperHardwareInfo | null;
+  binary: WhisperBinaryStatus;
+  models: WhisperModelItem[];
+  readiness: WhisperReadiness;
+  active_model: string;
+  active_variant: string;
 };
 
 export type NotionParentType = "page" | "database";
@@ -254,6 +322,8 @@ export type Bootstrap = {
   ffmpeg_status?: FfmpegStatus;
   stt_key_statuses?: SttKeyStatuses;
   stt_readiness?: SttReadinessMap;
+  /** Phase B: lightweight local-whisper status (no hardware probe). */
+  whisper_status?: WhisperStatusPayload;
   config: Config;
   presets: Preset[];
   archive_count: number;
@@ -339,6 +409,8 @@ export type JobState = {
   result_path?: string;
   ytdlp_version?: string;
   message?: string;
+  /** Phase B: refreshed whisper status riding the done job_state event. */
+  whisper_status?: WhisperStatusPayload;
 };
 
 export type LogEvent = {
@@ -569,12 +641,24 @@ export type Bridge = {
   update_ytdlp(): Promise<Envelope<{ started: boolean }>>;
   get_ffmpeg_status(): Promise<Envelope<FfmpegStatus>>;
   install_ffmpeg(): Promise<Envelope<{ started: boolean }>>;
+  /** Phase B Slice B1 (ADR 0012): local whisper.cpp sidecar + model manager. */
+  get_whisper_status(): Promise<Envelope<WhisperStatusPayload>>;
+  install_whisper_binary(variant: WhisperVariant): Promise<Envelope<{ started: boolean }>>;
+  install_whisper_model(modelId: string): Promise<Envelope<{ started: boolean }>>;
+  delete_whisper_model(
+    modelId: string,
+  ): Promise<Envelope<{ deleted: boolean; model: string | null; whisper_status: WhisperStatusPayload }>>;
+  cancel_whisper_download(): Promise<Envelope<{ cancelled: boolean; active_job: string | null }>>;
   /** Native OS file picker (PyWebView OPEN_DIALOG); null when cancelled. */
   pick_media_file(): Promise<Envelope<MediaFileInfo | null>>;
   start_media_job(payload: MediaJobPayload): Promise<Envelope<MediaJobResult>>;
   set_stt_api_key(provider: SttProvider, apiKey: string): Promise<Envelope<SttKeyResult>>;
   clear_stt_api_key(provider: SttProvider): Promise<Envelope<SttKeyResult>>;
-  test_stt_connection(provider: SttProvider): Promise<Envelope<SttConnectionResult>>;
+  test_stt_connection(
+    provider: SttProvider,
+    /** Draft-selected model for the keyless local provider (pre-Save). */
+    modelId?: string,
+  ): Promise<Envelope<SttConnectionResult>>;
   clear_archive(): Promise<Envelope<{ archive_count: number }>>;
   open_output_folder(): Promise<Envelope<{ path: string }>>;
   open_result_folder(path?: string): Promise<Envelope<{ path: string }>>;

@@ -1,4 +1,4 @@
-import type { Config, FfmpegStatus, LibraryItem, MediaFileInfo, Preset, SttKeyStatuses, SttReadinessMap, TranscriptItem, WatchItem, WatchVideo } from "./types";
+import type { Config, FfmpegStatus, LibraryItem, MediaFileInfo, Preset, SttKeyStatuses, SttReadinessMap, TranscriptItem, WatchItem, WatchVideo, WhisperStatusPayload } from "./types";
 
 /** Demo-mode audio engine: installed so the Settings card renders its happy path. */
 export const MOCK_FFMPEG_STATUS: FfmpegStatus = {
@@ -15,6 +15,8 @@ export const MOCK_STT_KEY_STATUSES: SttKeyStatuses = {
   speechmatics: { status: "missing", hint: "", reused_from_ai: false },
   deepgram: { status: "missing", hint: "", reused_from_ai: false },
   assemblyai: { status: "missing", hint: "", reused_from_ai: false },
+  // Phase B: keyless local provider — synthetic entry, never a vault read.
+  whisper_local: { status: "configured", hint: "local", reused_from_ai: false },
 };
 
 /** Demo-mode boolean readiness: same resolver result, no key metadata at all. */
@@ -23,6 +25,69 @@ export const MOCK_STT_READINESS: SttReadinessMap = {
   speechmatics: { ready: false, configured: false, reused_from_ai: false, locked: false },
   deepgram: { ready: false, configured: false, reused_from_ai: false, locked: false },
   assemblyai: { ready: false, configured: false, reused_from_ai: false, locked: false },
+  // Demo: runtime installed but the active model (small) is not downloaded yet.
+  whisper_local: { ready: false, configured: true, reused_from_ai: false, locked: false },
+};
+
+/** Demo-mode local whisper status (ADR 0012): blas runtime in, tiny model in. */
+export const MOCK_WHISPER_STATUS: WhisperStatusPayload = {
+  hardware: {
+    cpu_threads: 8,
+    gpu_name: null,
+    driver_version: null,
+    cuda_version: null,
+    nvidia_smi: false,
+    recommended_variant: "blas",
+  },
+  binary: {
+    available: true,
+    variant: "blas",
+    path: "bin/whisper/whisper-cli.exe",
+    version: "b5907",
+    manifest: {
+      tag: "b5907",
+      variant: "blas",
+      asset: "whisper-blas-bin-x64.zip",
+      sha256: "98a4691eb23a3a2afe91b0773bea5b2b4bcd5e7432a49e588724e84268711f11",
+      bytes: 21955392,
+      installed_at: "2026-12-12T00:00:00Z",
+    },
+  },
+  models: [
+    {
+      id: "tiny", file: "ggml-tiny.bin", size: 77691713,
+      sha256: "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
+      url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",
+      downloaded: true, path: "data/models/whisper/ggml-tiny.bin", size_bytes: 77691713,
+    },
+    {
+      id: "base", file: "ggml-base.bin", size: 147951465,
+      sha256: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+      url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin",
+      downloaded: false, path: "data/models/whisper/ggml-base.bin", size_bytes: 0,
+    },
+    {
+      id: "small", file: "ggml-small.bin", size: 487601967,
+      sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+      url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
+      downloaded: false, path: "data/models/whisper/ggml-small.bin", size_bytes: 0,
+    },
+    {
+      id: "large-v3-turbo-q5_0", file: "ggml-large-v3-turbo-q5_0.bin", size: 574041195,
+      sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+      url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+      downloaded: false, path: "data/models/whisper/ggml-large-v3-turbo-q5_0.bin", size_bytes: 0,
+    },
+    {
+      id: "medium", file: "ggml-medium.bin", size: 1533763059,
+      sha256: "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208",
+      url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin",
+      downloaded: false, path: "data/models/whisper/ggml-medium.bin", size_bytes: 0,
+    },
+  ],
+  readiness: { ready: false, binary: true, model: false, ffmpeg: true },
+  active_model: "ggml-small.bin",
+  active_variant: "blas",
 };
 
 /** Demo-mode media picker result (real mode uses the native OPEN_DIALOG). */
@@ -127,6 +192,7 @@ export const DEFAULT_CONFIG: Config = {
   stt_chunk_minutes: 25,
   stt_reuse_gemini_ai_key: true,
   stt_delete_temp_audio: true,
+  stt_whisper_variant: "cpu",
   auto_transcribe_no_caption: true,
 };
 

@@ -14,7 +14,7 @@ function makeConfig(activeModel: string): Config {
 
 function makeBootstrap(config: Config, readiness: boolean): Bootstrap {
   return {
-    version: "1.8.1",
+    version: "1.8.2",
     ytdlp_version: "2026.01.01",
     config,
     presets: [],
@@ -38,6 +38,26 @@ test("a status refresh keeps the live config object identity", () => {
 
   assert.equal(merged.config, liveConfig);
   assert.equal(merged.stt_readiness?.gemini.ready, true);
+});
+
+test("a status refresh merges the whisper status when present", () => {
+  const live = makeBootstrap(makeConfig("model-1"), true);
+  const fresh = makeBootstrap(makeConfig("model-1"), false);
+  const whisperStatus = {
+    binary: { available: true, variant: "blas", path: "bin/whisper/whisper-cli.exe", version: "b5907", manifest: {} },
+    models: [],
+    readiness: { ready: true, binary: true, model: true, ffmpeg: true },
+    active_model: "ggml-tiny.bin",
+    active_variant: "blas",
+  } as Bootstrap["whisper_status"];
+  fresh.whisper_status = whisperStatus;
+
+  const merged = mergeBootstrapStatus(live, fresh);
+
+  assert.equal(merged.whisper_status, whisperStatus);
+  // Absent in a later poll -> the live value is preserved.
+  const fresh2 = makeBootstrap(makeConfig("model-1"), false);
+  assert.equal(mergeBootstrapStatus(merged, fresh2).whisper_status, whisperStatus);
 });
 
 test("a status refresh preserves fields absent from the poll", () => {

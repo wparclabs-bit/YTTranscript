@@ -151,7 +151,22 @@ export default function App() {
   useEffect(() => {
     const unsubscribe = bridge.subscribe((event) => {
       if (event.type === "job_state") {
-        setJob(event.payload as unknown as JobState);
+        const state = event.payload as unknown as JobState;
+        setJob(state);
+        if (
+          state.job === "whisper-local"
+          && ["done", "error", "cancelled"].includes(state.status)
+        ) {
+          // Local install/download finished: refresh the shared snapshot so
+          // Meetings & Media readiness is accurate without a reload.
+          void bridge.get_bootstrap().then((boot) => {
+            if (!boot.ok || !boot.data) return;
+            const fresh = boot.data;
+            setBootstrap((current) =>
+              current ? mergeBootstrapStatus(current, fresh) : fresh,
+            );
+          });
+        }
       } else if (event.type === "log") {
         const payload = event.payload as unknown as LogEvent;
         setLogs((current) => [...current, payload].slice(-600));
@@ -514,6 +529,25 @@ export default function App() {
         appVersion={bootstrap.version}
         appUpdate={appUpdate}
         sttKeyStatuses={bootstrap.stt_key_statuses}
+        onWhisperStatusChange={(whisperStatus) =>
+          setBootstrap((current) =>
+            current
+              ? {
+                  ...current,
+                  whisper_status: whisperStatus,
+                  stt_readiness: {
+                    ...(current.stt_readiness as SttReadinessMap),
+                    whisper_local: {
+                      ready: whisperStatus.readiness.ready,
+                      configured: true,
+                      reused_from_ai: false,
+                      locked: false,
+                    },
+                  },
+                }
+              : current,
+          )
+        }
         onAppUpdateChange={setAppUpdate}
         theme={theme}
         onSectionChange={setSettingsSection}

@@ -14,5 +14,6 @@ export function mergeBootstrapStatus(current: Bootstrap, fresh: Bootstrap): Boot
     ...(fresh.ffmpeg_status ? { ffmpeg_status: fresh.ffmpeg_status } : {}),
     ...(fresh.stt_key_statuses ? { stt_key_statuses: fresh.stt_key_statuses } : {}),
     ...(fresh.stt_readiness ? { stt_readiness: fresh.stt_readiness } : {}),
+    ...(fresh.whisper_status ? { whisper_status: fresh.whisper_status } : {}),
   };
 }

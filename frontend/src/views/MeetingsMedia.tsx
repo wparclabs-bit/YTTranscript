@@ -19,6 +19,7 @@ import type {
   SttKeyStatus,
 } from "../lib/types";
 import { Badge, Button, IconButton, SectionHeading, Toggle, inputClass } from "../components/ui";
+import { firstMissingReason, readinessItems } from "./settingsWhisperLocal";
 
 type MeetingsMediaProps = {
   bootstrap: Bootstrap;
@@ -86,17 +87,27 @@ export function MeetingsMedia({
   const sttReady = sttReadiness
     ? sttReadiness.ready
     : sttInfo?.status === "configured" || sttInfo?.status === "reusing_ai_profile";
-  const sttState = sttReadiness
-    ? sttReadiness.ready
-      ? {
-          label: sttReadiness.reused_from_ai ? "AI key reused" : "Key ready",
-          tone: "success" as const,
-        }
-      : sttReadiness.locked
-        ? { label: "Key locked", tone: "danger" as const }
-        : { label: "Key missing", tone: "warning" as const }
-    : sttBadge(sttInfo?.status);
+  const isLocalWhisper = sttProvider === "whisper_local";
+  const sttState = isLocalWhisper
+    ? sttReadiness?.ready
+      ? { label: "Local Whisper (Offline) · Ready", tone: "success" as const }
+      : { label: "Local Whisper (Offline) · Not ready", tone: "warning" as const }
+    : sttReadiness
+      ? sttReadiness.ready
+        ? {
+            label: sttReadiness.reused_from_ai ? "AI key reused" : "Key ready",
+            tone: "success" as const,
+          }
+        : sttReadiness.locked
+          ? { label: "Key locked", tone: "danger" as const }
+          : { label: "Key missing", tone: "warning" as const }
+      : sttBadge(sttInfo?.status);
   const ffmpegAvailable = Boolean(bootstrap.ffmpeg_status?.available);
+  const whisperMissingReason = isLocalWhisper
+    ? bootstrap.whisper_status
+      ? firstMissingReason(readinessItems(bootstrap.whisper_status, ffmpegAvailable))
+      : "Finish the local Whisper setup in Settings → Transcription & Archive."
+    : null;
   const ffmpegLabel = ffmpegAvailable
     ? bootstrap.ffmpeg_status?.source === "system_path"
       ? "System PATH"
@@ -338,7 +349,9 @@ export function MeetingsMedia({
               <li className="flex items-center justify-between gap-3">
                 <span className="text-secondary">Speech-to-text</span>
                 <span className="flex items-center gap-1.5">
-                  <Badge tone="muted" className="capitalize">{sttProvider}</Badge>
+                  <Badge tone="muted" className="capitalize">
+                    {isLocalWhisper ? "Local Whisper (Offline)" : sttProvider}
+                  </Badge>
                   <Badge tone={sttState.tone}>{sttState.label}</Badge>
                 </span>
               </li>
@@ -356,7 +369,9 @@ export function MeetingsMedia({
               {!sttReady ? (
                 <li className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[11.5px] text-warning">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  Add a {sttProvider} API key in Settings → Transcription before starting.
+                  {isLocalWhisper
+                    ? `${whisperMissingReason ?? "Finish the local Whisper setup"} — open Settings → Transcription & Archive.`
+                    : `Add a ${sttProvider} API key in Settings → Transcription before starting.`}
                 </li>
               ) : null}
               {sttReady && (ffmpegAvailable || !needsEngine) ? (

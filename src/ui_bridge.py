@@ -1758,9 +1758,15 @@ class UiBridge:
             provider = stt_engine.normalize_provider(provider)
             key, status, reused = stt_engine.resolve_stt_key(provider, self.config)
             if provider in stt_engine.STT_KEYLESS_PROVIDERS:
+                # Optional second arg: the draft-selected model (pre-Save).
+                draft_model = ""
+                if len(args) > 1 and str(args[1] or "").strip():
+                    draft_model = str(args[1]).strip()
+                elif str(kwargs.get("model") or kwargs.get("model_id") or "").strip():
+                    draft_model = str(kwargs.get("model") or kwargs.get("model_id")).strip()
                 result = stt_engine.test_stt_connection(
                     provider, api_key="",
-                    model=str(self.config.get("stt_model") or ""),
+                    model=draft_model or str(self.config.get("stt_model") or ""),
                 )
                 return self._ok({
                     "ok": bool(result.ok),

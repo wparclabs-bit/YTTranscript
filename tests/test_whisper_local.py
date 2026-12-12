@@ -893,6 +893,22 @@ class WhisperBridgeTests(unittest.TestCase):
         ]
         self.assertIn("cancelled", stages)
 
+    def test_bridge_test_connection_evaluates_draft_model_override(self):
+        self.binary_dir.mkdir(parents=True, exist_ok=True)
+        (self.binary_dir / "whisper-cli.exe").write_bytes(b"MZ" + b"\x00" * 16)
+        self.models_dir.mkdir(parents=True, exist_ok=True)
+        (self.models_dir / "ggml-tiny.bin").write_bytes(b"GGML" + b"\x00" * 16)
+        # Saved config points at small (not downloaded); draft picks tiny.
+        self.bridge.config["stt_model"] = "ggml-small.bin"
+        with patch.object(whisper_local.subprocess, "run",
+                          return_value=completed(stdout="whisper.cpp version: 1.9.6")):
+            saved = self.bridge.test_stt_connection("whisper_local")
+            draft = self.bridge.test_stt_connection("whisper_local", "ggml-tiny.bin")
+        self.assertTrue(saved["ok"], saved)
+        self.assertFalse(saved["data"]["ok"], saved)
+        self.assertTrue(draft["ok"], draft)
+        self.assertTrue(draft["data"]["ok"], draft)
+
     def test_bridge_test_connection_keyless_offline(self):
         self.binary_dir.mkdir(parents=True, exist_ok=True)
         (self.binary_dir / "whisper-cli.exe").write_bytes(b"MZ" + b"\x00" * 16)

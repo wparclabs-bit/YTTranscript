@@ -2,8 +2,8 @@
 
 Use this checklist before **every** portable Windows release. It is the manual counterpart to the automated suite and covers the `v1.7.0` baseline plus the `v1.8.0` Audio & Meeting Engine.
 
-- **Branch used for this revision:** `feat/v1.8.0-audio-meeting-suite`
-- **App version string:** `1.8.0` (released); the clean-room smoke reports `version:"1.8.0"`.
+- **Branch used for this revision:** `fix/v1.8.1-ai-provider-ux`
+- **App version string:** `1.8.1` (release candidate); the clean-room smoke must report `version:"1.8.1"`.
 - **Rule:** never print, paste into a ticket, or commit API keys, Notion tokens, or `data/secrets.dat`. Keys are write-only (DPAPI); only the 4-character hint may appear.
 - **Result legend:** mark `[x]` only when the item's **PASS** statement is true. Record failures with the exact toast, log line, and file path.
 
@@ -24,8 +24,8 @@ Session record:
 
 ### 1.1 Automated gate
 
-- [ ] Backend suite is green: `py -3.12 -m unittest discover -s tests -p "test*.py"` → `OK` (704 tests).
-- [ ] Frontend state tests are green: `cd frontend; npm test` → 8/8 pass (Node 22.18+ for built-in TypeScript test support).
+- [ ] Backend suite is green: `py -3.12 -m unittest discover -s tests -p "test*.py"` → `OK` (706 tests).
+- [ ] Frontend state tests are green: `cd frontend; npm test` → 16/16 pass (Node 22.18+ for built-in TypeScript test support).
 - [ ] Typecheck and production bundle are green: `cd frontend; npm run typecheck; npm run build`.
 - [ ] Working tree contains only the intended QA changes: `git status --porcelain` / `git diff --stat`.
 

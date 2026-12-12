@@ -1,5 +1,39 @@
 # Changelog
 
+## v1.8.1 - 2026-12-12 (Release candidate)
+
+Patch release: **Sequential AI Provider Settings UX & CI Release Guard**. Builds
+on v1.8.0 without changing the caption, STT, meeting, export or DPAPI contracts.
+
+### Changed
+- **`Settings -> AI Provider` sequential flow:** compact profile strip with `ACTIVE` + `New`; section **01 Connection & Auth** (label/protocol/URL, key-required toggle, write-only key row); **02 Model Selection** (single Model ID control, Fetch Models, inline result feedback, Pinned & Recent chips); **03 Verify & Activate** (Test Connection, Save Profile, Save & Set Active, Delete); **04 Advanced** (Chunk Char Limit + export toggles).
+- **Unified model binding:** the duplicate Default Model / Model inputs are gone. The single visible Model ID becomes the profile’s persisted `default_model`; when the profile is active it also updates `ai_active_model`.
+- **Auto-save staged keys:** Fetch Models persists a non-empty staged key when the profile requires one, then fetches using the edited draft URL/protocol/model. Save Profile, Save & Set Active and footer Save Settings all persist the staged key + profile + unified model atomically; the key input clears on success.
+- **Write-only contract guard:** `profileSavePayload()` / `fetchModelsPayload()` never attach `transient_api_key` when `requires_key: false`; `canClearProfileKey()` disables Clear for missing/local keys.
+- **Dark surface elevation:** added the `--bg-card` tier (modal shell -> section card -> recessed input) while preserving the warm charcoal/burnt-orange identity; only Save & Set Active is the primary in-card CTA.
+
+### Fixed
+- `Test Connection` bridge failures now render with the `×` danger prefix.
+- Clear API key is disabled unless a configured/locked key can actually be cleared.
+
+### CI
+- Release workflow runs `npm test` and the backend suite before packaging.
+- New `Check existing GitHub Release` step prevents automated overwrites; publishing is skipped when a curated release exists and otherwise creates a draft with `overwrite_files: false`.
+- `$LASTEXITCODE` from a missing `gh release view` is contained so the check step exits `0`.
+
+### Portable artifact
+- Release candidate: `dist/YTTranscript-v1.8.1-Portable-win64.zip` — **77,153,028 bytes** (73.58 MiB), `testzip()` clean, 287 entries.
+- SHA-256: `7f010cdc03623ec873fbe209ace2205f49c1e98e9f5cf86560bbbc64c699a900`
+- Audit: zero user state/dev files; **no** `ffmpeg.exe`, `ffprobe.exe`, `config.json`, `prompts.json`, `secrets.dat`, `watchlist.json`, `archive.txt`, `error.log`, `docs/`, `tests/`, `data/audio_tmp/`, `data/stt_checkpoints/`, `data/webview/`, non-empty `Output/`, or stray `.pyc`.
+- Clean-room extraction prepared at `%TEMP%\yttranscript-v181-cleanroom\YTTranscript\YTTranscript.exe` for manual smoke.
+
+### Verification
+- `py_compile` on all `src/*.py`: OK.
+- Backend: **706/706 PASS**.
+- Frontend: **16/16 state tests PASS**; `npm run typecheck` and `npm run build` PASS.
+- PyInstaller (`YTTranscript.spec`) + `scripts/package_portable.py`: PASS.
+- Manual clean-room smoke remains pending before merge/tag.
+
 ## v1.8.0 - 2026-12-12 (Released)
 
 Minor release: **Audio & Meeting Engine (Phase A)** (ADR 0011). Meetings and

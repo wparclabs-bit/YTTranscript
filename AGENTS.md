@@ -1,4 +1,4 @@
-# AGENTS.md — YTTranscript (v1.8.0)
+# AGENTS.md — YTTranscript (v1.8.1 release candidate)
 
 Portable Windows 11 YouTube transcript + AI summary desktop app. This file is the first thing an agent should read; [`ROADMAP.md`](ROADMAP.md) is the canonical forward plan.
 
@@ -10,7 +10,7 @@ Portable Windows 11 YouTube transcript + AI summary desktop app. This file is th
 - **Serving:** PyWebView's built-in local HTTP server (`http_server=True`) serves the bundled `frontend/dist`; keep this path unless you re-verify frozen mode.
 - **Backend modules:** `config_manager`, `ytdlp_engine`, `audio_engine`, `stt_engine`, `meeting_intake`, `caption_parser`, `exporters`, `summarizer`, `ai_providers`, `secret_vault`, `pdf_exporter`, `orchestration`, `library_index`, `prompt_manager`, `updater`, `error_log`, `secret_safety`, `obsidian_exporter`, `notion_exporter`, `watchlist_manager`.
 - **Diagram engine (v1.4.0):** `diagram_skills`, `diagram_dispatcher`, `mermaid_to_flowchart`, `editorial_svg`, `flowchart_spec`, `flowchart_render`, and `diagram_family_{flow,hierarchy,structural,interaction,schema,quant}`.
-- **Artifacts:** v1.8.0 is released on `main` (annotated tag `v1.8.0`, 2026-12-12; portable ZIP built/audited, clean-room frozen smoke PASS). v1.7.0 is the previous release (merge `3eb5f7e`, annotated tag `v1.7.0`); `v1.6.0`/`v1.5.1`/`v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` are immutable.
+- **Artifacts:** v1.8.1 is a release candidate on `fix/v1.8.1-ai-provider-ux` (AI Provider sequential UX + CI release guard; portable ZIP built for clean-room smoke, merge/tag pending). v1.8.0 is the latest published release on `main` (annotated tag `v1.8.0`, 2026-12-12); v1.7.0 is the previous release (merge `3eb5f7e`, annotated tag `v1.7.0`); `v1.6.0`/`v1.5.1`/`v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` are immutable.
 - **Full module map and data flow:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## 2. Removed legacy code
@@ -97,4 +97,4 @@ py -3.12 scripts/package_portable.py
 
 ## 7. Next tasks
 
-See [`ROADMAP.md`](ROADMAP.md). **v1.8.0 Phase A is RELEASED on `main`** (annotated tag `v1.8.0`, 2026-12-12; ADR 0011): on-demand `bin/ffmpeg.exe` sidecar + audio preprocessing; four pure-REST cloud STT adapters + write-only DPAPI `stt:<provider>` keys + resumable checkpoints; `meeting_intake` + YouTube no-caption fallback + `meeting_mom` preset + **Meetings & Media** view. **Stage 4 Live QA fixes shipped**: native media-picker cancel/filter, STT chunk-cancel/MAX_PATH/fallback-archive guards, immediate STT readiness sync with staged-key save, the Settings → AI Provider snap-back fix, and [`docs/MANUAL_QA_CHECKLIST.md`](docs/MANUAL_QA_CHECKLIST.md). Verification: **704/704** backend + **8/8** frontend state tests, `npm run typecheck`/`npm run build` PASS, PyInstaller + `scripts/package_portable.py` PASS, and the clean-room frozen smoke PASS (`version:"1.8.0"`, `presets:7`, `configKeys:41`, `errors:[]`, no `error.log`). **Next: Phase B** (local whisper.cpp + NIM gRPC, issue #6) and **Phase C** (WASAPI live recorder, issue #7) on separate milestones. Do not move the released tags.
+See [`ROADMAP.md`](ROADMAP.md). **v1.8.1 is a release candidate** on `fix/v1.8.1-ai-provider-ux`: sequential `Settings -> AI Provider` UX (01–04), unified model binding, auto-save staged write-only keys, three-tier dark surface elevation, and CI release anti-overwrite guards. Verification: **706/706** backend + **16/16** frontend state tests, typecheck/build PASS, portable ZIP built/audited for clean-room smoke. v1.8.0 remains the latest published release. **Next: clean-room smoke, then merge/tag only with explicit approval.** Phase B (local whisper.cpp + NIM gRPC, #6) and Phase C (WASAPI live recorder, #7) remain separate milestones. Do not move the released tags.

@@ -14,7 +14,7 @@ function makeConfig(activeModel: string): Config {
 
 function makeBootstrap(config: Config, readiness: boolean): Bootstrap {
   return {
-    version: "1.8.1",
+    version: "1.8.2",
     ytdlp_version: "2026.01.01",
     config,
     presets: [],

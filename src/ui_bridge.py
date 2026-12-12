@@ -113,7 +113,7 @@ MEDIA_STAGE_PREFIXES = (
 class UiBridge:
     """JS-facing API object passed to ``webview.create_window(js_api=...)``."""
 
-    VERSION = "1.8.1"
+    VERSION = "1.8.2"
 
     def __init__(
         self,

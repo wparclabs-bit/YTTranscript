@@ -1,4 +1,4 @@
-# HANDOFF — session checkpoints (v1.4.0 → v1.8.1)
+# HANDOFF — session checkpoints (v1.4.0 → v1.8.2)
 
 > **Consumed 2026-12-07:** v1.5.0 shipped (merge `24d6e08`, annotated tag `v1.5.0`). This document is
 > kept as the record of that session's plan; the "current state" block and the mission below are
@@ -7,7 +7,40 @@
 
 ---
 
-## v1.8.1 checkpoint — RELEASED (2026-12-12, current)
+## v1.8.2 checkpoint — RELEASE CANDIDATE (2026-12-12, current)
+
+- **Release state:** release candidate on `feat/phase-b1-local-whisper`
+  (HEAD `6c14ff4` + uncommitted docs/version/build working tree). Not merged,
+  tagged, or pushed; v1.8.1 remains the latest published release on `main`.
+- **Scope:** Phase B Slice B1 (issue #6, ADR 0012) — local offline
+  `whisper.cpp` STT: pinned `b5907` sidecar (`cpu`/`blas`/`cuda12`/`cuda11`)
+  in `bin/whisper/`, 5-model GGML manager in `data/models/whisper/`, keyless
+  execution through the existing checkpoint pipeline, sequential setup panel
+  + live readiness in Settings/Meetings. **Slice B2 (NVIDIA NIM Riva gRPC)
+  is Deferred / Out of Scope for v1.8.2** (ADR 0012 §7) — no `nvidia_nim`
+  provider or UI ships.
+- **Version:** `1.8.2` in `src/updater.py`, `src/ui_bridge.py`,
+  `src/whisper_local.py` (user-agent), `frontend/package.json` +
+  `package-lock.json`, `frontend/src/lib/mockBridge.ts`,
+  `scripts/package_portable.py`, version-asserting tests, and active docs.
+- **Gates:** `py_compile` OK; **752/752** backend; `npm test` **29/29**;
+  `npm run typecheck` + `npm run build` PASS; PyInstaller +
+  `scripts/package_portable.py` PASS; live isolated `%TEMP%` E2E (blas +
+  tiny, SHA-verified) PASS.
+- **Portable artifact:** `dist/YTTranscript-v1.8.2-Portable-win64.zip` —
+  **77,200,410 bytes** (73.62 MiB), 287 entries, SHA-256
+  `d139cc38d5c729524867af7026de3fce01da73ed83705605a7db96f143a25c51`;
+  zero Whisper payload and zero user state in the ZIP.
+- **Clean-room:** extracted at
+  `%TEMP%\yttranscript-v182-cleanroom\YTTranscript\YTTranscript.exe` for
+  manual smoke (initial tree has no `data/`, no `bin/whisper/`, no
+  `secrets.dat`); smoke itself still pending.
+- **Next:** manual clean-room smoke → merge/tag only with explicit approval →
+  Phase C (WASAPI live recorder, issue #7).
+
+---
+
+## v1.8.1 checkpoint — RELEASED (2026-12-12; historical)
 
 - **Release:** `main` at `eafdd46` (tag `v1.8.1`, curated GitHub Release;
   commit `997bfa3` bumped the version). Issue #8 is closed and Done in
@@ -32,7 +65,8 @@
   gate on Windows 8.3 temp-path assertions before the guard steps; the
   curated release is intact and the test fix is on
   `fix/ci-windows-shortpath-tests`.
-- **Next:** Phase B (local whisper.cpp + NIM Riva gRPC, issue #6).
+- **Next (at the time):** Phase B (local whisper.cpp + NIM Riva gRPC, issue #6) —
+  delivered as v1.8.2 Slice B1 with B2 deferred (see the v1.8.2 checkpoint above).
 
 ---
 

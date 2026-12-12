@@ -2,8 +2,8 @@
 
 Use this checklist before **every** portable Windows release. It is the manual counterpart to the automated suite and covers the `v1.7.0` baseline plus the `v1.8.0` Audio & Meeting Engine.
 
-- **Branch used for this revision:** `fix/v1.8.1-ai-provider-ux`
-- **App version string:** `1.8.1` (release candidate); the clean-room smoke must report `version:"1.8.1"`.
+- **Branch used for this revision:** `feat/phase-b1-local-whisper`
+- **App version string:** `1.8.2` (release candidate); the clean-room smoke must report `version:"1.8.2"`.
 - **Rule:** never print, paste into a ticket, or commit API keys, Notion tokens, or `data/secrets.dat`. Keys are write-only (DPAPI); only the 4-character hint may appear.
 - **Result legend:** mark `[x]` only when the item's **PASS** statement is true. Record failures with the exact toast, log line, and file path.
 

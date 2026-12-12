@@ -1,8 +1,9 @@
 # v1.8.x Phase B: local whisper.cpp sidecar, GGML model manager, and NVIDIA NIM gRPC
 
-Status: accepted — Phase B recon complete on `feat/phase-b1-local-whisper`
-(based on `main` `942dd42`); Slice B1-A (backend core) in progress after
-approval, frontend in B1-B; Slice B2 not yet spiked. No version bump or tag.
+Status: accepted — Slice B1 shipped in v1.8.2 (release candidate on
+`feat/phase-b1-local-whisper`, based on `main` `942dd42`). **Slice B2
+(NVIDIA NIM Riva gRPC) is Deferred / Out of Scope for Phase B (`v1.8.2`)** —
+see §7. No Phase B tag yet.
 
 ## Context
 
@@ -70,7 +71,7 @@ job.
 | Slice | Provider id | Transport | New Python deps |
 |---|---|---|---|
 | **B1** | `whisper_local` | local `whisper-cli.exe` subprocess | **0** |
-| **B2** | `nvidia_nim` | NVIDIA Riva gRPC → `grpc.nvcf.nvidia.com:443` | `grpcio` + `protobuf` (+ generated stubs) — gated by the §7 spike |
+| **B2** | `nvidia_nim` | NVIDIA Riva gRPC → `grpc.nvcf.nvidia.com:443` | **Deferred / Out of Scope for v1.8.2** (§7) |
 
 B1 ships alone. B2 starts only after B1 passes its gates (§6). Neither slice
 changes the four Phase A providers, their vault entries, or their defaults.
@@ -252,7 +253,16 @@ All five are multilingual `.bin` models (no `.en`-only models in B1).
   smoke (`--smoke` exit 0, `mode:"real"`, no `error.log`) and a manual
   end-to-end local transcription of a short Indonesian/English clip.
 
-### 7. Slice B2 blueprint: `nvidia_nim` via Riva gRPC (after B1)
+### 7. Slice B2 (`nvidia_nim` via Riva gRPC): Deferred / Out of Scope for v1.8.2
+
+**Decision (v1.8.2):** Slice B2 is deferred. The four Phase A pure-REST cloud
+providers plus B1 local offline whisper.cpp (CPU/BLAS/CUDA) already cover the
+product's STT needs, so v1.8.2 ships without the costs B2 would add: new
+`grpcio`/`protobuf` dependencies (plus generated stubs) bloating the portable
+ZIP, PyInstaller `roots.pem`/native-extension risk in the frozen build, and
+the UX friction of per-model `function-id` UUIDs. The blueprint below is kept
+as a future spike record; it is not part of v1.8.2 and no `nvidia_nim`
+provider, vault entry, or UI exists in the shipped app.
 
 Recon facts (NVIDIA docs/build.nvidia.com, 2026-12-12): cloud NIM ASR is
 gRPC at `grpc.nvcf.nvidia.com:443` with TLS; per-call metadata carries

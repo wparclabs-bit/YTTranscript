@@ -1,4 +1,4 @@
-# HANDOFF — session checkpoints (v1.4.0 → v1.8.1 release candidate)
+# HANDOFF — session checkpoints (v1.4.0 → v1.8.1)
 
 > **Consumed 2026-12-07:** v1.5.0 shipped (merge `24d6e08`, annotated tag `v1.5.0`). This document is
 > kept as the record of that session's plan; the "current state" block and the mission below are
@@ -7,10 +7,11 @@
 
 ---
 
-## v1.8.1 checkpoint — RELEASE CANDIDATE PREPARED (2026-12-12, current)
+## v1.8.1 checkpoint — RELEASED (2026-12-12, current)
 
-- **Branch:** `fix/v1.8.1-ai-provider-ux` (HEAD `6d9832e`; no commit,
-  merge, tag or push yet).
+- **Release:** `main` at `eafdd46` (tag `v1.8.1`, curated GitHub Release;
+  commit `997bfa3` bumped the version). Issue #8 is closed and Done in
+  Project #3.
 - **Scope:** sequential `Settings -> AI Provider` UX (01–04), unified model
   binding, auto-save of staged write-only keys, two-step key clear,
   three-tier dark surface elevation, and CI release anti-overwrite guards.
@@ -25,11 +26,13 @@
   **77,153,028 bytes** (73.58 MiB), 287 entries, SHA-256
   `7f010cdc03623ec873fbe209ace2205f49c1e98e9f5cf86560bbbc64c699a900`;
   zero `ffmpeg.exe`/`ffprobe.exe` and zero user state in the ZIP.
-- **Clean-room:** `%TEMP%\yttranscript-v181-cleanroom\YTTranscript\YTTranscript.exe`
-  (manual smoke pending: version `1.8.1`, AI Provider 01–04, data beside
-  the `.exe`).
-- **Next:** clean-room smoke, then commit/merge/tag only with explicit
-  approval.
+- **Clean-room:** smoke PASS; the temporary extraction folder was removed
+  after the release.
+- **CI caveat:** `release.yml` run 48936754195 stopped at the backend test
+  gate on Windows 8.3 temp-path assertions before the guard steps; the
+  curated release is intact and the test fix is on
+  `fix/ci-windows-shortpath-tests`.
+- **Next:** Phase B (local whisper.cpp + NIM Riva gRPC, issue #6).
 
 ---
 

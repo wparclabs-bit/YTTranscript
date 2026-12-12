@@ -23,7 +23,8 @@ class FlowchartBridgeExportTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        # Canonical long form: the CI temp root can be an 8.3 short path.
+        self.root = Path(temporary.name).resolve()
         self.channel = "Probe Channel"
         self.summary_dir = self.root / self.channel / "Summary"
         self.summary_dir.mkdir(parents=True)

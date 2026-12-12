@@ -47,7 +47,8 @@ class ErrorLogTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        # Canonical long form: the CI temp root can be an 8.3 short path.
+        self.root = Path(temporary.name).resolve()
         patcher = patch.object(error_log, "app_root", return_value=self.root)
         patcher.start()
         self.addCleanup(patcher.stop)

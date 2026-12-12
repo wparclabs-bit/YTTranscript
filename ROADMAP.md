@@ -4,31 +4,35 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.8.0 - Audio & Meeting Engine (Phase A)** (annotated tag `v1.8.0`, released 2026-12-12) |
-| Patch candidate | **v1.8.1** on `fix/v1.8.1-ai-provider-ux` (AI Provider sequential UX + CI release guard; version bumped, portable ZIP built, clean-room smoke pending) |
-| Previous release | **v1.7.0** (merge `3eb5f7e`, annotated tag `v1.7.0`) |
+| Current release | **v1.8.1 - Sequential AI Provider Settings UX & CI Release Guard** (merge `eafdd46`, released 2026-12-12) |
+| Previous release | **v1.8.0 - Audio & Meeting Engine (Phase A)** (annotated tag `v1.8.0`, released 2026-12-12) |
+| Older release | **v1.7.0** (merge `3eb5f7e`, annotated tag `v1.7.0`) |
 | Next milestone | **v1.8.x Phase B** (local whisper.cpp + NVIDIA NIM Riva gRPC STT, issue #6) and **v1.9.0 Phase C** (WASAPI live recorder, issue #7) |
 | Test baseline | **706/706** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **16/16** frontend state tests (`npm test`); 531 at v1.7.0 → 571 Stage 1 → 613 Stage 2 → 672 Stage 3 → 704 Stage 4 → 706 v1.8.1 |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser or network dependency for rendering/export; `ffmpeg.exe` is an **optional on-demand audio sidecar** (never bundled in the ZIP) |
-| Tag rule | `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+| Tag rule | `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
 ---
 
-## Patch candidate — v1.8.1 (clean-room smoke pending)
+## v1.8.1 — released 2026-12-12 (main `eafdd46`)
 
-Focused AI Provider UX patch on `fix/v1.8.1-ai-provider-ux`:
+Focused AI Provider UX patch, released on `main` as merge `eafdd46` with tag
+`v1.8.1` and the curated GitHub Release:
 sequential `Settings -> AI Provider` sections 01–04, unified model binding,
 auto-save of staged write-only API keys, two-step key clear, three-tier dark
 surface elevation within the warm charcoal + burnt-orange identity, and a
 GitHub Actions release guard that never overwrites a curated release. Version
-is bumped to `1.8.1`; the portable ZIP is built and audited for the clean-room
-smoke. Artifact: `dist/YTTranscript-v1.8.1-Portable-win64.zip` — 77,153,028
-bytes, SHA-256 `7f010cdc03623ec873fbe209ace2205f49c1e98e9f5cf86560bbbc64c699a900`.
-v1.8.0 remains the latest published release until the merge/tag is approved.
+is `1.8.1`; artifact `dist/YTTranscript-v1.8.1-Portable-win64.zip` —
+77,153,028 bytes, SHA-256
+`7f010cdc03623ec873fbe209ace2205f49c1e98e9f5cf86560bbbc64c699a900`.
+Issue #8 is closed and Done in Project #3. CI `release.yml` run 48936754195
+stopped at the backend test gate on Windows 8.3 temp-path assertions before
+the guard steps; the curated release is intact and the test fix is tracked on
+`fix/ci-windows-shortpath-tests`.
 
 ---
 
-## Current release — v1.8.0 (released 2026-12-12)
+## v1.8.0 — previous release (released 2026-12-12)
 
 Phase A is released on `main` with annotated tag `v1.8.0`. Version constants
 are `1.8.0` and the portable ZIP is built and audited. The clean-room frozen

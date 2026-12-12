@@ -936,7 +936,8 @@ class MediaPipelineTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        # Canonical long form: the CI temp root can be an 8.3 short path.
+        self.root = Path(temporary.name).resolve()
         self.output = self.root / "Output"
         self.workdir = self.root / "audio-work"
         self.workdir.mkdir()
@@ -1632,8 +1633,10 @@ class MediaPathSafetyTests(unittest.TestCase):
     def test_long_title_is_consistent_between_path_and_frontmatter(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        root = Path(temporary.name) / ("deep_" + "z" * 100)
-        media = Path(temporary.name) / "rapat.mp3"
+        # Canonical long form: the CI temp root can be an 8.3 short path.
+        base = Path(temporary.name).resolve()
+        root = base / ("deep_" + "z" * 100)
+        media = base / "rapat.mp3"
         media.write_bytes(b"ID3")
         long_title = "Rapat Mingguan Sangat Panjang " * 6
         config = {

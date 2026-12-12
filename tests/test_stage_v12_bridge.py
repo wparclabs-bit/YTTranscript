@@ -59,7 +59,8 @@ class LibraryIndexTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        # Canonical long form: the CI temp root can be an 8.3 short path.
+        self.root = Path(temporary.name).resolve()
         channel_a = self.root / "ChannelA"
         for name in ("Transcript", "Summary", "assets"):
             (channel_a / name).mkdir(parents=True)

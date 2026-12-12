@@ -109,7 +109,8 @@ class HtmlExporterTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        # Canonical long form: the CI temp root can be an 8.3 short path.
+        self.root = Path(self.temporary.name).resolve()
         self.output = self.root / "Output"
         self.md = _write_summary(self.root)
         self.text = self.md.read_text(encoding="utf-8")
@@ -296,7 +297,8 @@ class HtmlAutoExportTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        # Canonical long form: the CI temp root can be an 8.3 short path.
+        self.root = Path(self.temporary.name).resolve()
         self.output = self.root / "Output"
         self.summary = self.output / "ChannelA" / "Summary" / "2026-12-07 - Alpha [Exhaustive].md"
         self.summary.parent.mkdir(parents=True)

@@ -5,7 +5,7 @@ Deliverable folder name: **`YTTranscript`**
 
 ## Read in this order
 
-1. [`HANDOFF.md`](HANDOFF.md) — **session checkpoints**: the latest v1.8.0 Stage 4 release-candidate block is at the top; older v1.7.0/v1.5.0 entries are historical.
+1. [`HANDOFF.md`](HANDOFF.md) — **session checkpoints**: the latest v1.8.1 release-candidate block is at the top; older v1.8.0/v1.7.0/v1.5.0 entries are historical.
 2. [`../AGENTS.md`](../AGENTS.md) — current PyWebView architecture, removed legacy policy, invariants and commands.
 3. [`../ROADMAP.md`](../ROADMAP.md) - **canonical roadmap**: released v1.8.0, the v1.7.0 baseline, the deferred backlog and the mandatory release chain.
 4. [`ARCHITECTURE.md`](ARCHITECTURE.md) — shipped module map, end-to-end data flow, the diagram render seam, the vector-native PDF pipeline and the bridge surface.
@@ -23,14 +23,15 @@ Deliverable folder name: **`YTTranscript`**
 
 ## Current status (2026-12-12)
 
+- **v1.8.1 release candidate** on `fix/v1.8.1-ai-provider-ux`: sequential `Settings -> AI Provider` UX (01–04), unified model binding, auto-save staged write-only keys, three-tier dark surface elevation, and CI release anti-overwrite guards. Version `1.8.1`; portable ZIP built for clean-room smoke. **v1.8.0 remains the latest published release.**
 - **v1.8.0 released 2026-12-12** on `main` (annotated tag `v1.8.0`): version `1.8.0`, portable ZIP built/audited, clean-room frozen smoke PASS (`version:"1.8.0"`, `ready:true`, `errors:[]`). **v1.7.0 is the previous release** (merge `3eb5f7e`, annotated tag `v1.7.0`); v1.6.0 shipped earlier.
 - **Audio & Meeting Engine (v1.8.0 Phase A)** — on-demand `bin/ffmpeg.exe`, four pure-REST cloud STT providers with write-only DPAPI keys, YouTube no-caption fallback (Gemini direct URL → audio download + chunked STT), meeting/local-media intake to `Output/_Meetings/` + `Output/_LocalMedia/`, and the built-in **Minutes of Meeting (MoM)** preset (ADR 0011).
 - **Live QA fixes in Stage 4** — media-picker cancel/filter, STT chunk-cancel/MAX_PATH/fallback-archive guards, immediate STT readiness sync with staged-key save, and the Settings → AI Provider snap-back fix. Manual regression coverage: [`MANUAL_QA_CHECKLIST.md`](MANUAL_QA_CHECKLIST.md).
 - **Workflow suite (v1.7.0)** — in-app update checker (GitHub Releases, never auto-installs), Obsidian & Notion export (Notion token only in the DPAPI vault, write-only), and watched channels/playlists sync (metadata-only `--flat-playlist` checks, `data/watchlist.json`; ADR 0010).
 - **Multi-provider AI** — Provider Profiles for OpenAI-compatible (incl. NVIDIA NIM), Anthropic and Gemini, Saved & Recent Models with a Quick Switcher, and API keys encrypted in a Windows DPAPI vault (`data/secrets.dat`, write-only; ADR 0009).
-- **Verification:** `py_compile` OK, **704/704** backend tests, **8/8** frontend state tests, `npm run typecheck` + `npm run build` PASS.
-- **Artifact:** `dist/YTTranscript-v1.8.0-Portable-win64.zip` — 77,150,741 bytes, SHA-256 `676bcf14…4fd8df64`; clean-room frozen smoke PASS, no `error.log`.
-- **Next:** Phase B (local whisper.cpp + NIM gRPC, issue #6) and Phase C (WASAPI live recorder, issue #7).
+- **Verification:** `py_compile` OK, **706/706** backend tests, **16/16** frontend state tests, `npm run typecheck` + `npm run build` PASS.
+- **Artifact:** `dist/YTTranscript-v1.8.1-Portable-win64.zip` — 77,153,028 bytes, SHA-256 `7f010cdc…c699a900`; clean-room exe at `%TEMP%\yttranscript-v181-cleanroom\YTTranscript\YTTranscript.exe`. v1.8.0 artifact: 77,150,741 bytes, SHA-256 `676bcf14…4fd8df64`.
+- **Next:** clean-room v1.8.1 smoke, then merge/tag with explicit approval; Phase B (local whisper.cpp + NIM gRPC, #6) and Phase C (WASAPI live recorder, #7).
 
 ## Conventions
 

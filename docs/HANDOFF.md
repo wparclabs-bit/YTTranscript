@@ -1,4 +1,4 @@
-# HANDOFF — session checkpoints (v1.4.0 → v1.8.0)
+# HANDOFF — session checkpoints (v1.4.0 → v1.8.1 release candidate)
 
 > **Consumed 2026-12-07:** v1.5.0 shipped (merge `24d6e08`, annotated tag `v1.5.0`). This document is
 > kept as the record of that session's plan; the "current state" block and the mission below are
@@ -7,7 +7,33 @@
 
 ---
 
-## v1.8.0 Stage 4 checkpoint — RELEASED (2026-12-12, current)
+## v1.8.1 checkpoint — RELEASE CANDIDATE PREPARED (2026-12-12, current)
+
+- **Branch:** `fix/v1.8.1-ai-provider-ux` (HEAD `6d9832e`; no commit,
+  merge, tag or push yet).
+- **Scope:** sequential `Settings -> AI Provider` UX (01–04), unified model
+  binding, auto-save of staged write-only keys, two-step key clear,
+  three-tier dark surface elevation, and CI release anti-overwrite guards.
+- **Version:** `1.8.1` in `src/updater.py`, `src/ui_bridge.py`,
+  `frontend/package.json`, `frontend/package-lock.json`,
+  `frontend/src/lib/mockBridge.ts`, `scripts/package_portable.py`, tests and
+  active docs.
+- **Gates:** `py_compile` OK; **706/706** backend; `npm test` **16/16**;
+  `npm run typecheck` + `npm run build` PASS; PyInstaller +
+  `scripts/package_portable.py` PASS.
+- **Portable artifact:** `dist/YTTranscript-v1.8.1-Portable-win64.zip` —
+  **77,153,028 bytes** (73.58 MiB), 287 entries, SHA-256
+  `7f010cdc03623ec873fbe209ace2205f49c1e98e9f5cf86560bbbc64c699a900`;
+  zero `ffmpeg.exe`/`ffprobe.exe` and zero user state in the ZIP.
+- **Clean-room:** `%TEMP%\yttranscript-v181-cleanroom\YTTranscript\YTTranscript.exe`
+  (manual smoke pending: version `1.8.1`, AI Provider 01–04, data beside
+  the `.exe`).
+- **Next:** clean-room smoke, then commit/merge/tag only with explicit
+  approval.
+
+---
+
+## v1.8.0 Stage 4 checkpoint — RELEASED (2026-12-12; historical)
 
 - **Release line:** `main` (merged from `feat/v1.8.0-audio-meeting-suite`).
   Stage 4 fixes are `7fe1fd8`, `88e7575`, `501a172`; the release commit,

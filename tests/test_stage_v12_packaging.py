@@ -46,15 +46,15 @@ class EntrypointTests(unittest.TestCase):
         )
         self.assertEqual(result.stdout.strip(), "False")
 
-    def test_version_is_release_1_8_0(self):
-        self.assertEqual(ui_bridge.UiBridge.VERSION, "1.8.0")
+    def test_version_is_release_1_8_1(self):
+        self.assertEqual(ui_bridge.UiBridge.VERSION, "1.8.1")
 
 
 class SmokeOutTests(unittest.TestCase):
     def test_smoke_out_writes_valid_json_atomically(self):
         with tempfile.TemporaryDirectory() as temporary:
             target = Path(temporary) / "nested" / "probe.json"
-            payload = {"mode": "real", "ready": True, "version": "1.8.0"}
+            payload = {"mode": "real", "ready": True, "version": "1.8.1"}
             written = web_app.write_smoke_report(target, payload)
             self.assertEqual(written, target)
             self.assertEqual(json.loads(target.read_text(encoding="utf-8")), payload)
@@ -108,7 +108,7 @@ class SpecTests(unittest.TestCase):
 
     def test_package_script_targets_v18_and_audits_state(self):
         source = (ROOT / "scripts" / "package_portable.py").read_text(encoding="utf-8")
-        self.assertIn("YTTranscript-v1.8.0-Portable-win64.zip", source)
+        self.assertIn("YTTranscript-v1.8.1-Portable-win64.zip", source)
         self.assertIn("data/webview", source)
         self.assertIn("audit_zip", source)
         self.assertIn("testzip", source)

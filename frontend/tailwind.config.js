@@ -7,6 +7,7 @@ export default {
         app: "var(--bg-app)",
         rail: "var(--bg-rail)",
         surface: "var(--bg-surface)",
+        card: "var(--bg-card)",
         input: "var(--bg-input)",
         hover: "var(--bg-hover)",
         ink: "var(--text-primary)",

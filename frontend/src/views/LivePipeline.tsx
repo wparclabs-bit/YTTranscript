@@ -10,6 +10,7 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
+import { useI18n } from "../lib/I18nContext";
 import type { JobState, LogEvent } from "../lib/types";
 import { Badge, Button, CountChip, EmptyState, IconButton } from "../components/ui";
 import { WorkingOrbitRing } from "../components/WorkingOrbitRing";
@@ -28,33 +29,35 @@ type LivePipelineProps = {
   onOpenResult: (path?: string) => void;
 };
 
-const DOWNLOAD_STAGES = [
-  { key: "resolving", label: "Queue & Resolve" },
-  { key: "captions", label: "Fetch Captions" },
-  { key: "summarizing", label: "AI Summarize" },
-  { key: "pdf", label: "Build PDF" },
+type PipelineStage = { key: string; labelKey: string };
+
+const DOWNLOAD_STAGES: PipelineStage[] = [
+  { key: "resolving", labelKey: "pipeline.stageQueueResolve" },
+  { key: "captions", labelKey: "pipeline.stageFetchCaptions" },
+  { key: "summarizing", labelKey: "pipeline.stageAiSummarize" },
+  { key: "pdf", labelKey: "pipeline.stageBuildPdf" },
 ];
 
-const SUMMARY_STAGES = [
-  { key: "resolving", label: "Discover Files" },
-  { key: "summarizing", label: "AI Summarize" },
-  { key: "pdf", label: "Export PDF" },
+const SUMMARY_STAGES: PipelineStage[] = [
+  { key: "resolving", labelKey: "pipeline.stageDiscoverFiles" },
+  { key: "summarizing", labelKey: "pipeline.stageAiSummarize" },
+  { key: "pdf", labelKey: "pipeline.stageExportPdf" },
 ];
 
-const MEDIA_STAGES = [
-  { key: "extracting_audio", label: "Extract Audio" },
-  { key: "transcribing", label: "Transcribe" },
-  { key: "saving_transcript", label: "Save Transcript" },
-  { key: "summarizing", label: "AI Summarize" },
-  { key: "exporting_pdf", label: "Export" },
+const MEDIA_STAGES: PipelineStage[] = [
+  { key: "extracting_audio", labelKey: "pipeline.stageExtractAudio" },
+  { key: "transcribing", labelKey: "pipeline.stageTranscribe" },
+  { key: "saving_transcript", labelKey: "pipeline.stageSaveTranscript" },
+  { key: "summarizing", labelKey: "pipeline.stageAiSummarize" },
+  { key: "exporting_pdf", labelKey: "pipeline.stageExport" },
 ];
 
 /** A live recording is already captured; there is no extraction phase. */
-const RECORDER_STAGES = [
-  { key: "transcribing", label: "Transcribe" },
-  { key: "saving_transcript", label: "Save Transcript" },
-  { key: "summarizing", label: "AI Summarize" },
-  { key: "exporting_pdf", label: "Export" },
+const RECORDER_STAGES: PipelineStage[] = [
+  { key: "transcribing", labelKey: "pipeline.stageTranscribe" },
+  { key: "saving_transcript", labelKey: "pipeline.stageSaveTranscript" },
+  { key: "summarizing", labelKey: "pipeline.stageAiSummarize" },
+  { key: "exporting_pdf", labelKey: "pipeline.stageExport" },
 ];
 
 /**
@@ -154,16 +157,17 @@ export function LivePipeline({
   onNewBatch,
   onOpenResult,
 }: LivePipelineProps) {
+  const { t, formatStage, formatError } = useI18n();
   if (!job) {
     return (
       <div className="mx-auto w-full max-w-[980px] px-8 py-8">
         <EmptyState
           icon={<ListChecks className="h-5 w-5" />}
-          title="No job running"
-          description="Start a transcript batch or summarize existing files and the live four-stage stepper will appear here."
+          title={t("pipeline.noJobTitle")}
+          description={t("pipeline.noJobDesc")}
           action={
             <Button variant="primary" icon={<Play className="h-3.5 w-3.5" />} onClick={onNewBatch}>
-              New Batch
+              {t("pipeline.newBatch")}
             </Button>
           }
         />
@@ -209,29 +213,35 @@ export function LivePipeline({
           <div className="flex items-center gap-2">
             <Badge tone={isUpdate ? "warning" : "accent"}>
               {isUpdate
-                ? "yt-dlp update"
+                ? t("pipeline.badgeUpdate")
                 : isRecorder
-                  ? "Live recording"
+                  ? t("pipeline.badgeLiveRecording")
                   : isMedia
-                    ? "Meeting & media"
+                    ? t("pipeline.badgeMeetingMedia")
                     : isSummary
-                      ? "Summary batch"
-                      : "Download batch"}
+                      ? t("pipeline.badgeSummaryBatch")
+                      : t("pipeline.badgeDownloadBatch")}
             </Badge>
             <Badge tone={job.paused ? "warning" : finished ? "success" : "muted"}>
-              {job.paused ? "Paused" : job.status}
+              {job.paused ? t("pipeline.paused") : job.status}
             </Badge>
           </div>
           <h2 className="mt-2 truncate font-display text-[20px] font-normal leading-tight tracking-[-0.015em] text-ink">
-            {job.current_title || job.stage_label || "Preparing job"}
+            {job.current_title ||
+              (job.stage ? formatStage(job.stage) : job.stage_label) ||
+              t("pipeline.preparingJob")}
           </h2>
           <div className="mt-1 text-[12px] text-muted">
-            {job.total ? `${job.active_index} / ${job.total} items` : job.stage_label}
-            {job.job === "download" ? " · sequential · native captions" : ""}
+            {job.total
+              ? t("pipeline.itemsCount", { active: job.active_index, total: job.total })
+              : job.stage
+                ? formatStage(job.stage)
+                : job.stage_label}
+            {job.job === "download" ? t("pipeline.sequentialNative") : ""}
             {isRecorder
-              ? " · local recording"
+              ? t("pipeline.localRecordingSuffix")
               : isMedia
-                ? " · speaker-labelled transcript"
+                ? t("pipeline.speakerLabelledSuffix")
                 : ""}
           </div>
         </div>
@@ -242,7 +252,7 @@ export function LivePipeline({
               icon={job.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
               onClick={onTogglePause}
             >
-              {job.paused ? "Resume" : "Pause"}
+              {job.paused ? t("pipeline.resume") : t("pipeline.pause")}
             </Button>
           ) : null}
           {running ? (
@@ -252,7 +262,7 @@ export function LivePipeline({
               icon={<Square className="h-3.5 w-3.5" />}
               onClick={onCancel}
             >
-              {isSummary ? "Stop" : "Cancel"}
+              {isSummary ? t("pipeline.stop") : t("pipeline.cancel")}
             </Button>
           ) : null}
           {finished ? (
@@ -263,7 +273,7 @@ export function LivePipeline({
                 icon={<Play className="h-3.5 w-3.5" />}
                 onClick={onNewBatch}
               >
-                New Batch
+                {t("pipeline.newBatch")}
               </Button>
             )
           ) : null}
@@ -274,7 +284,7 @@ export function LivePipeline({
               icon={<FolderOpen className="h-3.5 w-3.5" />}
               onClick={() => onOpenResult(job.result_dir)}
             >
-              Open Result Folder
+              {t("pipeline.openResultFolder")}
             </Button>
           ) : null}
         </div>
@@ -285,9 +295,12 @@ export function LivePipeline({
           role="alert"
           className="panel-enter mt-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3"
         >
-          <div className="text-[13px] font-semibold text-danger">Job failed</div>
+          <div className="text-[13px] font-semibold text-danger">{t("pipeline.jobFailed")}</div>
           <p className="mt-0.5 text-[12px] leading-relaxed text-secondary">
-            {job.message || "Open the technical activity log below for the full error."}
+            {formatError(
+              { error: job.error ?? job.message, error_code: job.error_code },
+              t("pipeline.jobFailedHint"),
+            )}
           </p>
         </div>
       ) : null}
@@ -320,7 +333,7 @@ export function LivePipeline({
                       active ? "font-semibold text-ink" : complete ? "text-secondary" : "text-muted"
                     }`}
                   >
-                    {stage.label}
+                    {t(stage.labelKey)}
                   </span>
                 </div>
                 {index < stages.length - 1 ? (
@@ -340,9 +353,9 @@ export function LivePipeline({
           <div className="flex items-center justify-between text-[12px] text-muted">
             <span className="flex items-center gap-2">
               {job.stage === "cooldown" ? (
-                <Badge tone="warning">Anti-429 cooldown active</Badge>
+                <Badge tone="warning">{t("pipeline.cooldownActive")}</Badge>
               ) : (
-                <span>{job.stage_label}</span>
+                <span>{job.stage ? formatStage(job.stage) : job.stage_label}</span>
               )}
             </span>
             <span className="font-mono tabular-nums">{Math.round(job.progress * 100)}%</span>
@@ -356,10 +369,10 @@ export function LivePipeline({
         </div>
 
         <div className="mt-5 flex flex-wrap gap-2">
-          <CountChip label="Succeeded" value={counts.success} tone="text-success" />
-          <CountChip label="Skipped" value={counts.skipped} tone="text-secondary" />
-          <CountChip label="Failed" value={counts.failed} tone="text-danger" />
-          <CountChip label="Cancelled" value={counts.cancelled} tone="text-warning" />
+          <CountChip label={t("pipeline.succeeded")} value={counts.success} tone="text-success" />
+          <CountChip label={t("pipeline.skipped")} value={counts.skipped} tone="text-secondary" />
+          <CountChip label={t("pipeline.failed")} value={counts.failed} tone="text-danger" />
+          <CountChip label={t("pipeline.cancelledCount")} value={counts.cancelled} tone="text-warning" />
         </div>
       </div>
 
@@ -367,15 +380,19 @@ export function LivePipeline({
         <div className="flex items-center justify-between gap-2 border-b border-subtle px-4 py-2.5">
           <button onClick={onToggleLogs} className="flex items-center gap-2 text-[13px] font-medium text-ink">
             {logsExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-            Activity Log
-            {!logsExpanded && unread > 0 ? <Badge tone="accent">{unread} new</Badge> : null}
-            <span className="text-[11px] font-normal text-muted">({logs.length} lines)</span>
+            {t("pipeline.activityLog")}
+            {!logsExpanded && unread > 0 ? (
+              <Badge tone="accent">{t("pipeline.newLines", { count: unread })}</Badge>
+            ) : null}
+            <span className="text-[11px] font-normal text-muted">
+              {t("pipeline.linesCount", { count: logs.length })}
+            </span>
           </button>
           <div className="flex items-center gap-1">
-            <IconButton label="Copy log" onClick={onCopyLogs}>
+            <IconButton label={t("pipeline.copyLog")} onClick={onCopyLogs}>
               <Clipboard className="h-3.5 w-3.5" />
             </IconButton>
-            <IconButton label="Clear log" onClick={onClearLogs}>
+            <IconButton label={t("pipeline.clearLog")} onClick={onClearLogs}>
               <Trash2 className="h-3.5 w-3.5" />
             </IconButton>
           </div>
@@ -383,7 +400,7 @@ export function LivePipeline({
         {logsExpanded ? (
           <div className="max-h-[260px] overflow-y-auto px-4 py-3 font-mono text-[12px] leading-relaxed">
             {logs.length === 0 ? (
-              <div className="text-muted">No activity yet.</div>
+              <div className="text-muted">{t("pipeline.noActivity")}</div>
             ) : (
               logs.map((log, index) => (
                 <div key={`${log.ts}-${index}`} className="flex gap-2 py-0.5">

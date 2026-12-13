@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { FilePlus2, FolderOpen, Sparkles, Trash2, X } from "lucide-react";
 import { getBridge } from "../lib/bridge";
+import { useI18n } from "../lib/I18nContext";
 import type { Config, Preset, TranscriptItem } from "../lib/types";
 import { AiModelSwitcher } from "../components/AiModelSwitcher";
 import { Badge, Button, SectionHeading, Select, Toggle } from "../components/ui";
@@ -25,6 +26,7 @@ export function ManualSummarize({
   onToast,
 }: ManualSummarizeProps) {
   const bridge = getBridge();
+  const { t, formatError } = useI18n();
   const [paths, setPaths] = useState<string[]>([]);
   const [transcripts, setTranscripts] = useState<TranscriptItem[]>([]);
   const [presetId, setPresetId] = useState(presets[0]?.id ?? "exhaustive");
@@ -79,9 +81,9 @@ export function ManualSummarize({
     if (result.ok && result.data) {
       onPresetsChanged(result.data.presets);
       setDirty(false);
-      onToast("Prompt saved");
+      onToast(t("manual.promptSaved"));
     } else {
-      onToast(result.error ?? "Could not save the prompt");
+      onToast(formatError(result, t("manual.promptSaveFailed")));
     }
   };
 
@@ -92,16 +94,16 @@ export function ManualSummarize({
       const restored = result.data.preset;
       if (restored) setPromptText(restored.system_prompt);
       setDirty(false);
-      onToast("Prompt reset to default");
+      onToast(t("manual.promptReset"));
     } else {
-      onToast(result.error ?? "Could not reset the prompt");
+      onToast(formatError(result, t("manual.promptResetFailed")));
     }
   };
 
   const generate = async () => {
     const selected = transcripts.length ? transcripts.map((item) => item.path) : paths;
     if (!selected.length) {
-      onToast("Select transcript files or a folder first");
+      onToast(t("manual.selectFirst"));
       return;
     }
     setBusy("run");
@@ -114,17 +116,17 @@ export function ManualSummarize({
     );
     setBusy(null);
     if (result.ok) onJobStarted();
-    else onToast(result.error ?? "Could not start the summary batch");
+    else onToast(formatError(result, t("manual.summaryBatchFailed")));
   };
 
   return (
     <div className="mx-auto w-full max-w-[980px] px-8 py-8">
       <SectionHeading
-        title="Manual Summarize"
-        description="Summarize existing transcripts from any channel or folder, including legacy v1.0 Markdown files. Edits to the prompt are used immediately even if you do not save them."
+        title={t("manual.title")}
+        description={t("manual.description")}
         action={
           <Badge tone="accent" className="whitespace-nowrap">
-            {transcripts.length} transcript(s) selected
+            {t("manual.selectedCount", { count: transcripts.length })}
           </Badge>
         }
       />
@@ -132,10 +134,10 @@ export function ManualSummarize({
       <div className="rounded-xl border border-subtle bg-surface p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" icon={<FilePlus2 className="h-3.5 w-3.5" />} onClick={pickFiles}>
-            Select File(s)
+            {t("manual.selectFiles")}
           </Button>
           <Button size="sm" icon={<FolderOpen className="h-3.5 w-3.5" />} onClick={pickFolder}>
-            Select Folder
+            {t("manual.selectFolder")}
           </Button>
           {paths.length ? (
             <Button
@@ -144,14 +146,14 @@ export function ManualSummarize({
               icon={<Trash2 className="h-3.5 w-3.5" />}
               onClick={() => setPaths([])}
             >
-              Clear selection
+              {t("manual.clearSelection")}
             </Button>
           ) : null}
         </div>
         <div className="mt-3 max-h-[226px] space-y-1 overflow-y-auto rounded-lg border border-subtle bg-input p-2">
           {transcripts.length === 0 ? (
             <div className="px-2 py-6 text-center text-[12px] text-muted">
-              No transcripts selected. Pick files or a folder to discover Markdown transcripts.
+              {t("manual.noTranscripts")}
             </div>
           ) : (
             transcripts.map((item) => (
@@ -166,7 +168,7 @@ export function ManualSummarize({
                   </span>
                 </span>
                 <button
-                  aria-label="Remove"
+                  aria-label={t("manual.remove")}
                   onClick={() => removePath(item.path)}
                   className="rounded p-1 text-muted hover:bg-hover hover:text-danger"
                 >
@@ -181,12 +183,16 @@ export function ManualSummarize({
       <div className="mt-4 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
         <div className="rounded-xl border border-subtle bg-surface p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[13px] font-semibold text-ink">System prompt</h3>
+            <h3 className="text-[13px] font-semibold text-ink">{t("manual.systemPrompt")}</h3>
             <div className="flex items-center gap-2">
-              {preset?.customized || dirty ? <Badge tone="warning">Customized</Badge> : <Badge>Built-in</Badge>}
+              {preset?.customized || dirty ? (
+                <Badge tone="warning">{t("manual.customizedBadge")}</Badge>
+              ) : (
+                <Badge>{t("manual.builtinBadge")}</Badge>
+              )}
               <div className="w-[190px]">
                 <Select
-                  aria-label="Preset"
+                  aria-label={t("manual.presetAria")}
                   value={presetId}
                   onChange={setPresetId}
                   options={presets.map((item) => ({ value: item.id, label: item.name }))}
@@ -205,20 +211,20 @@ export function ManualSummarize({
           />
           <div className="mt-2 flex items-center gap-2">
             <Button size="sm" busy={busy === "save"} onClick={savePrompt}>
-              Save Prompt
+              {t("manual.savePrompt")}
             </Button>
             <Button size="sm" variant="ghost" onClick={resetPrompt}>
-              Reset Default
+              {t("manual.resetDefault")}
             </Button>
             <span className="ml-auto text-[11px] text-muted">
-              {dirty ? "Unsaved edits will still be used on Generate." : "Matches the saved preset."}
+              {dirty ? t("manual.unsavedHint") : t("manual.matchesSaved")}
             </span>
           </div>
         </div>
 
         <div className="flex flex-col justify-between rounded-xl border border-subtle bg-surface p-4">
           <div>
-            <h3 className="text-[13px] font-semibold text-ink">Options</h3>
+            <h3 className="text-[13px] font-semibold text-ink">{t("manual.optionsTitle")}</h3>
             <div className="mt-3 space-y-3">
               <AiModelSwitcher
                 config={config}
@@ -229,19 +235,18 @@ export function ManualSummarize({
               <Toggle
                 checked={overwrite}
                 onChange={setOverwrite}
-                label="Overwrite existing"
-                hint="Off skips an existing summary with the same preset tag."
+                label={t("manual.overwrite")}
+                hint={t("manual.overwriteHint")}
               />
               <Toggle
                 checked={exportPdf}
                 onChange={setExportPdf}
-                label="Also export PDF"
-                hint="PDF export with diagrams."
+                label={t("batch.alsoExportPdf")}
+                hint={t("batch.alsoExportPdfHint")}
               />
             </div>
             <div className="mt-4 rounded-lg border border-subtle bg-input px-3 py-2 text-[12px] leading-relaxed text-muted">
-              Language is always preserved from the transcript. Long transcripts are automatically summarized in sections; failures are isolated to
-              one warning per file.
+              {t("manual.languageNote")}
             </div>
           </div>
           <Button
@@ -252,7 +257,7 @@ export function ManualSummarize({
             busy={busy === "run"}
             onClick={generate}
           >
-            Generate Summary
+            {t("manual.generateSummary")}
           </Button>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { useContext, useEffect, useId, useState } from "react";
 import mermaid from "mermaid";
 import { getBridge } from "../lib/bridge";
+import { useI18n } from "../lib/I18nContext";
 import { FlowchartCard, isSafeSvg } from "./FlowchartCard";
 import { EditorialBatchContext } from "./editorialBatch";
 import type { FlowchartDiagram as FlowchartDiagramData } from "../lib/types";
@@ -45,6 +46,7 @@ let renderCounter = 0;
 type EditorialState = "checking" | "supported" | "unsupported";
 
 export function MermaidDiagram({ chart, theme }: { chart: string; theme: Theme }) {
+  const { t } = useI18n();
   const reactId = useId().replace(/[:]/g, "");
   const batch = useContext(EditorialBatchContext);
   const [svg, setSvg] = useState<string | null>(null);
@@ -146,7 +148,7 @@ export function MermaidDiagram({ chart, theme }: { chart: string; theme: Theme }
     return (
       <div className="mermaid-figure">
         <div className="mb-2 text-[11px] font-medium uppercase tracking-wide text-warning">
-          Diagram source (fallback)
+          {t("studio.diagram.fallbackSource")}
         </div>
         <pre className="mermaid-fallback">{chart}</pre>
       </div>
@@ -156,7 +158,7 @@ export function MermaidDiagram({ chart, theme }: { chart: string; theme: Theme }
   if (!svg) {
     return (
       <div className="mermaid-figure flex h-24 items-center justify-center text-[12px] text-muted">
-        Rendering diagram…
+        {t("studio.diagram.rendering")}
       </div>
     );
   }

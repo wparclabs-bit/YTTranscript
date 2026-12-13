@@ -12,6 +12,7 @@ import {
   DICTIONARIES,
   formatBridgeError,
   formatStageLabel,
+  localizeWhisperMissingReason,
   normalizeUiLanguage,
   t,
 } from "../src/lib/i18n.ts";
@@ -122,6 +123,27 @@ test("formatStageLabel covers every backend stage in EN and ID", () => {
   assert.equal(formatStageLabel("cooldown", "id"), "Jeda anti-429");
   // Unknown stage labels pass through untouched (backend stage_label parity).
   assert.equal(formatStageLabel("custom_stage", "id"), "custom_stage");
+});
+
+test("localizeWhisperMissingReason maps the canonical EN reasons, passes others through", () => {
+  assert.equal(
+    localizeWhisperMissingReason("Install whisper.cpp runtime first", "en"),
+    "Install whisper.cpp runtime first",
+  );
+  assert.equal(
+    localizeWhisperMissingReason("Install whisper.cpp runtime first", "id"),
+    "Pasang runtime whisper.cpp dulu",
+  );
+  assert.equal(
+    localizeWhisperMissingReason("Download selected model (small)", "id"),
+    "Unduh model terpilih (small)",
+  );
+  assert.equal(
+    localizeWhisperMissingReason("Install FFmpeg sidecar", "id"),
+    "Pasang sidecar FFmpeg",
+  );
+  assert.equal(localizeWhisperMissingReason("Something else entirely", "id"), "Something else entirely");
+  assert.equal(localizeWhisperMissingReason(null, "id"), null);
 });
 
 test("formatBridgeError prefers the localized error_code, then error, then fallback", () => {

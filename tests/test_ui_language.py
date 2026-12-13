@@ -173,5 +173,63 @@ class BridgeErrorCodeStandardizationTests(unittest.TestCase):
         self.assertEqual(result["error_code"], "NOT_FOUND")
 
 
+class Wave2AErrorCodeTests(unittest.TestCase):
+    """Wave 2A views surface stable codes (English messages preserved)."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        vault_patch = patch.object(
+            secret_vault, "VAULT_PATH", Path(self.temporary.name) / "secrets.dat"
+        )
+        vault_patch.start()
+        self.addCleanup(vault_patch.stop)
+        save_patch = patch.object(
+            ui_bridge, "save_config",
+            side_effect=lambda cfg: config_manager.normalize_config(cfg)[0],
+        )
+        save_patch.start()
+        self.addCleanup(save_patch.stop)
+        prompts_patch = patch.object(
+            ui_bridge.prompt_manager, "PROMPTS_PATH", Path(self.temporary.name) / "prompts.json"
+        )
+        prompts_patch.start()
+        self.addCleanup(prompts_patch.stop)
+        self.bridge = ui_bridge.UiBridge(
+            config=dict(config_manager.DEFAULT_CONFIG),
+            recordings_root=Path(self.temporary.name) / "recordings",
+        )
+
+    def test_recording_session_not_found_is_not_found(self):
+        for result in (
+            self.bridge.recover_recording_session("missing-session"),
+            self.bridge.delete_recording_session("missing-session"),
+        ):
+            self.assertFalse(result["ok"], result)
+            self.assertEqual(result["error_code"], "NOT_FOUND")
+            self.assertIn("not found", result["error"].lower())
+
+    def test_transcribe_recording_invalid_payload_is_invalid_input(self):
+        for payload in (None, "nope", {}, {"session_id": "  "}):
+            with self.subTest(payload=payload):
+                result = self.bridge.transcribe_recording_session(payload)
+                self.assertFalse(result["ok"], result)
+                self.assertEqual(result["error_code"], "INVALID_INPUT")
+
+    def test_rename_unknown_library_item_is_not_found(self):
+        result = self.bridge.rename_library_item("missing-item", "New Title")
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["error_code"], "NOT_FOUND")
+
+    def test_read_document_missing_file_is_not_found(self):
+        output_dir = Path(self.temporary.name) / "Output"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        self.bridge.config["output_dir"] = str(output_dir)
+        missing = output_dir / "missing.md"
+        result = self.bridge.read_library_document(str(missing))
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["error_code"], "NOT_FOUND")
+
+
 if __name__ == "__main__":
     unittest.main()

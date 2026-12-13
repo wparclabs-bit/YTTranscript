@@ -13,6 +13,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { getBridge } from "../lib/bridge";
+import { useI18n } from "../lib/I18nContext";
 import { validateRenameTitle } from "../lib/libraryState";
 import { getMetaSummaryStrings, strategyLabel } from "../lib/metaSummaryI18n";
 import { stripLeadingYamlFrontmatter } from "../lib/metaSummaryState";
@@ -50,6 +51,7 @@ export function DocumentStudio({
   onToast,
 }: DocumentStudioProps) {
   const bridge = getBridge();
+  const { lang, t, formatError } = useI18n();
   const [tab, setTab] = useState<"summary" | "transcript">("summary");
   const [summaryIndex, setSummaryIndex] = useState(0);
   const [markdown, setMarkdown] = useState<string | null>(null);
@@ -106,7 +108,7 @@ export function DocumentStudio({
       .then((result) => {
         if (cancelled) return;
         if (result.ok) setMarkdown(result.data?.text ?? "");
-        else setError(result.error ?? "Could not read document");
+        else setError(formatError(result, t("studio.couldNotRead")));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -121,8 +123,8 @@ export function DocumentStudio({
       <div className="mx-auto w-full max-w-[980px] px-8 py-8">
         <EmptyState
           icon={<FileText className="h-5 w-5" />}
-          title="Select a library item"
-          description="Choose a transcript from the left rail to read its summary, open the transcript, render Mermaid diagrams, or export a PDF."
+          title={t("studio.selectItemTitle")}
+          description={t("studio.selectItemDesc")}
         />
       </div>
     );
@@ -130,9 +132,9 @@ export function DocumentStudio({
 
   const canSummarize = Boolean(item.transcript_path);
   const isMeta = item.source_type === "meta_summary";
-  const metaStrings = getMetaSummaryStrings(
-    item.meta?.output_language === "id" ? "id" : "en",
-  );
+  // Provenance chrome follows the interface language; the recorded output
+  // language below stays a content fact and is never rewritten.
+  const metaStrings = getMetaSummaryStrings(lang);
   const metaSourceCount = item.meta?.source_count ?? item.meta?.sources?.length ?? 0;
   const pdfPath = selectedSummary?.pdf_path ?? null;
   const pdfRunning = job?.job === "summary" && job.stage === "exporting_pdf";
@@ -141,6 +143,20 @@ export function DocumentStudio({
   const obsidianRunning = job?.job === "summary" && job.stage === "exporting_obsidian";
   const notionRunning = job?.job === "summary" && job.stage === "exporting_notion";
 
+  // `libraryState` reasons stay canonical English (unit-tested); localize
+  // the three known messages at this presentation layer.
+  const localizeRenameReason = (reason: string | null): string | null => {
+    if (!reason) return null;
+    if (reason === "Title cannot be empty.") return t("studio.renameEmpty");
+    if (reason === "Title cannot contain / or \\ or control characters.") {
+      return t("studio.renameBadChars");
+    }
+    if (reason.startsWith("Title is too long")) {
+      return t("studio.renameTooLong", { max: 200 });
+    }
+    return reason;
+  };
+
   const copyMarkdown = async () => {
     if (!markdown) return;
     const text = isFlowchart && flowchartJson ? flowchartJson : markdown;
@@ -148,18 +164,18 @@ export function DocumentStudio({
       await navigator.clipboard.writeText(text);
       onToast(
         isFlowchart && flowchartJson
-          ? "Flowchart JSON copied to clipboard"
-          : "Markdown copied to clipboard",
+          ? t("studio.flowchartCopied")
+          : t("studio.markdownCopied"),
       );
     } catch {
-      onToast("Could not access the clipboard");
+      onToast(t("studio.clipboardFailed"));
     }
   };
 
   const showInFolder = async () => {
     if (!docPath) return;
     const result = await bridge.reveal_in_explorer(docPath);
-    if (!result.ok) onToast(result.error ?? "Could not reveal the file");
+    if (!result.ok) onToast(formatError(result, t("studio.couldNotReveal")));
   };
 
   const startRename = () => {
@@ -179,7 +195,7 @@ export function DocumentStudio({
     event?.preventDefault();
     const validation = validateRenameTitle(renameDraft);
     if (!validation.ok) {
-      setRenameError(validation.reason);
+      setRenameError(localizeRenameReason(validation.reason));
       return;
     }
     if (validation.title === item.title) {
@@ -193,9 +209,9 @@ export function DocumentStudio({
       setRenaming(false);
       setRenameError(null);
       onLibraryChanged(result.data.item.id);
-      onToast(`Renamed to "${validation.title}"`);
+      onToast(t("studio.renamedTo", { title: validation.title }));
     } else {
-      setRenameError(result.error ?? "Could not rename this item");
+      setRenameError(formatError(result, t("studio.couldNotRename")));
     }
   };
 
@@ -205,10 +221,10 @@ export function DocumentStudio({
     setBusyAction(null);
     if (result.ok) {
       setDeleteArm(false);
-      onToast(`Deleted "${item.title}"`);
+      onToast(t("studio.deletedItem", { title: item.title }));
       onLibraryChanged();
     } else {
-      onToast(result.error ?? "Could not delete this item");
+      onToast(formatError(result, t("studio.couldNotDelete")));
     }
   };
 
@@ -218,9 +234,9 @@ export function DocumentStudio({
     const result = await bridge.export_single_pdf(selectedSummary.md_path);
     setBusyAction(null);
     if (result.ok) {
-      onToast("PDF export started");
+      onToast(t("studio.pdfStarted"));
     } else {
-      onToast(result.error ?? "PDF export failed");
+      onToast(formatError(result, t("studio.pdfFailed")));
     }
   };
 
@@ -230,9 +246,9 @@ export function DocumentStudio({
     const result = await bridge.export_markdown_to_html(selectedSummary.md_path, theme);
     setBusyAction(null);
     if (result.ok) {
-      onToast("HTML reader export started");
+      onToast(t("studio.htmlStarted"));
     } else {
-      onToast(result.error ?? "HTML export failed");
+      onToast(formatError(result, t("studio.htmlFailed")));
     }
   };
 
@@ -242,10 +258,14 @@ export function DocumentStudio({
     const result = await bridge.export_summary_to_obsidian(selectedSummary.md_path);
     setBusyAction(null);
     if (result.ok) {
-      onToast(`Exported to Obsidian → ${result.data?.path ?? "vault"}`);
+      onToast(
+        t("studio.obsidianDone", {
+          path: result.data?.path ?? t("studio.vaultFallback"),
+        }),
+      );
       onLibraryChanged();
     } else {
-      onToast(result.error ?? "Obsidian export failed");
+      onToast(formatError(result, t("studio.obsidianFailed")));
     }
   };
 
@@ -257,10 +277,10 @@ export function DocumentStudio({
     if (result.ok) {
       const pageUrl = result.data?.page_url || result.data?.url || "";
       if (pageUrl) setNotionPageUrl(pageUrl);
-      onToast(pageUrl ? `Notion page created → ${pageUrl}` : "Notion page created");
+      onToast(pageUrl ? t("studio.notionCreatedUrl", { url: pageUrl }) : t("studio.notionCreated"));
       onLibraryChanged();
     } else {
-      onToast(result.error ?? "Notion export failed");
+      onToast(formatError(result, t("studio.notionFailed")));
     }
   };
 
@@ -270,9 +290,13 @@ export function DocumentStudio({
     const result = await bridge.export_document_bundle(selectedSummary.md_path);
     setBusyAction(null);
     if (result.ok) {
-      onToast(`Bundle export started → ${result.data?.folder ?? "summary folder"}`);
+      onToast(
+        t("studio.bundleStarted", {
+          folder: result.data?.folder ?? t("studio.summaryFolderFallback"),
+        }),
+      );
     } else {
-      onToast(result.error ?? "Bundle export failed");
+      onToast(formatError(result, t("studio.bundleFailed")));
     }
   };
 
@@ -285,13 +309,13 @@ export function DocumentStudio({
         : await bridge.export_flowchart_html(selectedSummary.md_path, theme);
     setBusyAction(null);
     if (!result.ok) {
-      onToast(result.error ?? `Could not export the ${kind.toUpperCase()} file`);
+      onToast(
+        formatError(result, t("studio.couldNotExportKind", { kind: kind.toUpperCase() })),
+      );
       return;
     }
     onToast(
-      kind === "svg"
-        ? "SVG diagram export written beside the summary"
-        : "Self-contained HTML diagram export written beside the summary",
+      kind === "svg" ? t("studio.diagramSvgDone") : t("studio.diagramHtmlDone"),
     );
   };
 
@@ -310,7 +334,7 @@ export function DocumentStudio({
       setResummarizeOpen(false);
       onJobStarted();
     } else {
-      onToast(result.error ?? "Could not start summary");
+      onToast(formatError(result, t("studio.couldNotStartSummary")));
     }
   };
 
@@ -328,36 +352,36 @@ export function DocumentStudio({
   const exportMenu = [
     {
       key: "pdf",
-      label: "Export PDF",
+      label: t("studio.exportPdf"),
       hint: ".pdf",
       run: exportPdf,
       disabled: !selectedSummary || pdfRunning,
     },
     {
       key: "html",
-      label: "Export HTML",
+      label: t("studio.exportHtml"),
       hint: ".html",
       run: exportHtml,
       disabled: !selectedSummary || htmlRunning,
     },
     {
       key: "bundle",
-      label: "Export Bundle",
-      hint: "md + html + pdf",
+      label: t("studio.exportBundle"),
+      hint: t("studio.bundleHint"),
       run: exportBundle,
       disabled: !selectedSummary || bundleRunning,
     },
     {
       key: "obsidian",
-      label: "Export to Obsidian",
-      hint: "vault .md",
+      label: t("studio.exportObsidian"),
+      hint: t("studio.obsidianHint"),
       run: exportObsidian,
       disabled: !selectedSummary || obsidianRunning,
     },
     {
       key: "notion",
-      label: "Export to Notion",
-      hint: "page",
+      label: t("studio.exportNotion"),
+      hint: t("studio.notionHint"),
       run: exportNotion,
       disabled: !selectedSummary || notionRunning,
     },
@@ -365,14 +389,14 @@ export function DocumentStudio({
       ? [
           {
             key: "svg",
-            label: "Export SVG",
+            label: t("studio.exportSvg"),
             hint: ".svg",
             run: () => exportDiagram("svg"),
             disabled: !selectedSummary || busyAction === "svg",
           },
           {
             key: "diagram-html",
-            label: "Diagram HTML",
+            label: t("studio.diagramHtml"),
             hint: ".html",
             run: () => exportDiagram("html"),
             disabled: !selectedSummary || busyAction === "html",
@@ -402,7 +426,7 @@ export function DocumentStudio({
                         cancelRename();
                       }
                     }}
-                    aria-label="New title"
+                    aria-label={t("studio.newTitle")}
                     aria-invalid={renameError ? true : undefined}
                     className={`${inputClass} max-w-[420px]`}
                     disabled={busyAction === "rename"}
@@ -413,7 +437,7 @@ export function DocumentStudio({
                     size="sm"
                     busy={busyAction === "rename"}
                   >
-                    Save
+                    {t("common.save")}
                   </Button>
                   <Button
                     type="button"
@@ -422,7 +446,7 @@ export function DocumentStudio({
                     onClick={cancelRename}
                     disabled={busyAction === "rename"}
                   >
-                    Cancel
+                    {t("common.cancel")}
                   </Button>
                   {renameError ? (
                     <p role="alert" className="w-full text-[12px] text-danger">
@@ -435,7 +459,7 @@ export function DocumentStudio({
                   <h1 className="font-display text-[26px] font-normal leading-tight tracking-[-0.015em] text-ink">
                     {item.title}
                   </h1>
-                  <IconButton label="Rename item" onClick={startRename} className="mt-1 shrink-0">
+                  <IconButton label={t("studio.renameItem")} onClick={startRename} className="mt-1 shrink-0">
                     <Pencil className="h-3.5 w-3.5" />
                   </IconButton>
                 </div>
@@ -457,11 +481,11 @@ export function DocumentStudio({
                         void bridge.open_external_url(item.url);
                       }}
                     >
-                      YouTube <ExternalLink className="h-3 w-3" />
+                      {t("studio.youtube")} <ExternalLink className="h-3 w-3" />
                     </a>
                   </>
                 ) : null}
-                {pdfPath ? <Badge tone="warning">PDF ready</Badge> : null}
+                {pdfPath ? <Badge tone="warning">{t("studio.pdfReady")}</Badge> : null}
                 {isMeta && item.meta?.mode_label ? (
                   <Badge tone="accent" className="px-1.5 py-0">
                     {item.meta.mode_label}
@@ -485,7 +509,7 @@ export function DocumentStudio({
                         void bridge.open_external_url(notionPageUrl);
                       }}
                     >
-                      Notion page <ExternalLink className="h-3 w-3" />
+                      {t("studio.notionPage")} <ExternalLink className="h-3 w-3" />
                     </a>
                   </>
                 ) : null}
@@ -502,7 +526,7 @@ export function DocumentStudio({
                     setResummarizeOpen((open) => !open);
                   }}
                 >
-                  Re-summarize
+                  {t("studio.resummarize")}
                 </Button>
               ) : null}
               <div className="relative">
@@ -515,7 +539,7 @@ export function DocumentStudio({
                   aria-haspopup="menu"
                   onClick={() => setExportOpen((open) => !open)}
                 >
-                  Export
+                  {t("studio.export")}
                 </Button>
                 {exportOpen ? (
                   <>
@@ -549,13 +573,13 @@ export function DocumentStudio({
                 ) : null}
               </div>
               <IconButton
-                label={isFlowchart && flowchartJson ? "Copy JSON" : "Copy Markdown"}
+                label={isFlowchart && flowchartJson ? t("studio.copyJson") : t("studio.copyMarkdown")}
                 onClick={copyMarkdown}
                 disabled={!markdown}
               >
                 <Clipboard className="h-4 w-4" />
               </IconButton>
-              <IconButton label="Show in Folder" onClick={showInFolder} disabled={!docPath}>
+              <IconButton label={t("studio.showInFolder")} onClick={showInFolder} disabled={!docPath}>
                 <FolderSearch className="h-4 w-4" />
               </IconButton>
               <Button
@@ -568,7 +592,7 @@ export function DocumentStudio({
                   setDeleteArm(true);
                 }}
               >
-                Delete
+                {t("studio.delete")}
               </Button>
             </div>
           </div>
@@ -576,14 +600,13 @@ export function DocumentStudio({
           {deleteArm ? (
             <div
               role="group"
-              aria-label="Confirm delete"
+              aria-label={t("studio.confirmDeleteLabel")}
               className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2.5"
             >
               <p className="min-w-0 flex-1 text-[12px] leading-relaxed text-ink">
-                <span className="font-medium">Delete this item?</span>{" "}
+                <span className="font-medium">{t("studio.deleteQuestion")}</span>{" "}
                 <span className="text-secondary">
-                  “{item.title}” — its transcript, summaries and PDF will be permanently
-                  removed.
+                  {t("studio.deleteDescription", { title: item.title })}
                 </span>
               </p>
               <Button
@@ -592,7 +615,7 @@ export function DocumentStudio({
                 busy={busyAction === "delete"}
                 onClick={() => void confirmDelete()}
               >
-                Confirm Delete
+                {t("studio.confirmDelete")}
               </Button>
               <Button
                 size="sm"
@@ -600,13 +623,13 @@ export function DocumentStudio({
                 disabled={busyAction === "delete"}
                 onClick={() => setDeleteArm(false)}
               >
-                Cancel
+                {t("common.cancel")}
               </Button>
             </div>
           ) : null}
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <div role="tablist" aria-label="Document" className="inline-flex rounded-lg border border-subtle bg-input p-0.5">
+            <div role="tablist" aria-label={t("studio.documentTabs")} className="inline-flex rounded-lg border border-subtle bg-input p-0.5">
               <button
                 type="button"
                 role="tab"
@@ -618,7 +641,7 @@ export function DocumentStudio({
                   tab === "summary" ? "bg-surface text-ink shadow-sm" : "text-secondary hover:text-ink"
                 }`}
               >
-                Summary
+                {t("studio.summaryTab")}
               </button>
               {!isMeta ? (
                 <button
@@ -632,7 +655,7 @@ export function DocumentStudio({
                     tab === "transcript" ? "bg-surface text-ink shadow-sm" : "text-secondary hover:text-ink"
                   }`}
                 >
-                  Transcript
+                  {t("studio.transcriptTab")}
                 </button>
               ) : null}
             </div>
@@ -661,17 +684,17 @@ export function DocumentStudio({
         <div className="border-b border-subtle bg-surface/60 px-8 py-3">
           <div className="mx-auto flex w-full max-w-[900px] flex-wrap items-end gap-3">
             <label className="min-w-[190px] flex-1">
-              <span className="mb-1 block text-[11px] font-medium text-secondary">Preset</span>
+              <span className="mb-1 block text-[11px] font-medium text-secondary">{t("studio.preset")}</span>
               <Select
-                aria-label="Preset"
+                aria-label={t("studio.preset")}
                 value={rsPreset}
                 onChange={setRsPreset}
                 options={presets.map((preset) => ({ value: preset.id, label: preset.name }))}
               />
             </label>
             <div className="flex items-center gap-4 pb-1">
-              <Toggle checked={rsOverwrite} onChange={setRsOverwrite} label="Overwrite existing" />
-              <Toggle checked={rsPdf} onChange={setRsPdf} label="Export PDF" />
+              <Toggle checked={rsOverwrite} onChange={setRsOverwrite} label={t("studio.overwriteExisting")} />
+              <Toggle checked={rsPdf} onChange={setRsPdf} label={t("studio.exportPdf")} />
             </div>
             <Button
               variant="primary"
@@ -680,10 +703,10 @@ export function DocumentStudio({
               icon={<Sparkles className="h-3.5 w-3.5" />}
               onClick={runSummarize}
             >
-              Generate Summary
+              {t("studio.generateSummary")}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setResummarizeOpen(false)}>
-              Close
+              {t("common.close")}
             </Button>
           </div>
         </div>
@@ -780,7 +803,7 @@ export function DocumentStudio({
                           }}
                           className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-accent transition-colors hover:text-accent-hover"
                         >
-                          Open <ExternalLink className="h-3 w-3" />
+                          {t("studio.openSource")} <ExternalLink className="h-3 w-3" />
                         </a>
                       ) : null}
                     </li>
@@ -798,10 +821,9 @@ export function DocumentStudio({
                   <Sparkles className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-[14px] font-semibold text-ink">No summary yet for this transcript</h3>
+                  <h3 className="text-[14px] font-semibold text-ink">{t("studio.noSummaryTitle")}</h3>
                   <p className="mt-1 text-[12px] leading-relaxed text-secondary">
-                    Generate a summary with any preset. The transcript stays unchanged and the summary is written to
-                    the channel's Summary folder.
+                    {t("studio.noSummaryDesc")}
                   </p>
                   {!resummarizeOpen ? (
                     <Button
@@ -814,7 +836,7 @@ export function DocumentStudio({
                         setResummarizeOpen(true);
                       }}
                     >
-                      Generate Summary
+                      {t("studio.generateSummary")}
                     </Button>
                   ) : null}
                 </div>
@@ -822,7 +844,7 @@ export function DocumentStudio({
             </div>
           ) : loading ? (
             <div className="flex items-center gap-2 text-[13px] text-muted">
-              <RefreshCw className="h-4 w-4 animate-spin" /> Loading document…
+              <RefreshCw className="h-4 w-4 animate-spin" /> {t("studio.loadingDocument")}
             </div>
           ) : error ? (
             <div className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-[13px] text-danger">
@@ -833,8 +855,8 @@ export function DocumentStudio({
           ) : (
             <EmptyState
               icon={<FileText className="h-5 w-5" />}
-              title="Document unavailable"
-              description="This item has no readable Markdown yet. Choose another tab or re-summarize the transcript."
+              title={t("studio.documentUnavailableTitle")}
+              description={t("studio.documentUnavailableDesc")}
             />
           )}
         </div>

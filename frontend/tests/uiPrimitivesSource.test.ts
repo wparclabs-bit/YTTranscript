@@ -51,16 +51,18 @@ test("Modal primitive traps focus and exposes dialog semantics", () => {
 });
 
 test("MeetingsMedia header follows the active tab and drops the duplicate switcher", () => {
-  assert.match(meetings, /Live Recorder/);
-  assert.match(meetings, /Import Media/);
+  // v1.12.0 Wave 2A: heading copy lives in i18n.ts; the contract now pins the
+  // localized keys the active-tab heading renders from.
+  assert.match(meetings, /meetings\.liveTitle/);
+  assert.match(meetings, /meetings\.importTitle/);
   assert.ok(!/>Import File</.test(meetings), "duplicate Import File/Live Recorder switcher remains");
   assert.ok(!/onTabChange\("live"\)/.test(meetings), "header switcher still drives tab changes");
 });
 
 test("Live Recorder capture setup uses one-row segmented modes and a unified footer", () => {
   assert.match(recorder, /role="radiogroup"/);
-  const testAt = recorder.indexOf("Test Audio");
-  const startAt = recorder.indexOf("Start Recording");
+  const testAt = recorder.indexOf('t("recorder.testAudio"');
+  const startAt = recorder.indexOf('t("recorder.startRecording")');
   assert.ok(testAt > 0 && startAt > testAt, "Test Audio should precede Start Recording in the footer");
   assert.ok(
     !/sm:grid-cols-3/.test(recorder.slice(recorder.indexOf('role="radiogroup"'), recorder.indexOf('role="radiogroup"') + 2000)),

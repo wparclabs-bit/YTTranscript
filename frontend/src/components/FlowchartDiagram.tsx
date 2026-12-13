@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getBridge } from "../lib/bridge";
+import { useI18n } from "../lib/I18nContext";
 import { FlowchartCard, isSafeSvg } from "./FlowchartCard";
 import type { FlowchartDiagram as FlowchartDiagramData } from "../lib/types";
 
@@ -11,6 +12,7 @@ export const FLOWCHART_FENCE_TAG = "yt-flowchart-json";
 export { FlowchartCard, isSafeSvg };
 
 export function FlowchartDiagram({ payload, theme }: { payload: string; theme: Theme }) {
+  const { t } = useI18n();
   const [diagrams, setDiagrams] = useState<FlowchartDiagramData[] | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -39,9 +41,7 @@ export function FlowchartDiagram({ payload, theme }: { payload: string; theme: T
   if (failed) {
     return (
       <div className="flowchart-figure">
-        <div className="flowchart-notice">
-          Diagram preview unavailable. Showing the source payload instead.
-        </div>
+        <div className="flowchart-notice">{t("studio.diagram.previewUnavailable")}</div>
         <pre className="flowchart-fallback">{payload}</pre>
       </div>
     );
@@ -50,7 +50,7 @@ export function FlowchartDiagram({ payload, theme }: { payload: string; theme: T
   if (!diagrams) {
     return (
       <div className="flowchart-figure flowchart-loading">
-        <span>Rendering editorial diagram…</span>
+        <span>{t("studio.diagram.renderingEditorial")}</span>
       </div>
     );
   }

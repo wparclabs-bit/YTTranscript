@@ -17,6 +17,8 @@ import {
   Wrench,
 } from "lucide-react";
 import { getBridge } from "../lib/bridge";
+import { useI18n } from "../lib/I18nContext";
+import { localizeWhisperMissingReason } from "../lib/i18n";
 import type {
   AudioDevicesResponse,
   Bootstrap,
@@ -43,8 +45,6 @@ import {
   AUDIO_TEST_DURATION_SEC,
   CAPTURE_MODES,
   applyRecorderLevel,
-  captureModeLabel,
-  captureModeShortLabel,
   defaultDeviceSelection,
   devicesForMode,
   formatRecorderDuration,
@@ -62,11 +62,9 @@ import {
   resolveLoopbackOnRefresh,
   resolvedSystemDeviceLabel,
   selectSessionId,
-  sessionModeLabel,
   sessionSignalBadges,
   sessionStatusBadge,
   sessionTitleSuggestion,
-  transcribePrimaryLabel,
   validateStartRecording,
   validateTranscription,
 } from "./liveRecorderState";
@@ -107,6 +105,7 @@ function idleStatus(fallback?: RecorderStatus | null): RecorderStatus {
 }
 
 function RecorderStatusBadge({ state }: { state: string }) {
+  const { t } = useI18n();
   if (state === "recording") {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-danger/40 bg-danger/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-danger">
@@ -119,7 +118,7 @@ function RecorderStatusBadge({ state }: { state: string }) {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/40 bg-warning/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-warning">
         <Pause className="h-3 w-3" />
-        PAUSED
+        {t("recorder.pause")}
       </span>
     );
   }
@@ -131,7 +130,7 @@ function RecorderStatusBadge({ state }: { state: string }) {
       </span>
     );
   }
-  return <Badge tone="muted">Idle</Badge>;
+  return <Badge tone="muted">{t("recorder.idle")}</Badge>;
 }
 
 function LevelMeter({
@@ -145,6 +144,7 @@ function LevelMeter({
   level: TrackLevel | null;
   tone: "mic" | "system";
 }) {
+  const { t } = useI18n();
   const percent = levelMeterPercent(level);
   const peak = levelPeakPercent(level);
   const signal = levelSignal(level);
@@ -160,7 +160,7 @@ function LevelMeter({
       </div>
       <div
         role="meter"
-        aria-label={`${label} level`}
+        aria-label={t("recorder.levelAria", { label })}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
@@ -189,11 +189,15 @@ function LevelMeter({
                 : ""
           }
         >
-          {signal === "clip" ? "Clip" : signal === "signal" ? "Signal" : "Silent"}
+          {signal === "clip"
+            ? t("recorder.clip")
+            : signal === "signal"
+              ? t("recorder.signal")
+              : t("recorder.silent")}
         </span>
         {level ? (
           <span className="font-mono tabular-nums">
-            Peak {Math.round(level.peak * 100)}%
+            {t("recorder.peak", { percent: Math.round(level.peak * 100) })}
           </span>
         ) : null}
       </div>
@@ -211,6 +215,82 @@ export function LiveRecorderPanel({
   onToast,
 }: LiveRecorderPanelProps) {
   const bridge = getBridge();
+  const { lang, t, formatStage, formatError } = useI18n();
+  // Presentation-layer localization of the pure helpers in
+  // `liveRecorderState` (their English labels/reasons stay the tested
+  // canonical contract; unknown/backend strings pass through untouched).
+  const modeLabelKey = (m: CaptureMode | null | undefined): string =>
+    m === "mic_only"
+      ? "recorder.modeMicLabel"
+      : m === "system_only"
+        ? "recorder.modeSystemLabel"
+        : "recorder.modeDualLabel";
+  const modeShortKey = (m: CaptureMode | null | undefined): string =>
+    m === "mic_only"
+      ? "recorder.modeMicShort"
+      : m === "system_only"
+        ? "recorder.modeSystemShort"
+        : "recorder.modeDualShort";
+  const modeHintKey = (m: CaptureMode | null | undefined): string =>
+    m === "mic_only"
+      ? "recorder.modeMicHint"
+      : m === "system_only"
+        ? "recorder.modeSystemHint"
+        : "recorder.modeDualHint";
+  const localizeModeShort = (m: CaptureMode | null | undefined): string =>
+    m ? t(modeShortKey(m)) : "—";
+  const localizeSessionBadge = (label: string): string =>
+    ({
+      Transcribed: t("recorder.badgeTranscribed"),
+      Recovered: t("recorder.badgeRecovered"),
+      Error: t("recorder.badgeError"),
+      "In progress": t("recorder.badgeInProgress"),
+      Recorded: t("recorder.badgeRecorded"),
+    })[label] ?? label;
+  const localizeSignalBadges = (labels: string[]): string =>
+    labels
+      .map((label) =>
+        label === "Mic" ? t("recorder.signalMic") : label === "System" ? t("recorder.signalSystem") : label,
+      )
+      .join(" + ");
+  const localizeResolvedSystem = (isAuto: boolean, name: string | null | undefined): string => {
+    const raw = resolvedSystemDeviceLabel(isAuto, name);
+    if (raw === "Auto (Active Windows Output)") return t("recorder.autoWindowsOutput");
+    if (raw === "System loopback") return t("recorder.systemLoopback");
+    if (raw.startsWith("Auto → ")) {
+      return t("recorder.autoDevice", { name: raw.slice("Auto → ".length) });
+    }
+    return raw;
+  };
+  const localizeStartedAt = (value: string): string =>
+    value === "Unknown time" ? t("recorder.unknownTime") : value;
+  const localizeRecorderReason = (reason: string | null): string | null => {
+    if (!reason) return null;
+    const exact: Record<string, string> = {
+      "Finish the audio test before starting a recording.": "recorder.vFinishTest",
+      "A recording is already active.": "recorder.vAlreadyRecording",
+      "A transcription job is running. Wait for it to finish before recording.":
+        "recorder.vTranscriptionRunning",
+      "Loading audio devices…": "recorder.vLoadingDevices",
+      "No Windows WASAPI audio devices were found. Check Settings → Engine.":
+        "recorder.vNoDevices",
+      "No microphone was found. Connect a mic and refresh the device list.": "recorder.vNoMic",
+      "No system audio loopback was found. Play audio once, then refresh the device list.":
+        "recorder.vNoLoopback",
+      "Select a microphone for this mode.": "recorder.vSelectMic",
+      "Select a system audio loopback for this mode.": "recorder.vSelectLoopback",
+      "Select a local recording first.": "recorder.vSelectSessionFirst",
+      "Stop the recording before transcribing it.": "recorder.vStopBeforeTranscribe",
+      "Stop the active recording before transcribing a local session.":
+        "recorder.vStopActiveBeforeTranscribe",
+      "Local Whisper needs the audio engine (ffmpeg) to read device-native recordings. Install it in Settings → Engine.":
+        "recorder.vWhisperFfmpeg",
+    };
+    if (exact[reason]) return t(exact[reason]);
+    const addKey = reason.match(/^Add a (.+) API key in Settings → Transcription\.$/);
+    if (addKey) return t("recorder.vAddKeyTemplate", { provider: addKey[1] });
+    return reason;
+  };
   const [status, setStatus] = useState<RecorderStatus>(() =>
     idleStatus(recorderStatus ?? bootstrap.recorder_status),
   );
@@ -268,7 +348,7 @@ export function LiveRecorderPanel({
     const result = await bridge.list_audio_devices();
     setDevicesLoading(false);
     if (!result.ok || !result.data) {
-      onToast(result.error ?? "Could not list audio devices");
+      onToast(formatError(result, t("recorder.devicesFailed")));
       return;
     }
     setDevices(result.data);
@@ -391,32 +471,36 @@ export function LiveRecorderPanel({
   const ffmpegAvailable = Boolean(bootstrap.ffmpeg_status?.available);
   const whisperMissingReason = isLocalWhisper
     ? bootstrap.whisper_status
-      ? firstMissingReason(readinessItems(bootstrap.whisper_status, ffmpegAvailable))
-      : "Finish the local Whisper setup in Settings → Transcription & Archive."
+      ? localizeWhisperMissingReason(
+          firstMissingReason(readinessItems(bootstrap.whisper_status, ffmpegAvailable)),
+          lang,
+        )
+      : t("meetings.whisperSetupFallback")
     : null;
   const sttBadge = isLocalWhisper
     ? {
-        label: sttReady ? "Local Whisper · Ready" : "Local Whisper · Not ready",
+        label: t(sttReady ? "recorder.sttLocalReadyFull" : "recorder.sttLocalNotReadyFull"),
         tone: sttReady ? ("success" as const) : ("warning" as const),
       }
     : sttReadiness
       ? sttReadiness.ready
         ? {
-            label: sttReadiness.reused_from_ai ? "AI key reused" : "Key ready",
+            label: t(sttReadiness.reused_from_ai ? "recorder.sttKeyReused" : "recorder.sttKeyReady"),
             tone: "success" as const,
           }
         : sttReadiness.locked
-          ? { label: "Key locked", tone: "danger" as const }
-          : { label: "Key missing", tone: "warning" as const }
+          ? { label: t("recorder.sttKeyLocked"), tone: "danger" as const }
+          : { label: t("recorder.sttKeyMissing"), tone: "warning" as const }
       : {
-          label:
+          label: t(
             sttInfo?.status === "configured"
-              ? "Key configured"
+              ? "recorder.sttKeyConfigured"
               : sttInfo?.status === "reusing_ai_profile"
-                ? "AI key reused"
+                ? "recorder.sttKeyReused"
                 : sttInfo?.status === "locked_other_pc"
-                  ? "Key locked"
-                  : "Key missing",
+                  ? "recorder.sttKeyLocked"
+                  : "recorder.sttKeyMissing",
+          ),
           tone:
             sttInfo?.status === "configured" || sttInfo?.status === "reusing_ai_profile"
               ? ("success" as const)
@@ -455,7 +539,7 @@ export function LiveRecorderPanel({
 
   const startRecording = async () => {
     if (!startCheck.canStart) {
-      onToast(startCheck.reason ?? "Recording cannot start yet");
+      onToast(localizeRecorderReason(startCheck.reason) ?? t("recorder.cannotStartYet"));
       return;
     }
     setBusy(true);
@@ -466,7 +550,7 @@ export function LiveRecorderPanel({
     });
     setBusy(false);
     if (!result.ok || !result.data) {
-      onToast(result.error ?? "Could not start recording");
+      onToast(formatError(result, t("recorder.startFailed")));
       return;
     }
     setStatus(result.data);
@@ -479,7 +563,7 @@ export function LiveRecorderPanel({
     const result = await bridge.pause_recording();
     setBusy(false);
     if (!result.ok || !result.data) {
-      onToast(result.error ?? "Could not pause the recording");
+      onToast(formatError(result, t("recorder.pauseFailed")));
       return;
     }
     setStatus(result.data);
@@ -492,7 +576,7 @@ export function LiveRecorderPanel({
     const result = await bridge.resume_recording();
     setBusy(false);
     if (!result.ok || !result.data) {
-      onToast(result.error ?? "Could not resume the recording");
+      onToast(formatError(result, t("recorder.resumeFailed")));
       return;
     }
     setStatus(result.data);
@@ -505,7 +589,7 @@ export function LiveRecorderPanel({
     const result = await bridge.stop_recording();
     setBusy(false);
     if (!result.ok || !result.data) {
-      onToast(result.error ?? "Could not stop the recording");
+      onToast(formatError(result, t("recorder.stopFailed")));
       return;
     }
     setStatus(result.data);
@@ -525,8 +609,10 @@ export function LiveRecorderPanel({
     const saved = localSessions.find((session) => session.session_id === stoppedId);
     onToast(
       saved
-        ? `Recording saved locally · ${formatRecorderDuration(saved.active_duration_sec)}`
-        : "Recording saved locally — ready to transcribe when you are.",
+        ? t("recorder.savedWithDuration", {
+            duration: formatRecorderDuration(saved.active_duration_sec),
+          })
+        : t("recorder.savedReady"),
     );
   };
 
@@ -540,7 +626,7 @@ export function LiveRecorderPanel({
     });
     setBusy(false);
     if (!result.ok || !result.data) {
-      onToast(result.error ?? "Could not start the audio test");
+      onToast(formatError(result, t("recorder.testStartFailed")));
       return;
     }
     setStatus(result.data);
@@ -553,7 +639,7 @@ export function LiveRecorderPanel({
     const result = await bridge.stop_audio_test();
     setBusy(false);
     if (!result.ok || !result.data) {
-      onToast(result.error ?? "Could not stop the audio test");
+      onToast(formatError(result, t("recorder.testStopFailed")));
       return;
     }
     setStatus(result.data);
@@ -567,13 +653,13 @@ export function LiveRecorderPanel({
     setBusy(false);
     setDiscardArm(null);
     if (!result.ok || !result.data) {
-      onToast(result.error ?? "Could not recover the session");
+      onToast(formatError(result, t("recorder.recoverFailed")));
       return;
     }
     setSelectedId(sessionId);
     setTitleTouched(false);
     await refreshSessions();
-    onToast("Recording recovered. Review it, then transcribe.");
+    onToast(t("recorder.recoveredOk"));
   };
 
   const discardSession = async (sessionId: string) => {
@@ -586,11 +672,11 @@ export function LiveRecorderPanel({
     setBusy(false);
     setDiscardArm(null);
     if (!result.ok) {
-      onToast(result.error ?? "Could not discard the session");
+      onToast(formatError(result, t("recorder.discardFailed")));
       return;
     }
     await refreshSessions();
-    onToast("Interrupted recording discarded");
+    onToast(t("recorder.discardedOk"));
   };
 
   const deleteSession = async (sessionId: string) => {
@@ -603,17 +689,19 @@ export function LiveRecorderPanel({
     setBusy(false);
     setDeleteArm(null);
     if (!result.ok) {
-      onToast(result.error ?? "Could not delete the recording");
+      onToast(formatError(result, t("recorder.deleteFailed")));
       return;
     }
     if (selectedId === sessionId) setSelectedId(null);
     await refreshSessions();
-    onToast("Local recording deleted");
+    onToast(t("recorder.deletedOk"));
   };
 
   const transcribe = async () => {
     if (!selectedSession || !transcribeCheck.canTranscribe) {
-      onToast(transcribeCheck.reason ?? "Select a local recording first");
+      onToast(
+        localizeRecorderReason(transcribeCheck.reason) ?? t("recorder.transcribeSelectFirst"),
+      );
       return;
     }
     const result = await bridge.transcribe_recording_session({
@@ -626,29 +714,27 @@ export function LiveRecorderPanel({
       local_speaker: localSpeaker.trim() || "You",
     });
     if (!result.ok) {
-      onToast(result.error ?? "Could not start the transcription");
+      onToast(formatError(result, t("recorder.transcribeFailed")));
       return;
     }
     onToast(
-      autoSummarize
-        ? "Transcribing and generating the MoM…"
-        : "Transcribing the recording…",
+      autoSummarize ? t("recorder.transcribingMoMToast") : t("recorder.transcribingToast"),
     );
   };
 
   const cancelTranscription = async () => {
     const result = await bridge.cancel_active_job();
     if (!result.ok) {
-      onToast(result.error ?? "Could not cancel the job");
+      onToast(formatError(result, t("recorder.cancelFailed")));
       return;
     }
-    onToast("Cancelling the transcription…");
+    onToast(t("recorder.cancellingToast"));
   };
 
   const openOutput = async (path: string | null) => {
     if (!path) return;
     const result = await bridge.open_result_folder(path);
-    if (!result.ok) onToast(result.error ?? "Could not open the output folder");
+    if (!result.ok) onToast(formatError(result, t("recorder.openOutputFailed")));
   };
 
   const modeDevices = devicesForMode(devices, status.mode ?? mode);
@@ -670,8 +756,8 @@ export function LiveRecorderPanel({
         <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] leading-snug text-secondary">
           <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-accent" />
           <span>
-            <span className="font-medium text-ink">100% local</span> — recordings stay on
-            this PC; nothing is uploaded until you click Transcribe.
+            <span className="font-medium text-ink">{t("recorder.local101")}</span>{" "}
+            {t("recorder.local101Desc")}
           </span>
         </p>
         <span
@@ -686,15 +772,15 @@ export function LiveRecorderPanel({
           <span className="h-1.5 w-1.5 rounded-full bg-current" />
           {isLocalWhisper
             ? sttReady
-              ? "Local Whisper ready (offline)"
-              : "Local Whisper not ready"
+              ? t("recorder.sttLocalReady")
+              : t("recorder.sttLocalNotReady")
             : sttBadge.label}
         </span>
       </div>
 
       {partition.recoverable.length > 0 ? (
         <section
-          aria-label="Interrupted recordings"
+          aria-label={t("recorder.interruptedAria")}
           className="rounded-xl border border-warning/30 bg-warning/10 p-4"
         >
           <div className="flex items-start gap-3">
@@ -703,12 +789,14 @@ export function LiveRecorderPanel({
             </span>
             <div className="min-w-0 flex-1">
               <h3 className="text-[13px] font-semibold text-ink">
-                Interrupted recording
-                {partition.recoverable.length === 1 ? "" : "s"} found
+                {t(
+                  partition.recoverable.length === 1
+                    ? "recorder.interruptedTitleSingular"
+                    : "recorder.interruptedTitlePlural",
+                )}
               </h3>
               <p className="mt-0.5 text-[12px] leading-relaxed text-secondary">
-                These sessions were not stopped cleanly. Recover them to transcribe,
-                or discard the local audio.
+                {t("recorder.interruptedDesc")}
               </p>
               <ul className="mt-3 space-y-2">
                 {partition.recoverable.map((session) => (
@@ -718,18 +806,18 @@ export function LiveRecorderPanel({
                   >
                     <div className="min-w-0">
                       <div className="truncate text-[13px] font-medium text-ink">
-                        {formatSessionStarted(session.started_at)}
+                        {localizeStartedAt(formatSessionStarted(session.started_at))}
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted">
                         <span>{formatRecorderDuration(session.active_duration_sec)}</span>
                         <span>·</span>
                         <span>{formatRecorderSize(session.size_bytes)}</span>
                         <span>·</span>
-                        <span>{sessionModeLabel(session.mode)}</span>
+                        <span>{localizeModeShort(session.mode)}</span>
                         {sessionSignalBadges(session).length > 0 ? (
                           <>
                             <span>·</span>
-                            <span>{sessionSignalBadges(session).join(" + ")}</span>
+                            <span>{localizeSignalBadges(sessionSignalBadges(session))}</span>
                           </>
                         ) : null}
                       </div>
@@ -740,7 +828,7 @@ export function LiveRecorderPanel({
                         onClick={() => void recoverSession(session.session_id)}
                         disabled={busy || transcribing}
                       >
-                        Recover
+                        {t("recorder.recover")}
                       </Button>
                       <Button
                         size="sm"
@@ -748,7 +836,9 @@ export function LiveRecorderPanel({
                         onClick={() => void discardSession(session.session_id)}
                         disabled={busy || transcribing}
                       >
-                        {discardArm === session.session_id ? "Confirm discard" : "Discard"}
+                        {discardArm === session.session_id
+                          ? t("recorder.confirmDiscard")
+                          : t("recorder.discard")}
                       </Button>
                     </div>
                   </li>
@@ -768,14 +858,19 @@ export function LiveRecorderPanel({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <RecorderStatusBadge state={status.state} />
-                <Badge tone="muted">{captureModeLabel(liveMode)}</Badge>
+                <Badge tone="muted">{t(modeLabelKey(liveMode))}</Badge>
                 {status.state === "testing" ? (
-                  <Badge tone="muted">No files written</Badge>
+                  <Badge tone="muted">{t("recorder.noFilesWritten")}</Badge>
                 ) : (
                   <Badge tone="muted">
                     {status.segments > 0
-                      ? `${status.segments} segment${status.segments === 1 ? "" : "s"} saved`
-                      : "First segment open"}
+                      ? t(
+                          status.segments === 1
+                            ? "recorder.segmentsSavedSingular"
+                            : "recorder.segmentsSavedPlural",
+                          { count: status.segments },
+                        )
+                      : t("recorder.firstSegmentOpen")}
                   </Badge>
                 )}
               </div>
@@ -784,10 +879,11 @@ export function LiveRecorderPanel({
               </div>
               <div className="mt-2 max-w-[560px] truncate text-[12px] text-muted">
                 {status.state === "testing"
-                  ? `Testing ${captureModeShortLabel(liveMode)} — nothing is written to disk.`
-                  : `Session ${status.session_id ?? "—"} · ${
-                      status.manifest_status ?? status.state
-                    }`}
+                  ? t("recorder.testingMode", { mode: t(modeShortKey(liveMode)) })
+                  : t("recorder.sessionLine", {
+                      id: status.session_id ?? "—",
+                      state: status.manifest_status ?? status.state,
+                    })}
               </div>
               <div className="mt-1 max-w-[560px] truncate text-[12px] text-muted">
                 {liveMode !== "system_only" ? (
@@ -796,15 +892,12 @@ export function LiveRecorderPanel({
                       (device) => device.index === status.devices.mic?.index,
                     )?.name ??
                       status.devices.mic?.name ??
-                      "No microphone"}
+                      t("recorder.noMicrophone")}
                     {liveMode !== "mic_only" ? " · " : ""}
                   </>
                 ) : null}
                 {liveMode !== "mic_only"
-                  ? resolvedSystemDeviceLabel(
-                      loopbackIndex === null,
-                      status.devices.system?.name,
-                    )
+                  ? localizeResolvedSystem(loopbackIndex === null, status.devices.system?.name)
                   : null}
               </div>
             </div>
@@ -817,7 +910,7 @@ export function LiveRecorderPanel({
                   busy={busy}
                   onClick={() => void stopTest()}
                 >
-                  Stop Test
+                  {t("recorder.stopTest")}
                 </Button>
               ) : (
                 <>
@@ -836,7 +929,7 @@ export function LiveRecorderPanel({
                         : pauseRecording())
                     }
                   >
-                    {status.state === "paused" ? "Resume" : "Pause"}
+                    {status.state === "paused" ? t("recorder.resume") : t("recorder.pause")}
                   </Button>
                   <Button
                     variant="primary"
@@ -845,7 +938,7 @@ export function LiveRecorderPanel({
                     busy={busy}
                     onClick={() => void stopRecording()}
                   >
-                    Stop Recording
+                    {t("recorder.stopRecording")}
                   </Button>
                 </>
               )}
@@ -855,16 +948,16 @@ export function LiveRecorderPanel({
           <div className="mt-5 grid gap-4 border-t border-subtle pt-4 sm:grid-cols-2">
             {liveMode !== "system_only" ? (
               <LevelMeter
-                label="Microphone"
-                caption="You"
+                label={t("recorder.microphone")}
+                caption={t("recorder.youCaption")}
                 level={levels.mic}
                 tone="mic"
               />
             ) : null}
             {liveMode !== "mic_only" ? (
               <LevelMeter
-                label="System Audio"
-                caption="Remote"
+                label={t("recorder.systemAudio")}
+                caption={t("recorder.remoteCaption")}
                 level={levels.system}
                 tone="system"
               />
@@ -877,8 +970,7 @@ export function LiveRecorderPanel({
               className="mt-4 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-warning"
             >
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              No microphone signal detected — check the mute switch or Windows mic
-              privacy settings.
+              {t("recorder.micSilentWarning")}
             </div>
           ) : null}
           {status.disk_warning ? (
@@ -887,7 +979,7 @@ export function LiveRecorderPanel({
               className="mt-2 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-warning"
             >
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Low disk space (&lt; 2 GB). Stop soon and free some space.
+              {t("recorder.diskWarning")}
             </div>
           ) : null}
           {status.error ? (
@@ -904,20 +996,22 @@ export function LiveRecorderPanel({
         <section className="panel-enter rounded-xl border border-subtle bg-surface p-4 lg:col-start-1">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <h3 className="text-[13px] font-semibold text-ink">Capture setup</h3>
-              <p className="mt-0.5 truncate text-[12px] text-muted">
-                Mic and system output on separate tracks, so the transcript can tell you
-                apart from the remote side.
+              <h3 className="text-[13px] font-semibold text-ink">{t("recorder.captureSetup")}</h3>
+              <p
+                className="mt-0.5 truncate text-[12px] text-muted"
+                title={t("recorder.captureSetupDesc")}
+              >
+                {t("recorder.captureSetupDesc")}
               </p>
             </div>
             <span className="flex shrink-0 items-center gap-1.5">
               <span className="font-mono text-[11px] tabular-nums text-muted">
                 {status.disk_free_bytes
-                  ? `${formatRecorderSize(status.disk_free_bytes)} free`
-                  : "Disk free —"}
+                  ? t("recorder.diskFree", { size: formatRecorderSize(status.disk_free_bytes) })
+                  : t("recorder.diskFreeUnknown")}
               </span>
               <IconButton
-                label="Refresh audio devices"
+                label={t("recorder.refreshDevices")}
                 onClick={() => void loadDevices()}
                 disabled={devicesLoading || busy}
               >
@@ -930,7 +1024,7 @@ export function LiveRecorderPanel({
 
           <div
             role="radiogroup"
-            aria-label="Capture mode"
+            aria-label={t("recorder.captureModeAria")}
             className="mt-3 inline-flex w-full flex-wrap gap-0.5 rounded-lg border border-subtle bg-input p-0.5"
           >
             {CAPTURE_MODES.map((item) => {
@@ -951,25 +1045,27 @@ export function LiveRecorderPanel({
                 >
                   <span className="flex items-center justify-center gap-1.5">
                     {selected ? <Check className="h-3.5 w-3.5 shrink-0 text-accent" /> : null}
-                    {item.label}
+                    {t(modeLabelKey(item.id))}
                   </span>
                 </button>
               );
             })}
           </div>
-          <p className="mt-1.5 text-[11px] leading-snug text-muted">
-            {CAPTURE_MODES.find((item) => item.id === mode)?.hint}
-          </p>
+          <p className="mt-1.5 text-[11px] leading-snug text-muted">{t(modeHintKey(mode))}</p>
 
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             {mode !== "system_only" ? (
-              <Field label="Microphone">
+              <Field label={t("recorder.microphone")}>
                 <Select
-                  aria-label="Microphone"
+                  aria-label={t("recorder.microphone")}
                   value={micIndex !== null ? String(micIndex) : ""}
                   onChange={(value) => setMicIndex(Number(value))}
                   disabled={busy || !available.mics.length}
-                  placeholder={available.mics.length === 0 ? "No microphone found" : "Select microphone"}
+                  placeholder={
+                    available.mics.length === 0
+                      ? t("recorder.noMicFound")
+                      : t("recorder.selectMicrophone")
+                  }
                   options={available.mics.map((device) => ({
                     value: String(device.index),
                     label: device.name,
@@ -986,9 +1082,9 @@ export function LiveRecorderPanel({
               </Field>
             ) : null}
             {mode !== "mic_only" ? (
-              <Field label="System audio (loopback)">
+              <Field label={t("recorder.systemLoopbackLabel")}>
                 <Select
-                  aria-label="System audio (loopback)"
+                  aria-label={t("recorder.systemLoopbackLabel")}
                   value={
                     available.loopbacks.length === 0
                       ? ""
@@ -1000,22 +1096,23 @@ export function LiveRecorderPanel({
                     setLoopbackIndex(value === "auto" ? null : Number(value))
                   }
                   disabled={busy || !available.loopbacks.length}
-                  placeholder={available.loopbacks.length === 0 ? "No loopback found" : undefined}
+                  placeholder={
+                    available.loopbacks.length === 0 ? t("recorder.noLoopbackFound") : undefined
+                  }
                   options={[
-                    { value: "auto", label: "Auto (Active Windows Output)" },
+                    { value: "auto", label: t("recorder.autoWindowsOutput") },
                     ...available.loopbacks.map((device) => ({
                       value: String(device.index),
                       label:
                         device.is_default ||
                         device.index === devices?.default_loopback_index
-                          ? `${device.name} (Active Windows Output)`
+                          ? t("recorder.activeWindowsSuffix", { name: device.name })
                           : device.name,
                     })),
                   ]}
                 />
                 <span className="mt-1 block text-[11px] leading-snug text-muted">
-                  Auto follows your active Windows output. If silent, match it — or pick a
-                  device ·{" "}
+                  {t("recorder.loopbackHintStart")} ·{" "}
                   <span className="font-mono tabular-nums">
                     {loopbackDisplayDevice?.sample_rate ?? "—"} Hz ·{" "}
                     {loopbackDisplayDevice?.channels ?? "—"} ch
@@ -1037,7 +1134,7 @@ export function LiveRecorderPanel({
           {!startCheck.canStart && startCheck.reason ? (
             <div className="mt-4 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-warning">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              {startCheck.reason}
+              {localizeRecorderReason(startCheck.reason)}
             </div>
           ) : null}
 
@@ -1047,16 +1144,16 @@ export function LiveRecorderPanel({
               icon={<Play className="h-3.5 w-3.5" />}
               onClick={() => void startTest()}
               disabled={busy || !startCheck.canStart}
-              title="Opens the selected devices for ten seconds; nothing is saved."
+              title={t("recorder.testAudioTitle")}
             >
-              Test Audio ({AUDIO_TEST_DURATION_SEC}s)
+              {t("recorder.testAudio", { seconds: AUDIO_TEST_DURATION_SEC })}
             </Button>
             <span className="hidden min-w-0 flex-1 items-center gap-1.5 text-[11px] text-muted md:flex">
               <AudioLines className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">
                 {status.worker_alive
-                  ? "Recorder engine ready"
-                  : "The engine starts when you record or test."}
+                  ? t("recorder.engineReady")
+                  : t("recorder.engineStartsOnDemand")}
               </span>
             </span>
             <span className="flex-1 md:hidden" />
@@ -1068,7 +1165,7 @@ export function LiveRecorderPanel({
               disabled={!startCheck.canStart}
               onClick={() => void startRecording()}
             >
-              Start Recording
+              {t("recorder.startRecording")}
             </Button>
           </div>
         </section>
@@ -1077,13 +1174,13 @@ export function LiveRecorderPanel({
       {status.state === "stopped" && status.session_id ? (
         <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-[12px] text-success lg:col-start-1">
           <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-          Recording saved locally — review it in the transcription panel when you are ready.
+          {t("recorder.savedLocallyReady")}
         </div>
       ) : null}
 
       {transcribing && job ? (
         <section
-          aria-label="Transcription progress"
+          aria-label={t("recorder.transcriptionProgressAria")}
           className="rounded-xl border border-accent/30 bg-surface p-4 lg:col-start-1"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1091,7 +1188,8 @@ export function LiveRecorderPanel({
               <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" />
               <div className="min-w-0">
                 <div className="truncate text-[13px] font-medium text-ink">
-                  {job.stage_label || "Transcribing recording"}
+                  {(job.stage ? formatStage(job.stage) : job.stage_label) ||
+                    t("recorder.transcribingRecording")}
                 </div>
                 <div className="truncate text-[11px] text-muted">
                   {job.current_title} · {Math.round((job.progress ?? 0) * 100)}%
@@ -1099,7 +1197,7 @@ export function LiveRecorderPanel({
               </div>
             </div>
             <Button size="sm" variant="danger" onClick={() => void cancelTranscription()}>
-              Cancel job
+              {t("recorder.cancelJob")}
             </Button>
           </div>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-input">
@@ -1108,10 +1206,7 @@ export function LiveRecorderPanel({
               style={{ width: `${Math.round((job.progress ?? 0) * 100)}%` }}
             />
           </div>
-          <p className="mt-2 text-[11px] text-muted">
-            Cancelling stops the transcription job only; the local recording stays on
-            this PC.
-          </p>
+          <p className="mt-2 text-[11px] text-muted">{t("recorder.cancelTranscriptionNote")}</p>
         </section>
       ) : null}
 
@@ -1119,14 +1214,15 @@ export function LiveRecorderPanel({
         <section className="rounded-xl border border-subtle bg-surface p-5 lg:col-start-1">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h3 className="text-[13px] font-semibold text-ink">Local recordings</h3>
+              <h3 className="text-[13px] font-semibold text-ink">{t("recorder.localRecordings")}</h3>
               <p className="mt-1 text-[12px] leading-relaxed text-muted">
-                Stored in <span className="font-mono text-[11px]">data/recordings/</span>.
-                Select a session to transcribe — nothing is sent automatically.
+                {t("recorder.storedIn")}{" "}
+                <span className="font-mono text-[11px]">data/recordings/</span>.{" "}
+                {t("recorder.localRecordingsDesc")}
               </p>
             </div>
             <IconButton
-              label="Refresh local recordings"
+              label={t("recorder.refreshRecordings")}
               onClick={() => void refreshSessions()}
               disabled={busy || transcribing}
             >
@@ -1140,11 +1236,10 @@ export function LiveRecorderPanel({
                 <AudioLines className="h-4 w-4" />
               </span>
               <div className="mt-2 text-[13px] font-medium text-ink">
-                No local recordings yet
+                {t("recorder.noLocalRecordings")}
               </div>
               <p className="mt-1 max-w-[280px] text-[12px] leading-relaxed text-muted">
-                Start a recording above. When you stop, it appears here for an explicit
-                Transcribe step.
+                {t("recorder.noLocalRecordingsDesc")}
               </p>
             </div>
           ) : (
@@ -1165,11 +1260,11 @@ export function LiveRecorderPanel({
                       <div className="min-w-0">
                         {badge.label !== "Recorded" ? (
                           <Badge tone={badge.tone} className="px-1.5 py-0">
-                            {badge.label}
+                            {localizeSessionBadge(badge.label)}
                           </Badge>
                         ) : null}
                         <div className="mt-1 truncate text-[13px] font-medium text-ink">
-                          {formatSessionStarted(session.started_at)}
+                          {localizeStartedAt(formatSessionStarted(session.started_at))}
                         </div>
                         <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-muted">
                           <Clock className="h-3 w-3" />
@@ -1177,11 +1272,11 @@ export function LiveRecorderPanel({
                           <span>·</span>
                           {formatRecorderSize(session.size_bytes)}
                           <span>·</span>
-                          <span>{sessionModeLabel(session.mode)}</span>
+                          <span>{localizeModeShort(session.mode)}</span>
                           {sessionSignalBadges(session).length > 0 ? (
                             <>
                               <span>·</span>
-                              <span>{sessionSignalBadges(session).join(" + ")}</span>
+                              <span>{localizeSignalBadges(sessionSignalBadges(session))}</span>
                             </>
                           ) : null}
                         </div>
@@ -1197,21 +1292,21 @@ export function LiveRecorderPanel({
                           }}
                           disabled={busy || transcribing}
                         >
-                          {active ? "Selected" : "Select"}
+                          {active ? t("recorder.selectedSession") : t("recorder.selectSession")}
                         </Button>
                         <Button
                           size="sm"
                           variant="danger"
                           aria-label={
                             deleteArm === session.session_id
-                              ? "Confirm delete local recording"
-                              : "Delete local recording"
+                              ? t("recorder.confirmDeleteRecording")
+                              : t("recorder.deleteRecording")
                           }
                           onClick={() => void deleteSession(session.session_id)}
                           disabled={busy || transcribing}
                         >
                           {deleteArm === session.session_id ? (
-                            "Confirm delete"
+                            t("recorder.confirmDeleteShort")
                           ) : (
                             <Trash2 className="h-3.5 w-3.5" />
                           )}
@@ -1229,13 +1324,14 @@ export function LiveRecorderPanel({
           <div className="flex items-start justify-between gap-2">
             <div>
               <h3 className="text-[13px] font-semibold text-ink">
-                Ready to transcribe
+                {t("recorder.readyToTranscribeTitle")}
               </h3>
               <p className="mt-1 text-[12px] leading-relaxed text-muted">
-                The microphone becomes <span className="font-medium text-secondary">You</span>{" "}
-                and the loopback becomes{" "}
-                <span className="font-medium text-secondary">Remote</span>. Review the
-                details before sending audio to the provider.
+                {t("recorder.readyDescBefore")}{" "}
+                <span className="font-medium text-secondary">{t("recorder.youSpeaker")}</span>{" "}
+                {t("recorder.readyDescMid")}{" "}
+                <span className="font-medium text-secondary">{t("recorder.remoteSpeaker")}</span>
+                {t("recorder.readyDescAfter")}
               </p>
             </div>
             {sttBadge.tone !== "success" ? (
@@ -1247,24 +1343,29 @@ export function LiveRecorderPanel({
             <>
               <div className="mt-4 rounded-lg border border-subtle bg-input px-3 py-3">
                 <div className="truncate text-[13px] font-medium text-ink">
-                  {formatSessionStarted(selectedSession.started_at)}
+                  {localizeStartedAt(formatSessionStarted(selectedSession.started_at))}
                 </div>
                 <div className="mt-0.5 font-mono text-[11px] text-muted">
                   {formatRecorderDuration(selectedSession.active_duration_sec)} ·{" "}
                   {formatRecorderSize(selectedSession.size_bytes)} ·{" "}
-                  {selectedSession.segments} seg · {sessionModeLabel(selectedSession.mode)}
+                  {t("recorder.segUnit", { count: selectedSession.segments })} ·{" "}
+                  {localizeModeShort(selectedSession.mode)}
                   {sessionSignalBadges(selectedSession).length > 0
-                    ? ` · ${sessionSignalBadges(selectedSession).join(" + ")}`
+                    ? ` · ${localizeSignalBadges(sessionSignalBadges(selectedSession))}`
                     : ""}
                   {sessionStatusBadge(selectedSession).label !== "Recorded"
-                    ? ` · ${sessionStatusBadge(selectedSession).label}`
+                    ? ` · ${localizeSessionBadge(sessionStatusBadge(selectedSession).label)}`
                     : ""}
                 </div>
                 {selectedSession.transcribed_at ? (
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-success/30 bg-success/10 px-2 py-1.5 text-[11px] text-success">
                     <span className="flex items-center gap-1.5">
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      Transcribed {formatSessionStarted(selectedSession.transcribed_at)}
+                      {t("recorder.transcribedAt", {
+                        when: localizeStartedAt(
+                          formatSessionStarted(selectedSession.transcribed_at),
+                        ),
+                      })}
                     </span>
                     {selectedSession.output_dir ? (
                       <Button
@@ -1273,7 +1374,7 @@ export function LiveRecorderPanel({
                         icon={<FolderOpen className="h-3.5 w-3.5" />}
                         onClick={() => void openOutput(selectedSession.output_dir)}
                       >
-                        Open folder
+                        {t("recorder.openFolder")}
                       </Button>
                     ) : null}
                   </div>
@@ -1281,7 +1382,7 @@ export function LiveRecorderPanel({
               </div>
 
               <div className="mt-4 space-y-3">
-                <Field label="Meeting title">
+                <Field label={t("recorder.meetingTitle")}>
                   <input
                     className={inputClass}
                     value={title}
@@ -1294,30 +1395,30 @@ export function LiveRecorderPanel({
                   />
                 </Field>
                 <Field
-                  label="Participants"
-                  hint="optional — never invented"
+                  label={t("recorder.participants")}
+                  hint={t("recorder.participantsHint")}
                 >
                   <input
                     className={inputClass}
                     value={participants}
                     onChange={(event) => setParticipants(event.target.value)}
-                    placeholder="Pak Vincent, Mbak Wulan"
+                    placeholder={t("recorder.participantsPlaceholder")}
                     disabled={transcribing}
                   />
                 </Field>
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-                  <Field label="Local speaker label" className="min-w-0">
+                  <Field label={t("recorder.localSpeakerLabel")} className="min-w-0">
                     <input
                       className={inputClass}
                       value={localSpeaker}
                       onChange={(event) => setLocalSpeaker(event.target.value)}
-                      placeholder="You"
+                      placeholder={t("recorder.localSpeakerPlaceholder")}
                       disabled={transcribing}
                     />
                   </Field>
-                  <Field label="Summary preset" className="min-w-0">
+                  <Field label={t("recorder.summaryPreset")} className="min-w-0">
                     <Select
-                      aria-label="Summary preset"
+                      aria-label={t("recorder.summaryPreset")}
                       value={presetId}
                       onChange={setPresetId}
                       disabled={transcribing || !autoSummarize}
@@ -1332,12 +1433,12 @@ export function LiveRecorderPanel({
                   <Toggle
                     checked={autoSummarize}
                     onChange={setAutoSummarize}
-                    label="Auto-Summarize"
-                    hint={
+                    label={t("recorder.autoSummarize")}
+                    hint={t(
                       autoSummarize
-                        ? "Runs the selected preset right after the transcript is saved."
-                        : "Transcript only — summarize later in Document Studio."
-                    }
+                        ? "recorder.autoSummarizeOnHint"
+                        : "recorder.autoSummarizeOffHint",
+                    )}
                   />
                 </div>
                 <div className="flex items-start gap-2">
@@ -1345,15 +1446,15 @@ export function LiveRecorderPanel({
                     checked={deleteAfter}
                     onCheckedChange={setDeleteAfter}
                     disabled={transcribing}
-                    ariaLabel="Delete local recording after successful transcription"
+                    ariaLabel={t("recorder.deleteAfterLabel")}
                     className="mt-0.5"
                   />
                   <span className="min-w-0">
                     <span className="block text-[13px] font-medium text-ink">
-                      Delete local recording after successful transcription
+                      {t("recorder.deleteAfterLabel")}
                     </span>
                     <span className="mt-0.5 block text-[11px] leading-snug text-muted">
-                      Off by default. Partial or cancelled jobs never delete audio.
+                      {t("recorder.deleteAfterHint")}
                     </span>
                   </span>
                 </div>
@@ -1361,7 +1462,9 @@ export function LiveRecorderPanel({
                 {!transcribeCheck.canTranscribe && transcribeCheck.reason ? (
                   <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-warning">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    <span className="min-w-0 flex-1">{transcribeCheck.reason}</span>
+                    <span className="min-w-0 flex-1">
+                      {localizeRecorderReason(transcribeCheck.reason)}
+                    </span>
                     <button
                       type="button"
                       className="shrink-0 font-medium text-accent hover:text-accent-hover"
@@ -1373,7 +1476,7 @@ export function LiveRecorderPanel({
                         }
                       }}
                     >
-                      Open settings
+                      {t("recorder.openSettings")}
                     </button>
                   </div>
                 ) : null}
@@ -1388,12 +1491,11 @@ export function LiveRecorderPanel({
                   onClick={() => void transcribe()}
                 >
                   {transcribing
-                    ? "Transcribing…"
-                    : transcribePrimaryLabel(autoSummarize)}
+                    ? t("recorder.transcribingEllipsis")
+                    : t(autoSummarize ? "recorder.transcribeMoM" : "recorder.transcribeRecording")}
                 </Button>
                 <p className="text-center text-[11px] leading-snug text-muted">
-                  Audio leaves this PC only when you start this job. Progress and
-                  cancel stay on this page.
+                  {t("recorder.audioLeavesNote")}
                 </p>
               </div>
             </>
@@ -1403,11 +1505,10 @@ export function LiveRecorderPanel({
                 <Mic className="h-4 w-4" />
               </span>
               <div className="mt-2 text-[13px] font-medium text-ink">
-                Select a local recording
+                {t("recorder.selectLocalRecording")}
               </div>
               <p className="mt-1 max-w-[250px] text-[12px] leading-relaxed text-muted">
-                Stop a recording and it appears here automatically, ready for the
-                meeting title, participants and summary preset.
+                {t("recorder.selectLocalRecordingDesc")}
               </p>
             </div>
           )}
@@ -1419,22 +1520,22 @@ export function LiveRecorderPanel({
         <Wrench className="h-3.5 w-3.5" />
         <span>
           {isLocalWhisper
-            ? "Local Whisper keeps the whole pipeline offline."
-            : `Transcription uses the configured ${sttProvider} provider.`}
+            ? t("recorder.localWhisperOfflineNote")
+            : t("recorder.providerNote", { provider: sttProvider })}
         </span>
         <Button
           size="sm"
           variant="ghost"
           onClick={() => onOpenSettings("transcription")}
         >
-          Transcription settings
+          {t("recorder.transcriptionSettings")}
         </Button>
         <Button
           size="sm"
           variant="ghost"
           onClick={() => onOpenSettings("engine")}
         >
-          Engine settings
+          {t("recorder.engineSettings")}
         </Button>
       </div>
     </div>

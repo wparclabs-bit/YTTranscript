@@ -299,6 +299,16 @@ class UiBridge:
         """Error envelope with a stable machine code; message stays English."""
         return {"ok": False, "error": self._scrub(message), "error_code": str(code)}
 
+    def _library_err(self, exc: Any) -> dict[str, Any]:
+        """Classify library file failures (Wave 2A DocumentStudio paths)."""
+        if isinstance(exc, FileNotFoundError):
+            return self._err_code(exc, "NOT_FOUND")
+        if isinstance(exc, PermissionError):
+            return self._err_code(exc, "PATH_DENIED")
+        if isinstance(exc, ValueError):
+            return self._err_code(exc, "INVALID_INPUT")
+        return self._err(exc)
+
     def _classified_err(self, exc: Any) -> dict[str, Any]:
         """Classify network-facing provider failures into stable error codes."""
         text = str(exc or "").lower()
@@ -2009,7 +2019,7 @@ class UiBridge:
                 "diagram_count": diagram_count,
             })
         except Exception as exc:
-            return self._err(exc)
+            return self._library_err(exc)
 
     def rename_library_item(self, item_id: str, new_title: str) -> dict[str, Any]:
         try:
@@ -2017,7 +2027,7 @@ class UiBridge:
             self.emit("library_updated", {"reason": "rename"})
             return self._ok({"item": item})
         except Exception as exc:
-            return self._err(exc)
+            return self._library_err(exc)
 
     def delete_library_item(self, item_id: str) -> dict[str, Any]:
         try:
@@ -2025,7 +2035,7 @@ class UiBridge:
             self.emit("library_updated", {"reason": "delete"})
             return self._ok(result)
         except Exception as exc:
-            return self._err(exc)
+            return self._library_err(exc)
 
     def get_thumbnail_data_url(self, path: str) -> dict[str, Any]:
         try:
@@ -3115,9 +3125,9 @@ class UiBridge:
     def start_recording(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         data = payload if isinstance(payload, dict) else {}
         if self.job_controller.active_job == "media":
-            return self._err(
+            return self._err_code(
                 "A media/transcription job is running; wait for it to finish "
-                "before starting a recording.")
+                "before starting a recording.", "BUSY")
         try:
             self.recorder.start_recording(
                 mode=str(data.get("mode") or "dual"),
@@ -3207,15 +3217,15 @@ class UiBridge:
     def recover_recording_session(self, session_id: str) -> dict[str, Any]:
         session_id = str(session_id or "").strip()
         if session_id and session_id == self._recorder_active_session_id():
-            return self._err("Stop the active recording before recovering it.")
+            return self._err_code("Stop the active recording before recovering it.", "BUSY")
         if session_id and session_id == self._recorder_transcribing_session:
-            return self._err(
+            return self._err_code(
                 "This recording is being transcribed; wait for the job to "
-                "finish before recovering it.")
+                "finish before recovering it.", "BUSY")
         try:
             manifest = self.recorder.recover_session(session_id)
             if manifest is None:
-                return self._err(f"Recording session not found: {session_id}")
+                return self._err_code(f"Recording session not found: {session_id}", "NOT_FOUND")
             self._log("OK", "recorder",
                       f"Recovered recording session {session_id}")
             return self._ok({
@@ -3230,14 +3240,14 @@ class UiBridge:
     def delete_recording_session(self, session_id: str) -> dict[str, Any]:
         session_id = str(session_id or "").strip()
         if session_id and session_id == self._recorder_active_session_id():
-            return self._err("Stop the active recording before deleting it.")
+            return self._err_code("Stop the active recording before deleting it.", "BUSY")
         if session_id and session_id == self._recorder_transcribing_session:
-            return self._err(
+            return self._err_code(
                 "This recording is being transcribed; wait for the job to "
-                "finish before deleting it.")
+                "finish before deleting it.", "BUSY")
         try:
             if not self.recorder.delete_session(session_id):
-                return self._err(f"Recording session not found: {session_id}")
+                return self._err_code(f"Recording session not found: {session_id}", "NOT_FOUND")
             self._log("OK", "recorder",
                       f"Deleted recording session {session_id}")
             return self._ok({"deleted": True, "session_id": session_id})
@@ -3250,18 +3260,18 @@ class UiBridge:
     ) -> dict[str, Any]:
         """Explicitly transcribe one finished recording under the media job lock."""
         if not isinstance(payload, dict):
-            return self._err("Recording transcription payload must be an object")
+            return self._err_code("Recording transcription payload must be an object", "INVALID_INPUT")
         session_id = str(payload.get("session_id") or "").strip()
         if not session_id:
-            return self._err("session_id is required")
+            return self._err_code("session_id is required", "INVALID_INPUT")
         status = self.recorder.get_status()
         if (
             status.get("session_id") == session_id
             and status.get("state") in ("recording", "paused", "testing")
         ):
-            return self._err(
+            return self._err_code(
                 "Stop the recording before transcribing it; the session is "
-                f"still {status.get('state')}.")
+                f"still {status.get('state')}.", "BUSY")
         if not self.job_controller.try_acquire("media"):
             return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         try:

@@ -4,6 +4,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Clock } from "lucide-react";
 import { getBridge } from "../lib/bridge";
+import { useI18n } from "../lib/I18nContext";
 import type { MermaidEditorialRender } from "../lib/types";
 import { FLOWCHART_FENCE_TAG, FlowchartDiagram } from "./FlowchartDiagram";
 import { MermaidDiagram } from "./MermaidDiagram";
@@ -70,6 +71,7 @@ function CodeBlock({ className, children }: { className?: string; children?: Rea
 }
 
 export function MarkdownView({ markdown, theme }: MarkdownProps) {
+  const { t } = useI18n();
   const body = useMemo(() => stripFlowchartChrome(markdown), [markdown]);
   const fences = useMemo(() => mermaidFences(body), [body]);
   // Exactly one batch request per rendered document instead of one call per
@@ -123,7 +125,7 @@ export function MarkdownView({ markdown, theme }: MarkdownProps) {
                     target="_blank"
                     rel="noreferrer"
                     className="timestamp-pill"
-                    title="Open this moment on YouTube"
+                    title={t("studio.diagram.openMoment")}
                     onClick={(event) => openExternal(event, href)}
                   >
                     <Clock className="h-2.5 w-2.5" />

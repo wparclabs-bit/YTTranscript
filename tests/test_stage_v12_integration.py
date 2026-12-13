@@ -35,6 +35,8 @@ EXPECTED_TS_METHODS = {
     "discover_transcripts_from_paths",
     "start_summary_batch",
     "export_single_pdf",
+    "inspect_meta_sources",
+    "start_meta_summary",
     "export_markdown_to_html",
     "export_document_bundle",
     "render_mermaid_editorial_batch",
@@ -131,6 +133,8 @@ class BridgeContractTests(unittest.TestCase):
                      "toggle_saved_model", "remove_recent_model"):
             self.assertEqual(params(name), ["self", "args", "kwargs"], name)
         self.assertEqual(params("export_single_pdf"), ["self", "md_path"])
+        self.assertEqual(params("inspect_meta_sources"), ["self", "item_ids"])
+        self.assertEqual(params("start_meta_summary"), ["self", "payload"])
         self.assertEqual(params("open_result_folder"), ["self", "path"])
         self.assertEqual(params("open_external_url"), ["self", "url"])
         self.assertEqual(params("check_app_update"), ["self", "force"])
@@ -163,8 +167,10 @@ class AsyncPdfExportTests(unittest.TestCase):
         self.md_path = self.root / "2026-11-28 - Panduan Ekspor [Exhaustive].md"
         self.md_path.write_text("# Summary\n\nBody\n", encoding="utf-8")
         self.events: list[tuple[str, dict]] = []
+        config = dict(config_manager.DEFAULT_CONFIG)
+        config["output_dir"] = str(self.root)
         self.bridge = ui_bridge.UiBridge(
-            config=dict(config_manager.DEFAULT_CONFIG),
+            config=config,
             emit=lambda kind, payload: self.events.append((kind, payload)),
         )
 

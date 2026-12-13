@@ -31,6 +31,7 @@ import flowchart_spec
 import html_exporter
 import library_index
 import meeting_intake
+import meta_summarizer
 import notion_exporter
 import obsidian_exporter
 import pdf_exporter
@@ -68,6 +69,7 @@ from orchestration import (
     JobController,
     NoCaptionFallbackError,
     auto_export_after_summary,
+    created_item_ids_for_paths,
     effective_custom_prompt,
     post_download_window,
     run_post_download_ai,
@@ -95,6 +97,10 @@ STAGE_LABELS = {
     "installing_whisper": "Installing local whisper engine",
     "downloading_whisper_model": "Downloading whisper model",
     "cooldown": "Anti-429 cooldown",
+    "preparing": "Preparing meta-summary",
+    "analyzing_source": "Analyzing source",
+    "synthesizing": "Synthesizing meta-summary",
+    "finalizing": "Finalizing meta-summary",
     "done": "Done",
     "cancelled": "Cancelled",
     "error": "Error",
@@ -342,6 +348,10 @@ class UiBridge:
         counts: dict[str, int] | None = None,
         result_dir: str | None = None,
         result_path: str | None = None,
+        result_item_id: str | None = None,
+        created_item_ids: list[str] | None = None,
+        error_code: str | None = None,
+        error: str | None = None,
     ) -> None:
         payload: dict[str, Any] = {
             "job": job,
@@ -359,6 +369,14 @@ class UiBridge:
             payload["result_dir"] = result_dir
         if result_path:
             payload["result_path"] = result_path
+        if result_item_id:
+            payload["result_item_id"] = result_item_id
+        if created_item_ids is not None:
+            payload["created_item_ids"] = [str(item) for item in created_item_ids]
+        if error_code:
+            payload["error_code"] = error_code
+        if error:
+            payload["error"] = self._scrub(error)
         self.emit("job_state", payload)
 
     def _result_location(self, produced: Any) -> dict[str, str]:
@@ -1208,8 +1226,10 @@ class UiBridge:
 
             final = "cancelled" if self._cancel_event.is_set() else "done"
             extra = self._result_location(produced) if final == "done" else {}
+            created_ids = created_item_ids_for_paths(config, produced) if final == "done" else []
             self._stage("download", final, status=final, total=total,
-                        progress=1.0 if final == "done" else 0.0, counts=counts, **extra)
+                        progress=1.0 if final == "done" else 0.0, counts=counts,
+                        created_item_ids=created_ids, **extra)
         except Exception as exc:
             self._log("ERROR", "download", self._scrub(exc))
             self._stage("download", "error", status="error", counts=counts)
@@ -1378,8 +1398,10 @@ class UiBridge:
                 self._record_recent_model(selection[0], selection[1])
             final = "cancelled" if self._ai_cancel_event.is_set() else "done"
             extra = self._result_location(produced) if final == "done" else {}
+            created_ids = created_item_ids_for_paths(config, produced) if final == "done" else []
             self._stage("summary", final, status=final, total=len(results),
-                        progress=1.0 if final == "done" else 0.0, counts=counts, **extra)
+                        progress=1.0 if final == "done" else 0.0, counts=counts,
+                        created_item_ids=created_ids, **extra)
         except Exception as exc:
             self._log("ERROR", "summary", self._scrub(exc))
             self._stage("summary", "error", status="error", counts=counts)
@@ -1387,14 +1409,166 @@ class UiBridge:
             self.job_controller.release("summary")
             self.emit("library_updated", {"reason": "summary"})
 
+    # -- meta-summary (v1.11 Wave 2) ----------------------------------------
+
+    def _err_code(self, message: Any, code: str) -> dict[str, Any]:
+        return {"ok": False, "error": self._scrub(message), "error_code": str(code)}
+
+    def _meta_error(self, code: str, message: Any) -> dict[str, Any]:
+        return self._err_code(message, code)
+
+    def inspect_meta_sources(self, item_ids: list[str]) -> dict[str, Any]:
+        try:
+            result = meta_summarizer.inspect_meta_sources(self.config, list(item_ids or []))
+        except meta_summarizer.MetaSummaryError as exc:
+            return self._meta_error(exc.code, exc.message)
+        except Exception as exc:
+            return self._err(exc)
+        # Bodies stay on disk: the inspector UI only needs counts/flags, and
+        # shipping full transcripts over the bridge would bloat every payload.
+        public = dict(result)
+        public["sources"] = [
+            {key: value for key, value in dict(source).items() if key not in ("body", "body_text")}
+            for source in result.get("sources", [])
+        ]
+        return self._ok(public)
+
+    def _meta_provider_or_error(self) -> tuple[Any, dict[str, Any] | None]:
+        try:
+            resolved = ai_providers.resolve_provider_config(self.config)
+        except Exception as exc:
+            if exc.__class__.__name__ == "ProviderCancelled":
+                return None, self._meta_error("META_CANCELLED", "Meta-summary generation was cancelled.")
+            return None, self._meta_error("META_PROVIDER_ERROR", str(exc) or "AI provider is not configured.")
+        if not str(getattr(resolved, "model", "") or "").strip():
+            return None, self._meta_error(
+                "META_PROVIDER_ERROR", "No AI model selected. Fetch models or pick one in Settings."
+            )
+        if getattr(resolved, "requires_key", True) and not str(getattr(resolved, "api_key", "") or "").strip():
+            return None, self._meta_error(
+                "META_PROVIDER_ERROR", "AI provider is not configured. Add an API key in Settings."
+            )
+        return resolved, None
+
+    def start_meta_summary(self, payload: dict) -> dict[str, Any]:
+        data = dict(payload or {}) if isinstance(payload, dict) else {}
+        raw_ids = data.get("item_ids") or []
+        item_ids = [str(item).strip() for item in raw_ids if str(item).strip()] if isinstance(raw_ids, (list, tuple)) else []
+        mode = str(data.get("mode") or "master_guide").strip()
+        if len(item_ids) < meta_summarizer.META_MIN_SOURCES:
+            return self._meta_error(
+                "META_TOO_FEW_SOURCES",
+                f"Select at least {meta_summarizer.META_MIN_SOURCES} sources.",
+            )
+        if len(item_ids) > meta_summarizer.META_MAX_SOURCES:
+            return self._meta_error(
+                "META_TOO_MANY_SOURCES",
+                f"Select at most {meta_summarizer.META_MAX_SOURCES} sources.",
+            )
+        if len(set(item_ids)) != len(item_ids):
+            return self._meta_error("META_TOO_MANY_DUPLICATES", "Each source may only be selected once.")
+        if mode not in meta_summarizer.META_MODES:
+            return self._meta_error("META_INVALID_MODE", f"Unknown meta-summary mode: {mode}")
+        resolved, provider_error = self._meta_provider_or_error()
+        if provider_error is not None:
+            return provider_error
+        if not self.job_controller.try_acquire("meta_summary"):
+            return self._err(f"Another job is active ({self.job_controller.active_job})")
+        try:
+            config = dict(self.config)
+            request = {
+                "item_ids": item_ids,
+                "mode": mode,
+                "focus_topic": str(data.get("focus_topic") or ""),
+                "output_language": str(data.get("output_language") or "auto"),
+                "custom_instructions": str(data.get("custom_instructions") or ""),
+                "title": str(data.get("title") or ""),
+            }
+            self._ai_cancel_event.clear()
+            self._stage("meta_summary", "preparing", total=len(item_ids))
+            self._spawn(lambda: self._run_meta_summary(config, request, resolved))
+            return self._ok({"started": True, "total": len(item_ids)})
+        except Exception as exc:
+            self.job_controller.release("meta_summary")
+            return self._err(exc)
+
+    def _run_meta_summary(
+        self, config: dict[str, Any], request: dict[str, Any], resolved_provider: Any
+    ) -> None:
+        item_ids: list[str] = list(request.get("item_ids") or [])
+        total = len(item_ids)
+        counts = {"success": 0, "skipped": 0, "failed": 0, "cancelled": 0}
+
+        def progress_cb(**event: Any) -> None:
+            stage = str(event.get("stage") or "synthesizing")
+            try:
+                progress_value = float(event.get("progress") or 0.0)
+            except (TypeError, ValueError):
+                progress_value = 0.0
+            self._stage(
+                "meta_summary",
+                stage,
+                status="running",
+                total=int(event.get("total") or total),
+                active_index=int(event.get("active_index") or 0),
+                current_title=str(event.get("current_title") or ""),
+                progress=progress_value,
+                counts=counts,
+            )
+
+        try:
+            result = meta_summarizer.generate_meta_summary(
+                config,
+                item_ids,
+                mode=str(request.get("mode") or "master_guide"),
+                focus_topic=str(request.get("focus_topic") or ""),
+                output_language=str(request.get("output_language") or "auto"),
+                custom_instructions=str(request.get("custom_instructions") or ""),
+                title=str(request.get("title") or ""),
+                provider_config=resolved_provider,
+                cancel_event=self._ai_cancel_event,
+                progress_cb=progress_cb,
+                log_cb=lambda msg: self._log("AI", "meta_summary", msg),
+            )
+            counts["success"] = 1
+            self._stage(
+                "meta_summary", "done", status="done",
+                total=total, active_index=total, current_title=str(result.get("title") or ""),
+                progress=1.0, counts=counts,
+                result_path=str(result.get("md_path") or result.get("path") or "") or None,
+                result_item_id=str(result.get("item_id") or result.get("id") or "") or None,
+            )
+            self.emit("library_updated", {"reason": "meta_summary"})
+        except meta_summarizer.MetaSummaryError as exc:
+            if exc.code == "META_CANCELLED" or self._ai_cancel_event.is_set():
+                counts["cancelled"] = 1
+                self._stage("meta_summary", "cancelled", status="cancelled",
+                            total=total, counts=counts, error_code="META_CANCELLED")
+            else:
+                counts["failed"] = 1
+                self._log("ERROR", "meta_summary", exc.message)
+                self._stage("meta_summary", "error", status="error",
+                            total=total, counts=counts, error_code=exc.code, error=exc.message)
+        except Exception as exc:
+            counts["failed"] = 1
+            self._log("ERROR", "meta_summary", self._scrub(exc))
+            self._stage("meta_summary", "error", status="error",
+                        total=total, counts=counts, error_code="META_PROVIDER_ERROR",
+                        error=self._scrub(exc))
+        finally:
+            self.job_controller.release("meta_summary")
+
     def export_single_pdf(self, md_path: str) -> dict[str, Any]:
         """Start a one-file PDF re-export in the background under the job lock."""
         if not self.job_controller.try_acquire("summary"):
             return self._err(f"Another job is active ({self.job_controller.active_job})")
-        path = Path(md_path)
-        if not path.is_file():
+        try:
+            # Same containment guard as read_library_document: only Markdown
+            # inside the output root (or a picked read root) may be exported.
+            path = self._validate_summary_source(md_path)
+        except Exception as exc:
             self.job_controller.release("summary")
-            return self._err(f"Markdown not found: {path}")
+            return self._err(exc)
         self._stage("summary", "exporting_pdf", total=1, active_index=1,
                     current_title=path.stem, progress=0.0)
         try:

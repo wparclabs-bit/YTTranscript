@@ -288,8 +288,7 @@ export function MeetingsMedia({
           <div className="rounded-xl border border-subtle bg-surface p-5">
             <h3 className="text-[13px] font-semibold text-ink">Audio / video file</h3>
             <p className="mt-1 text-[12px] leading-relaxed text-muted">
-              {MODE_COPY[mode].hint} A native Windows picker returns the real file path, so
-              PyWebView never relies on browser drag-and-drop.
+              {MODE_COPY[mode].hint} Pick one local audio or video file to transcribe.
             </p>
             <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-muted">
               MP3 · M4A · WAV · MP4 · MKV · WEBM · MOV · OGG · OPUS · FLAC
@@ -331,20 +330,23 @@ export function MeetingsMedia({
               </button>
             )}
 
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                icon={<Mic className="h-3.5 w-3.5" />}
-                onClick={() => void chooseFile()}
-                disabled={picking || busy || jobActive}
-              >
-                {file ? "Replace file" : "Choose file"}
-              </Button>
-              <span className="text-[11.5px] text-muted">
-                Audio leaves the machine only when you start the job, through the provider you
-                configured.
-              </span>
-            </div>
+            {file ? (
+              <div className="mt-3">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<Mic className="h-3.5 w-3.5" />}
+                  onClick={() => void chooseFile()}
+                  disabled={picking || busy || jobActive}
+                >
+                  Change file
+                </Button>
+              </div>
+            ) : null}
+            <p className="mt-3 text-[11.5px] leading-relaxed text-muted">
+              Audio leaves the machine only when you start the job, through the provider you
+              configured.
+            </p>
           </div>
 
           <div className="rounded-xl border border-subtle bg-surface p-5">

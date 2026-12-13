@@ -5,7 +5,7 @@ type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const VARIANTS: Record<Variant, string> = {
   primary:
-    "bg-accent text-[#1b1310] hover:bg-accent-hover border border-transparent font-semibold disabled:bg-hover disabled:text-muted disabled:border-subtle disabled:opacity-100",
+    "bg-accent text-on-accent hover:bg-accent-hover border border-transparent font-semibold disabled:bg-hover disabled:text-muted disabled:border-subtle disabled:opacity-100",
   secondary:
     "bg-surface text-ink border border-subtle hover:bg-hover hover:border-strong disabled:opacity-50",
   ghost:
@@ -36,7 +36,7 @@ export function Button({
   } as const;
   return (
     <button
-      className={`inline-flex items-center justify-center transition-colors duration-150 disabled:cursor-not-allowed ${sizes[size]} ${VARIANTS[variant]} ${className}`}
+      className={`inline-flex items-center justify-center transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.98] disabled:cursor-not-allowed ${sizes[size]} ${VARIANTS[variant]} ${className}`}
       disabled={disabled || busy}
       {...props}
     >
@@ -226,7 +226,11 @@ export function EmptyState({
 export function Toast({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <div className="toast-enter pointer-events-none fixed bottom-5 right-5 z-[60] rounded-lg border border-subtle bg-surface px-4 py-2.5 text-[12.5px] text-ink shadow-lg">
+    <div
+      role="status"
+      aria-live="polite"
+      className="toast-enter pointer-events-none w-full rounded-lg border border-subtle bg-surface px-4 py-2.5 text-[12.5px] text-ink shadow-lg"
+    >
       {message}
     </div>
   );

@@ -1250,7 +1250,7 @@ export function SettingsModal({
                           <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
                           <span className="max-w-[150px] truncate font-medium">{profile.label}</span>
                           {isActive ? (
-                            <span className="rounded-full bg-accent px-1.5 py-[1px] font-mono text-[9.5px] font-semibold tracking-wide text-[#1b1310]">
+                            <span className="rounded-full bg-accent px-1.5 py-[1px] font-mono text-[9.5px] font-semibold tracking-wide text-on-accent">
                               ACTIVE
                             </span>
                           ) : null}
@@ -2673,7 +2673,12 @@ export function SettingsModal({
             <Button size="sm" variant="ghost" onClick={onClose}>
               Close
             </Button>
-            <Button variant="primary" size="sm" busy={busy === "save"} onClick={saveSettings}>
+            <Button
+              variant={section === "ai" ? "secondary" : "primary"}
+              size="sm"
+              busy={busy === "save"}
+              onClick={saveSettings}
+            >
               Save Settings
             </Button>
           </div>

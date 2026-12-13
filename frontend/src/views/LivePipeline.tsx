@@ -280,6 +280,18 @@ export function LivePipeline({
         </div>
       </div>
 
+      {job.status === "error" ? (
+        <div
+          role="alert"
+          className="panel-enter mt-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3"
+        >
+          <div className="text-[12.5px] font-semibold text-danger">Job failed</div>
+          <p className="mt-0.5 text-[12px] leading-relaxed text-secondary">
+            {job.message || "Open the technical activity log below for the full error."}
+          </p>
+        </div>
+      ) : null}
+
       <div className="mt-6 rounded-xl border border-subtle bg-surface p-5">
         <div className="flex items-center">
           {stages.map((stage, index) => {
@@ -294,7 +306,7 @@ export function LivePipeline({
                     <div
                       className={`relative z-10 flex h-full w-full items-center justify-center rounded-full border text-[12px] font-semibold transition-colors duration-150 ${
                         complete
-                          ? "border-accent bg-accent text-[#1b1310]"
+                          ? "border-accent bg-accent text-on-accent"
                           : active
                             ? "border-accent bg-accent-soft text-accent"
                             : "border-strong bg-input text-muted"

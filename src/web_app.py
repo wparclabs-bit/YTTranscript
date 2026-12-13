@@ -100,6 +100,9 @@ def create_window(bridge: UiBridge, url: str | None = None, html: str | None = N
         js_api=bridge,
         width=1280,
         height=820,
+        # Below this the fixed Rail + view grids get squeezed; never let the
+        # user resize the workspace into a broken layout (Wave 1 UI overhaul).
+        min_size=(960, 640),
     )
     bridge.set_window(window)
 

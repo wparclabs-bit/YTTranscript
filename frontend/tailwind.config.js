@@ -31,6 +31,7 @@ export default {
         success: token("success"),
         warning: token("warning"),
         danger: token("danger"),
+        "on-accent": token("text-on-accent"),
       },
       borderColor: {
         subtle: "var(--border-subtle)",

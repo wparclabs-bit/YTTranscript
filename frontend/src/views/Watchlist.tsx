@@ -9,6 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { getBridge } from "../lib/bridge";
+import { watchlistPrimaryAction } from "../lib/navigationState";
 import type { Config, WatchItem, WatchVideo } from "../lib/types";
 import { Badge, Button, EmptyState, Field, SectionHeading, Toggle, inputClass } from "../components/ui";
 
@@ -55,12 +56,14 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
   const bridge = getBridge();
   const [items, setItems] = useState<WatchItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [url, setUrl] = useState("");
   const [label, setLabel] = useState("");
   const [maxItems, setMaxItems] = useState("25");
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [reloadToken, setReloadToken] = useState(0);
 
   const maxBatch = Math.max(1, Math.min(10, Number(config.max_batch_size) || 10));
 
@@ -80,22 +83,28 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setLoadError(null);
     bridge.list_watchlist().then((result) => {
       if (cancelled) return;
       setLoading(false);
-      if (result.ok && result.data) applyPayload(result.data.items, result.data.new_count);
-      else onToast(result.error ?? "Could not load the watchlist");
+      if (result.ok && result.data) {
+        applyPayload(result.data.items, result.data.new_count);
+      } else {
+        setLoadError(result.error ?? "Could not load the watchlist.");
+      }
     });
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bridge]);
+  }, [bridge, reloadToken]);
 
   const allNew = useMemo<SelectedEntry[]>(
     () => items.flatMap((item) => item.new_videos.map((video) => ({ item, video }))),
     [items],
   );
+  const primaryAction = watchlistPrimaryAction(allNew.length);
   const selectedEntries = useMemo(
     () => allNew.filter((entry) => selected.has(selectionKey(entry.item.id, entry.video.video_id))),
     [allNew, selected],
@@ -274,7 +283,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
         description="Watch playlists and channels, then check for new uploads. Checking only reads metadata — downloading still runs through the normal batch pipeline with archive skip and anti-429 cooldowns."
         action={
           <Button
-            variant="primary"
+            variant={primaryAction === "check" ? "primary" : "secondary"}
             icon={<RefreshCw className="h-4 w-4" />}
             busy={busy === "check-all"}
             disabled={loading || jobActive || items.filter((item) => item.enabled).length === 0}
@@ -285,13 +294,30 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
         }
       />
 
+      {loadError ? (
+        <div
+          role="alert"
+          className="panel-enter mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3"
+        >
+          <div className="min-w-0">
+            <div className="text-[12.5px] font-semibold text-danger">
+              Could not load the watchlist
+            </div>
+            <p className="mt-0.5 text-[11.5px] text-secondary">{loadError}</p>
+          </div>
+          <Button size="sm" variant="secondary" onClick={() => setReloadToken((value) => value + 1)}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
+
       <div className="rounded-xl border border-subtle bg-surface p-4">
         <div className="mb-3 flex items-center gap-2">
           <Rss className="h-4 w-4 text-accent" />
           <h3 className="text-[13px] font-semibold text-ink">Watch a playlist or channel</h3>
         </div>
-        <div className="grid gap-3 md:grid-cols-[1fr_220px_110px_auto]">
-          <Field label="Playlist / Channel URL" hint={kindHint || undefined}>
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_220px_110px_auto]">
+          <Field label="Playlist / Channel URL" hint={kindHint || undefined} className="min-w-0">
             <input
               value={url}
               onChange={(event) => setUrl(event.target.value)}
@@ -299,7 +325,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
               className={inputClass}
             />
           </Field>
-          <Field label="Label (optional)">
+          <Field label="Label (optional)" className="min-w-0">
             <input
               value={label}
               onChange={(event) => setLabel(event.target.value)}
@@ -307,7 +333,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
               className={inputClass}
             />
           </Field>
-          <Field label="Max items" hint="1–100">
+          <Field label="Max items" hint="1–100" className="min-w-0">
             <input
               type="number"
               min={1}
@@ -319,7 +345,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
           </Field>
           <div className="flex items-end">
             <Button
-              variant="primary"
+              variant="secondary"
               icon={<Plus className="h-4 w-4" />}
               busy={busy === "add"}
               disabled={!url.trim()}
@@ -337,7 +363,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
 
       <div className="mt-6">
         <h3 className="mb-3 text-[13px] font-semibold text-ink">Watched sources</h3>
-        {loading ? (
+        {loadError ? null : loading ? (
           <p className="text-[12.5px] text-muted">Loading watchlist…</p>
         ) : items.length === 0 ? (
           <EmptyState
@@ -401,6 +427,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
         )}
       </div>
 
+      {loadError ? null : (
       <div className="mt-8">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
@@ -480,6 +507,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
           </>
         )}
       </div>
+      )}
     </div>
   );
 }

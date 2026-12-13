@@ -742,7 +742,7 @@ export function LiveRecorderPanel({
       ) : null}
 
       {liveState ? (
-        <section className="rounded-xl border border-subtle bg-surface p-5">
+        <section className="panel-enter rounded-xl border border-subtle bg-surface p-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -880,7 +880,7 @@ export function LiveRecorderPanel({
           ) : null}
         </section>
       ) : (
-        <section className="rounded-xl border border-subtle bg-surface p-5">
+        <section className="panel-enter rounded-xl border border-subtle bg-surface p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 className="text-[13px] font-semibold text-ink">Capture setup</h3>

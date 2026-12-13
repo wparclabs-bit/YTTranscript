@@ -51,8 +51,8 @@
   --text-primary-rgb: 243 239 234;
   --text-secondary: #aba398;
   --text-secondary-rgb: 171 163 152;
-  --text-muted: #787168;
-  --text-muted-rgb: 120 113 104;
+  --text-muted: #968e84;
+  --text-muted-rgb: 150 142 132;
   --accent: #d97757;
   --accent-rgb: 217 119 87;
   --accent-hover: #e48667;
@@ -71,6 +71,8 @@
   --warning-rgb: 217 161 74;
   --danger: #dc6b63;
   --danger-rgb: 220 107 99;
+  --text-on-accent: #1b1310;
+  --text-on-accent-rgb: 27 19 16;
   --shadow-card: 0 1px 0 rgba(255, 248, 238, 0.03);
   --log-ok: #8fc8a5;
   --log-warn: #e0b56c;
@@ -97,8 +99,8 @@
   --text-primary-rgb: 31 29 26;
   --text-secondary: #645e55;
   --text-secondary-rgb: 100 94 85;
-  --text-muted: #8c857b;
-  --text-muted-rgb: 140 133 123;
+  --text-muted: #6f6960;
+  --text-muted-rgb: 111 105 96;
   --accent: #c6613f;
   --accent-rgb: 198 97 63;
   --accent-hover: #b35434;
@@ -113,10 +115,12 @@
   --working-orbit-glow-blur: 3px;
   --success: #2e7d52;
   --success-rgb: 46 125 82;
-  --warning: #b7791f;
-  --warning-rgb: 183 121 31;
+  --warning: #8a5a0f;
+  --warning-rgb: 138 90 15;
   --danger: #c5433a;
   --danger-rgb: 197 67 58;
+  --text-on-accent: #1b1310;
+  --text-on-accent-rgb: 27 19 16;
   --shadow-card: 0 1px 2px rgba(28, 25, 23, 0.05);
   --log-ok: #2e7d52;
   --log-warn: #9a6a14;
@@ -564,6 +568,20 @@ a:focus-visible {
 .toast-enter {
   animation: toast-in 160ms ease-out;
 }
+
+.panel-enter {
+  animation: panel-in 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
 @keyframes toast-in {
   from {
     opacity: 0;
@@ -597,5 +615,22 @@ a:focus-visible {
     animation: none;
     opacity: 1;
     transform: none;
+  }
+}
+
+/* Global motion restraint: every animation/transition is effectively
+   disabled for users who ask their OS to reduce motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .panel-enter,
+  .toast-enter {
+    animation: none !important;
   }
 }

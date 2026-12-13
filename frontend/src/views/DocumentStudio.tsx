@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { getBridge } from "../lib/bridge";
 import type { JobState, LibraryItem, Preset } from "../lib/types";
-import { Badge, Button, EmptyState, Select, Toggle } from "../components/ui";
+import { Badge, Button, EmptyState, IconButton, Select, Toggle } from "../components/ui";
 import { MarkdownView } from "../components/MarkdownView";
 
 type Theme = "dark" | "light";
@@ -262,13 +262,6 @@ export function DocumentStudio({
       disabled: !selectedSummary || htmlRunning,
     },
     {
-      key: "markdown",
-      label: "Copy Markdown",
-      hint: "clipboard",
-      run: copyMarkdown,
-      disabled: !markdown,
-    },
-    {
       key: "bundle",
       label: "Export Bundle",
       hint: "md + html + pdf",
@@ -289,6 +282,24 @@ export function DocumentStudio({
       run: exportNotion,
       disabled: !selectedSummary || notionRunning,
     },
+    ...(isFlowchart
+      ? [
+          {
+            key: "svg",
+            label: "Export SVG",
+            hint: ".svg",
+            run: () => exportDiagram("svg"),
+            disabled: !selectedSummary || busyAction === "svg",
+          },
+          {
+            key: "diagram-html",
+            label: "Diagram HTML",
+            hint: ".html",
+            run: () => exportDiagram("html"),
+            disabled: !selectedSummary || busyAction === "html",
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -353,15 +364,6 @@ export function DocumentStudio({
               >
                 Re-summarize
               </Button>
-              {pdfPath ? (
-                <Button
-                  size="sm"
-                  icon={<FileDown className="h-3.5 w-3.5" />}
-                  onClick={() => bridge.open_path(pdfPath)}
-                >
-                  Open PDF
-                </Button>
-              ) : null}
               <div className="relative">
                 <Button
                   size="sm"
@@ -405,34 +407,16 @@ export function DocumentStudio({
                   </>
                 ) : null}
               </div>
-              {isFlowchart ? (
-                <>
-                  <Button
-                    size="sm"
-                    icon={<FileDown className="h-3.5 w-3.5" />}
-                    busy={busyAction === "svg"}
-                    disabled={!selectedSummary}
-                    onClick={() => exportDiagram("svg")}
-                  >
-                    Export SVG
-                  </Button>
-                  <Button
-                    size="sm"
-                    icon={<FileText className="h-3.5 w-3.5" />}
-                    busy={busyAction === "html"}
-                    disabled={!selectedSummary}
-                    onClick={() => exportDiagram("html")}
-                  >
-                    Diagram HTML
-                  </Button>
-                </>
-              ) : null}
-              <Button size="sm" icon={<Clipboard className="h-3.5 w-3.5" />} onClick={copyMarkdown} disabled={!markdown}>
-                {isFlowchart && flowchartJson ? "Copy JSON" : "Copy Markdown"}
-              </Button>
-              <Button size="sm" icon={<FolderSearch className="h-3.5 w-3.5" />} onClick={showInFolder} disabled={!docPath}>
-                Show in Folder
-              </Button>
+              <IconButton
+                label={isFlowchart && flowchartJson ? "Copy JSON" : "Copy Markdown"}
+                onClick={copyMarkdown}
+                disabled={!markdown}
+              >
+                <Clipboard className="h-4 w-4" />
+              </IconButton>
+              <IconButton label="Show in Folder" onClick={showInFolder} disabled={!docPath}>
+                <FolderSearch className="h-4 w-4" />
+              </IconButton>
             </div>
           </div>
 
@@ -514,7 +498,7 @@ export function DocumentStudio({
           {tab === "summary" && item.summaries.length === 0 ? (
             <div className="rounded-xl border border-accent/30 bg-accent-soft px-5 py-4">
               <div className="flex items-start gap-3">
-                <div className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-accent text-[#1b1310]">
+                <div className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-accent text-on-accent">
                   <Sparkles className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
@@ -523,18 +507,20 @@ export function DocumentStudio({
                     Generate a summary with any preset. The transcript stays unchanged and the summary is written to
                     the channel's Summary folder.
                   </p>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="mt-3"
-                    disabled={!canSummarize}
-                    onClick={() => {
-                      setRsPreset(presets[0]?.id ?? "exhaustive");
-                      setResummarizeOpen(true);
-                    }}
-                  >
-                    Generate Summary
-                  </Button>
+                  {!resummarizeOpen ? (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="mt-3"
+                      disabled={!canSummarize}
+                      onClick={() => {
+                        setRsPreset(presets[0]?.id ?? "exhaustive");
+                        setResummarizeOpen(true);
+                      }}
+                    >
+                      Generate Summary
+                    </Button>
+                  ) : null}
                 </div>
               </div>
             </div>

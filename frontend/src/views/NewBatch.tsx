@@ -198,20 +198,6 @@ export function NewBatch({
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-subtle bg-surface/50 px-4 py-2.5 text-[11.5px] text-muted">
-        <span>Archive skip: {config.use_archive ? "On" : "Off"}</span>
-        <span className="text-border-strong">·</span>
-        <span>
-          Cooldown: {config.cooldown_min_sec}–{config.cooldown_max_sec}s
-        </span>
-        <span className="text-border-strong">·</span>
-        <span>Native captions only</span>
-        <span className="text-border-strong">·</span>
-        <span>Max {config.max_batch_size} new per run</span>
-        <button onClick={onConfigure} className="ml-auto font-medium text-accent hover:text-accent-hover">
-          Configure
-        </button>
-      </div>
     </div>
   );
 }

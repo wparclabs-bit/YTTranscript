@@ -1,0 +1,151 @@
+/**
+ * v1.12.0 Wave 1 i18n core tests (node:test).
+ *
+ * Pure dictionary/helper tests for `src/lib/i18n.ts`: EN/ID key parity,
+ * empty-value and placeholder parity, `normalizeUiLanguage`, `t`,
+ * `formatStageLabel`, and `formatBridgeError`.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  DICTIONARIES,
+  formatBridgeError,
+  formatStageLabel,
+  normalizeUiLanguage,
+  t,
+} from "../src/lib/i18n.ts";
+
+function flatten(value, prefix = "", out = new Map()) {
+  if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value)) {
+      flatten(child, prefix ? `${prefix}.${key}` : key, out);
+    }
+  } else {
+    out.set(prefix, value);
+  }
+  return out;
+}
+
+function placeholders(text) {
+  return [...String(text).matchAll(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g)]
+    .map((match) => match[1])
+    .sort();
+}
+
+const ALL_STAGES = [
+  "resolving",
+  "downloading",
+  "extracting_audio",
+  "transcribing",
+  "saving_transcript",
+  "parsing",
+  "summarizing",
+  "exporting_pdf",
+  "exporting_html",
+  "exporting_bundle",
+  "exporting_obsidian",
+  "exporting_notion",
+  "syncing_watchlist",
+  "installing_ffmpeg",
+  "installing_whisper",
+  "downloading_whisper_model",
+  "cooldown",
+  "preparing",
+  "analyzing_source",
+  "synthesizing",
+  "finalizing",
+  "done",
+  "cancelled",
+  "error",
+];
+
+test("dictionaries EN and ID have recursive 1:1 key parity", () => {
+  const en = flatten(DICTIONARIES.en);
+  const id = flatten(DICTIONARIES.id);
+  assert.deepEqual([...id.keys()].sort(), [...en.keys()].sort());
+  assert.ok(en.size > 80, `expected a filled Wave 1 dictionary, got ${en.size} keys`);
+});
+
+test("dictionaries contain no empty strings in EN or ID", () => {
+  for (const lang of ["en", "id"]) {
+    for (const [key, value] of flatten(DICTIONARIES[lang])) {
+      assert.equal(typeof value, "string", `${lang}.${key} must be a string`);
+      assert.ok(value.trim().length > 0, `${lang}.${key} must not be empty`);
+    }
+  }
+});
+
+test("placeholder interpolation parity between EN and ID for every key", () => {
+  const en = flatten(DICTIONARIES.en);
+  const id = flatten(DICTIONARIES.id);
+  for (const [key, enValue] of en) {
+    assert.deepEqual(
+      placeholders(id.get(key)),
+      placeholders(enValue),
+      `placeholder mismatch at ${key}`,
+    );
+  }
+});
+
+test("normalizeUiLanguage trims, lowercases and falls back safely to en", () => {
+  assert.equal(normalizeUiLanguage("en"), "en");
+  assert.equal(normalizeUiLanguage("EN"), "en");
+  assert.equal(normalizeUiLanguage("id"), "id");
+  assert.equal(normalizeUiLanguage(" ID "), "id");
+  assert.equal(normalizeUiLanguage("Id"), "id");
+  for (const raw of ["fr", "", "  ", "english", null, undefined, 42, true, ["id"]]) {
+    assert.equal(normalizeUiLanguage(raw), "en", String(raw));
+  }
+});
+
+test("t resolves dot keys, interpolates {{vars}} and defaults to EN", () => {
+  assert.equal(t("app.metaSummaryCount", "en", { count: 3 }), "Meta-Summary (3)");
+  assert.equal(t("app.metaSummaryCount", "id", { count: 3 }), "Ringkasan Meta (3)");
+  assert.equal(t("app.metaSummaryCount", undefined, { count: 2 }), "Meta-Summary (2)");
+  assert.equal(t("common.cancel", "id"), "Batal");
+  assert.equal(t("meta.selectedCount", "en", { count: 2, max: 10 }), "2 / 10 selected");
+  assert.equal(t("meta.selectedCount", "id", { count: 2, max: 10 }), "2 / 10 dipilih");
+  // Missing variables keep the placeholder instead of printing "undefined".
+  assert.equal(t("app.metaSummaryCount", "en", {}), "Meta-Summary ({{count}})");
+  // Unknown keys fall back to the key itself rather than throwing.
+  assert.equal(t("no.such.key", "en"), "no.such.key");
+});
+
+test("formatStageLabel covers every backend stage in EN and ID", () => {
+  for (const stage of ALL_STAGES) {
+    assert.ok(formatStageLabel(stage, "en").length > 0, `EN missing ${stage}`);
+    assert.ok(formatStageLabel(stage, "id").length > 0, `ID missing ${stage}`);
+    assert.notEqual(formatStageLabel(stage, "id"), formatStageLabel(stage, "en"), stage);
+  }
+  assert.equal(formatStageLabel("analyzing_source", "en"), "Analyzing source");
+  assert.equal(formatStageLabel("cooldown", "id"), "Jeda anti-429");
+  // Unknown stage labels pass through untouched (backend stage_label parity).
+  assert.equal(formatStageLabel("custom_stage", "id"), "custom_stage");
+});
+
+test("formatBridgeError prefers the localized error_code, then error, then fallback", () => {
+  const busyEn = formatBridgeError(
+    { error_code: "BUSY", error: "Another job is active (download)" },
+    "en",
+    "Fallback",
+  );
+  assert.notEqual(busyEn, "Another job is active (download)");
+  assert.ok(busyEn.length > 0);
+  const busyId = formatBridgeError({ error_code: "BUSY", error: "Another job is active" }, "id");
+  assert.notEqual(busyId, busyEn);
+  assert.equal(
+    formatBridgeError({ error_code: "SOMETHING_UNKNOWN", error: "Backend said no" }, "id"),
+    "Backend said no",
+  );
+  assert.equal(formatBridgeError({}, "id", "Fallback lokal"), "Fallback lokal");
+  assert.equal(formatBridgeError(null, "en", "Local fallback"), "Local fallback");
+  assert.ok(formatBridgeError({ error_code: "META_TOO_FEW_SOURCES" }, "id").includes("2"));
+  assert.ok(formatBridgeError({ error_code: "INVALID_INPUT" }, "en").length > 0);
+  const writeFailedEn = formatBridgeError({ error_code: "WRITE_FAILED", error: "disk full" }, "en");
+  const writeFailedId = formatBridgeError({ error_code: "WRITE_FAILED", error: "disk full" }, "id");
+  assert.ok(writeFailedEn.includes("save the language"), writeFailedEn);
+  assert.ok(writeFailedId.includes("menyimpan pengaturan bahasa"), writeFailedId);
+  assert.notEqual(writeFailedEn, writeFailedId);
+  assert.ok(formatBridgeError({}, "id").length > 0, "generic localized fallback");
+});

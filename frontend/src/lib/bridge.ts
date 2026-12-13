@@ -17,6 +17,7 @@ import type {
   SttProvider,
   TranscribeRecordingPayload,
   TranscribeRecordingResult,
+  UiLanguage,
   YtEvent,
 } from "./types";
 
@@ -54,6 +55,7 @@ class RealBridge implements Bridge {
 
   get_bootstrap() { return this.call("get_bootstrap"); }
   save_settings(patch: Record<string, unknown>) { return this.call("save_settings", patch); }
+  setUiLanguage(lang: UiLanguage) { return this.call("set_ui_language", lang); }
   inspect_urls(text: string) { return this.call("inspect_urls", text); }
   start_download_batch(text: string, overrides?: Record<string, unknown>) {
     return this.call("start_download_batch", text, overrides ?? null);

@@ -469,6 +469,18 @@ export class MockBridge implements Bridge {
     return ok({ config: clone(this.config) });
   }
 
+  async setUiLanguage(
+    lang: string,
+  ): Promise<Envelope<{ ui_language: "en" | "id" }> & { ui_language?: "en" | "id" }> {
+    await delay(30);
+    const clean = String(lang ?? "").trim().toLowerCase();
+    if (clean !== "en" && clean !== "id") {
+      return errWithCode("UI language must be 'en' or 'id'", "INVALID_INPUT");
+    }
+    this.config.ui_language = clean;
+    return { ok: true, ui_language: clean, data: { ui_language: clean } };
+  }
+
   async inspect_urls(
     text: string,
   ): Promise<Envelope<{ video_ids: string[]; container_urls: string[]; detected_count: number; cap: number }>> {

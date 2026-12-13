@@ -295,6 +295,24 @@ class UiBridge:
     def _err(self, error: Any) -> dict[str, Any]:
         return {"ok": False, "error": self._scrub(error)}
 
+    def _err_code(self, message: Any, code: str) -> dict[str, Any]:
+        """Error envelope with a stable machine code; message stays English."""
+        return {"ok": False, "error": self._scrub(message), "error_code": str(code)}
+
+    def _classified_err(self, exc: Any) -> dict[str, Any]:
+        """Classify network-facing provider failures into stable error codes."""
+        text = str(exc or "").lower()
+        if "locked" in text:
+            return self._err_code(exc, "VAULT_LOCKED")
+        if any(
+            marker in text
+            for marker in ("connect", "timeout", "timed out", "network", "dns", "429", "http")
+        ):
+            return self._err_code(exc, "NETWORK_ERROR")
+        if any(marker in text for marker in ("api key", "apikey", "not configured", "missing")):
+            return self._err_code(exc, "PROVIDER_NOT_CONFIGURED")
+        return self._err(exc)
+
     def _sanitize_payload(self, value: Any) -> Any:
         if isinstance(value, str):
             return self._scrub(value)
@@ -715,7 +733,7 @@ class UiBridge:
 
     def save_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(patch, dict):
-            return self._err("Settings patch must be an object")
+            return self._err_code("Settings patch must be an object", "INVALID_INPUT")
         try:
             patch = dict(patch)
             # Write-only contract: a stray legacy key in a patch is migrated
@@ -754,6 +772,36 @@ class UiBridge:
             return self._ok({"config": self._safe_config(saved)})
         except Exception as exc:
             return self._err(exc)
+
+    def set_ui_language(self, lang: Any = None, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        """Persist only ``ui_language`` (``"en"`` | ``"id"``) for the UI shell.
+
+        Strict validation: anything else is rejected with ``INVALID_INPUT``
+        and nothing is written. On success the normalized config is saved
+        atomically through ``save_config`` (the vault is never touched: this
+        key is non-secret interface state, not content/output language).
+        """
+        candidate: Any = lang
+        if candidate is None and args:
+            candidate = args[0]
+        if candidate is None:
+            candidate = kwargs.get("lang") or kwargs.get("language") or kwargs.get("ui_language")
+        if isinstance(candidate, dict):
+            candidate = candidate.get("ui_language") or candidate.get("lang") or candidate.get("language")
+        if not isinstance(candidate, str) or candidate.strip().lower() not in config_manager.UI_LANGUAGES:
+            return self._err_code("UI language must be 'en' or 'id'", "INVALID_INPUT")
+        normalized = candidate.strip().lower()
+        previous = config_manager.normalize_ui_language(self.config.get("ui_language"))
+        self.config["ui_language"] = normalized
+        try:
+            self._persist_config()
+        except (PermissionError, OSError) as exc:
+            self.config["ui_language"] = previous
+            return self._err_code(exc, "WRITE_FAILED")
+        except Exception as exc:
+            self.config["ui_language"] = previous
+            return self._err(exc)
+        return {"ok": True, "ui_language": normalized}
 
     # -- Provider Profiles / Saved & Recent Models (ADR 0009) -----------------
     @staticmethod
@@ -838,9 +886,9 @@ class UiBridge:
             profile_id = str(payload.get("profile_id") or payload.get("id") or "").strip()
             profiles = [dict(p) for p in (self.config.get("ai_profiles") or []) if isinstance(p, dict)]
             if len(profiles) <= 1:
-                return self._err("Cannot delete the last Provider Profile")
+                return self._err_code("Cannot delete the last Provider Profile", "INVALID_INPUT")
             if self._find_profile(profile_id) is None:
-                return self._err(f"Unknown Provider Profile: {profile_id}")
+                return self._err_code(f"Unknown Provider Profile: {profile_id}", "NOT_FOUND")
             profiles = [p for p in profiles if p.get("id") != profile_id]
             self.config["ai_profiles"] = profiles
             self.config["ai_saved_models"] = [
@@ -883,7 +931,7 @@ class UiBridge:
             profile_id = str(kwargs.get("profile_id") or profile_id).strip()
             api_key = str(kwargs.get("api_key") or kwargs.get("transient_api_key") or api_key)
             if self._find_profile(profile_id) is None:
-                return self._err(f"Unknown Provider Profile: {profile_id}")
+                return self._err_code(f"Unknown Provider Profile: {profile_id}", "NOT_FOUND")
             if api_key.strip():
                 self._transient_secrets.add(api_key)
                 hint = secret_vault.set_secret(profile_id, api_key)
@@ -929,7 +977,7 @@ class UiBridge:
             model = str(kwargs.get("model") or model).strip()
             profile = self._find_profile(profile_id)
             if profile is None:
-                return self._err(f"Unknown Provider Profile: {profile_id}")
+                return self._err_code(f"Unknown Provider Profile: {profile_id}", "NOT_FOUND")
             self.config["ai_active_profile_id"] = profile_id
             self.config["ai_active_model"] = model or str(profile.get("default_model") or "")
             saved = self._persist_config()
@@ -1001,7 +1049,7 @@ class UiBridge:
         self, text: str, overrides: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         if not self.job_controller.try_acquire("download"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         try:
             config = dict(self.config)
             if overrides:
@@ -1286,7 +1334,7 @@ class UiBridge:
         export_pdf: bool = True,
     ) -> dict[str, Any]:
         if not self.job_controller.try_acquire("summary"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         try:
             config = dict(self.config)
             config["ai_export_pdf"] = bool(export_pdf)
@@ -1411,9 +1459,6 @@ class UiBridge:
 
     # -- meta-summary (v1.11 Wave 2) ----------------------------------------
 
-    def _err_code(self, message: Any, code: str) -> dict[str, Any]:
-        return {"ok": False, "error": self._scrub(message), "error_code": str(code)}
-
     def _meta_error(self, code: str, message: Any) -> dict[str, Any]:
         return self._err_code(message, code)
 
@@ -1473,7 +1518,7 @@ class UiBridge:
         if provider_error is not None:
             return provider_error
         if not self.job_controller.try_acquire("meta_summary"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         try:
             config = dict(self.config)
             request = {
@@ -1561,7 +1606,7 @@ class UiBridge:
     def export_single_pdf(self, md_path: str) -> dict[str, Any]:
         """Start a one-file PDF re-export in the background under the job lock."""
         if not self.job_controller.try_acquire("summary"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         try:
             # Same containment guard as read_library_document: only Markdown
             # inside the output root (or a picked read root) may be exported.
@@ -1607,7 +1652,7 @@ class UiBridge:
     def export_markdown_to_html(self, md_path: str, theme: str = "light") -> dict[str, Any]:
         """Start a one-file HTML re-export in the background under the job lock."""
         if not self.job_controller.try_acquire("summary"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         path = Path(md_path)
         try:
             library_index.read_document(
@@ -1632,7 +1677,7 @@ class UiBridge:
         validated against the configured output root before a single write.
         """
         if not self.job_controller.try_acquire("summary"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         path = Path(md_path)
         try:
             library_index.read_document(
@@ -2044,7 +2089,7 @@ class UiBridge:
 
     def test_ai_connection(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         if self.job_controller.is_active():
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         try:
             resolved, transient = self._resolve_bridge_provider(args, kwargs)
             if transient:
@@ -2060,11 +2105,11 @@ class UiBridge:
                 "model": resolved.model,
             })
         except Exception as exc:
-            return self._err(exc)
+            return self._classified_err(exc)
 
     def fetch_ai_models(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         if self.job_controller.is_active():
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         try:
             resolved, transient = self._resolve_bridge_provider(args, kwargs)
             if transient:
@@ -2078,7 +2123,7 @@ class UiBridge:
                 "profile_id": resolved.profile_id,
             })
         except Exception as exc:
-            return self._err(exc)
+            return self._classified_err(exc)
 
     # -- App update checker (v1.7.0 Stage 1, ADR 0010) -----------------------
     # Read-only GitHub Releases check: no job lock (writes nothing, conflicts
@@ -2099,7 +2144,7 @@ class UiBridge:
         try:
             dismissed = str(version or "").strip()
             if not dismissed:
-                return self._err("Version is required to dismiss an update")
+                return self._err_code("Version is required to dismiss an update", "INVALID_INPUT")
             self.config["app_update_dismissed_version"] = dismissed
             saved = self._persist_config()
             return self._ok({
@@ -2241,11 +2286,11 @@ class UiBridge:
                         f"The {provider} key is locked to another Windows PC/user. "
                         "Re-enter it in Settings -> Transcription."
                     )
-                else:
-                    message = (
-                        f"Missing {provider} API key. Add it in Settings -> Transcription."
-                    )
-                return self._err(message)
+                    return self._err_code(message, "VAULT_LOCKED")
+                message = (
+                    f"Missing {provider} API key. Add it in Settings -> Transcription."
+                )
+                return self._err_code(message, "PROVIDER_NOT_CONFIGURED")
             self._transient_secrets.add(key)
             result = stt_engine.test_stt_connection(
                 provider,
@@ -2266,7 +2311,7 @@ class UiBridge:
 
     def test_notion_connection(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         if self.job_controller.is_active():
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         try:
             payload = self._payload_from(args, kwargs)
             parent_id = str(
@@ -2321,7 +2366,7 @@ class UiBridge:
     def export_summary_to_obsidian(self, summary_path: str) -> dict[str, Any]:
         """Export one summary to the configured Obsidian vault (job-locked)."""
         if not self.job_controller.try_acquire("summary"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         try:
             path = self._validate_summary_source(summary_path)
             vault = str(self.config.get("obsidian_vault_dir") or "").strip()
@@ -2352,7 +2397,7 @@ class UiBridge:
     def export_summary_to_notion(self, summary_path: str) -> dict[str, Any]:
         """Export one summary as a Notion page (job-locked, token from vault)."""
         if not self.job_controller.try_acquire("summary"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         try:
             path = self._validate_summary_source(summary_path)
             self._refresh_secret_cache()
@@ -2407,7 +2452,7 @@ class UiBridge:
                 str(item_id or ""), patch if isinstance(patch, dict) else {}
             )
             if item is None:
-                return self._err(f"Unknown watch item: {item_id}")
+                return self._err_code(f"Unknown watch item: {item_id}", "NOT_FOUND")
             self.emit("watchlist_updated", {"reason": "update"})
             return self._ok({"item": item, **self._watchlist_payload()})
         except Exception as exc:
@@ -2416,7 +2461,7 @@ class UiBridge:
     def delete_watch_item(self, item_id: str) -> dict[str, Any]:
         try:
             if not watchlist_manager.delete_watch_item(str(item_id or "")):
-                return self._err(f"Unknown watch item: {item_id}")
+                return self._err_code(f"Unknown watch item: {item_id}", "NOT_FOUND")
             self.emit("watchlist_updated", {"reason": "delete"})
             return self._ok(self._watchlist_payload())
         except Exception as exc:
@@ -2428,7 +2473,7 @@ class UiBridge:
                 str(item_id or ""), video_ids if isinstance(video_ids, list) else []
             )
             if item is None:
-                return self._err(f"Unknown watch item: {item_id}")
+                return self._err_code(f"Unknown watch item: {item_id}", "NOT_FOUND")
             self.emit("watchlist_updated", {"reason": "dismiss"})
             return self._ok({"item": item, **self._watchlist_payload()})
         except Exception as exc:
@@ -2437,7 +2482,7 @@ class UiBridge:
     def sync_watchlist(self, item_id: str | None = None) -> dict[str, Any]:
         """Check one watched source (or every enabled source) for new videos."""
         if not self.job_controller.try_acquire("sync"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         try:
             cookies_path = str(self.config.get("cookies_path") or "")
             wanted = str(item_id or "").strip()
@@ -2469,7 +2514,7 @@ class UiBridge:
 
     def update_ytdlp(self) -> dict[str, Any]:
         if not self.job_controller.try_acquire("update"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         self._stage("update", "downloading", status="running")
         self._spawn(self._run_update)
         return self._ok({"started": True})
@@ -2507,7 +2552,7 @@ class UiBridge:
 
     def install_ffmpeg(self) -> dict[str, Any]:
         if not self.job_controller.try_acquire("update"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         self._stage("audio-engine", "installing_ffmpeg", status="running")
         self._spawn(self._run_ffmpeg_install)
         return self._ok({"started": True})
@@ -2557,7 +2602,7 @@ class UiBridge:
             fallback=str(self.config.get("stt_whisper_variant") or "cpu"),
         ).lower()
         if not self.job_controller.try_acquire("update"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         self._cancel_event.clear()
         self._stage("whisper-local", "installing_whisper", status="running")
         self._spawn(lambda: self._run_whisper_binary_install(variant))
@@ -2592,7 +2637,7 @@ class UiBridge:
     def install_whisper_model(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         model_id = self._bridge_text_arg(args, kwargs, "model_id", "model", "id")
         if not self.job_controller.try_acquire("update"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         self._cancel_event.clear()
         self._stage("whisper-local", "downloading_whisper_model", status="running")
         self._spawn(lambda: self._run_whisper_model_install(model_id))
@@ -2636,7 +2681,7 @@ class UiBridge:
     def delete_whisper_model(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         model_id = self._bridge_text_arg(args, kwargs, "model_id", "model", "id")
         if not self.job_controller.try_acquire("update"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         try:
             deleted = whisper_local.delete_whisper_model(model_id)
             return self._ok({
@@ -2689,11 +2734,12 @@ class UiBridge:
             candidate = Path(raw).resolve() if raw else resolve_output_dir(self.config).resolve()
             target = candidate.parent if candidate.is_file() else candidate
             if not target.is_dir():
-                return self._err(f"Folder not found: {target}")
+                return self._err_code(f"Folder not found: {target}", "NOT_FOUND")
             roots = self._allowed_shell_roots()
             if not any(target == root or root in target.parents for root in roots):
-                return self._err(
-                    f"Refusing to open a folder outside the allowed output roots: {target}"
+                return self._err_code(
+                    f"Refusing to open a folder outside the allowed output roots: {target}",
+                    "PATH_DENIED",
                 )
             os.startfile(str(target))
             return self._ok({"path": str(target)})
@@ -2892,7 +2938,7 @@ class UiBridge:
         if not isinstance(payload, dict):
             return self._err("Media job payload must be an object")
         if not self.job_controller.try_acquire("media"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         try:
             info = meeting_intake.validate_media_file(payload.get("file_path") or "")
             mode = meeting_intake.resolve_mode(payload.get("mode") or "meeting")
@@ -3217,7 +3263,7 @@ class UiBridge:
                 "Stop the recording before transcribing it; the session is "
                 f"still {status.get('state')}.")
         if not self.job_controller.try_acquire("media"):
-            return self._err(f"Another job is active ({self.job_controller.active_job})")
+            return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         try:
             title = str(payload.get("title") or "").strip()
             participants = payload.get("participants")

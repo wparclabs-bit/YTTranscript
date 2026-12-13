@@ -271,6 +271,14 @@ export function SettingsModal({
               theme={theme}
               onThemeChange={onThemeChange}
               onToast={onToast}
+              onUiLanguageChanged={(nextLang) => {
+                // Functional updates only: keep every other in-flight draft
+                // edit, and mirror the already-persisted language into App
+                // config so reopening seeds the draft with the latest value
+                // (never a stale ui_language that Save could write back).
+                setDraft((current) => ({ ...current, ui_language: nextLang }));
+                onSaved({ ...config, ui_language: nextLang });
+              }}
             />
           </div>
           <div className={section === "exports" ? "" : "hidden"}>

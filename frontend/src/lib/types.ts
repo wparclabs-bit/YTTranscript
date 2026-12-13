@@ -1,5 +1,8 @@
 export type AiProviderKind = "openai_compatible" | "anthropic" | "gemini";
 
+/** v1.12.0 Wave 1: application interface language only (never content language). */
+export type UiLanguage = "en" | "id";
+
 export type AiApiKeyStatus = "configured" | "missing" | "locked_other_pc";
 
 /** Non-secret Provider Profile metadata. Keys never appear here (ADR 0009). */
@@ -84,6 +87,8 @@ export type Config = {
   stt_whisper_variant: WhisperVariant;
   /** v1.8.0 Stage 3: transcribe YouTube videos that have no captions. */
   auto_transcribe_no_caption: boolean;
+  /** v1.12.0 Wave 1: interface language only; never transcript/summary output language. */
+  ui_language: UiLanguage;
 };
 
 export type SttProvider =
@@ -741,6 +746,9 @@ export type Bridge = {
   subscribe(listener: (event: YtEvent) => void): () => void;
   get_bootstrap(): Promise<Envelope<Bootstrap>>;
   save_settings(patch: Partial<Config>): Promise<Envelope<{ config: Config }>>;
+  setUiLanguage(
+    lang: UiLanguage,
+  ): Promise<Envelope<{ ui_language: UiLanguage }> & { ui_language?: UiLanguage }>;
   inspect_urls(text: string): Promise<
     Envelope<{ video_ids: string[]; container_urls: string[]; detected_count: number; cap: number }>
   >;

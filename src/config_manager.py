@@ -40,6 +40,11 @@ STT_CHUNK_MIN = 5
 STT_CHUNK_MAX = 45
 STT_DEFAULT_CHUNK_MINUTES = 25
 
+# v1.12.0 Wave 1: UI dual-language (EN <-> ID). This key only switches the
+# application interface language; it never changes preset file tags, system
+# prompts, or transcript/summary output language.
+UI_LANGUAGES = ("en", "id")
+
 # Built-in Provider Profile quick-add templates (non-secret metadata only).
 # API keys for these profiles live in the DPAPI vault (data/secrets.dat),
 # never in config.json. See ADR 0009.
@@ -162,6 +167,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # v1.8.0 Stage 3 (ADR 0011 §5): when a YouTube video has no usable caption
     # track, fall back to cloud STT instead of skipping it.
     "auto_transcribe_no_caption": True,
+    # v1.12.0 Wave 1: interface language only ("en" | "id"); invalid values
+    # normalize safely back to "en" in normalize_config().
+    "ui_language": "en",
 }
 
 
@@ -172,6 +180,15 @@ def builtin_provider_templates() -> list[dict[str, Any]]:
 
 # Alias kept for callers/tests that use the shorter name.
 provider_templates = builtin_provider_templates
+
+
+def normalize_ui_language(value: Any) -> str:
+    """Canonical UI language: trim + lowercase, ``"en"`` unless ``"id"``."""
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in UI_LANGUAGES:
+            return lowered
+    return "en"
 
 
 def infer_provider_kind(base_url: Any) -> str:
@@ -462,6 +479,15 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
         config[key] = str(config[key] or "").strip()
         if not config[key]:
             config[key] = DEFAULT_CONFIG[key]
+
+    ui_language_raw = config.get("ui_language")
+    config["ui_language"] = normalize_ui_language(ui_language_raw)
+    if isinstance(ui_language_raw, str) and ui_language_raw.strip() and (
+        ui_language_raw.strip().lower() not in UI_LANGUAGES
+    ):
+        warnings.append("ui_language was unknown; reset to en")
+    elif ui_language_raw is not None and not isinstance(ui_language_raw, str):
+        warnings.append("ui_language was unknown; reset to en")
 
     dismissed_version = str(config.get("app_update_dismissed_version") or "").strip()
     config["app_update_dismissed_version"] = (

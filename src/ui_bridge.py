@@ -115,7 +115,7 @@ MEDIA_STAGE_PREFIXES = (
 class UiBridge:
     """JS-facing API object passed to ``webview.create_window(js_api=...)``."""
 
-    VERSION = "1.9.0"
+    VERSION = "1.10.0"
 
     def __init__(
         self,
@@ -1789,6 +1789,22 @@ class UiBridge:
                 "flowchart": flowchart_payload,
                 "diagram_count": diagram_count,
             })
+        except Exception as exc:
+            return self._err(exc)
+
+    def rename_library_item(self, item_id: str, new_title: str) -> dict[str, Any]:
+        try:
+            item = library_index.rename_library_item(self.config, item_id, new_title)
+            self.emit("library_updated", {"reason": "rename"})
+            return self._ok({"item": item})
+        except Exception as exc:
+            return self._err(exc)
+
+    def delete_library_item(self, item_id: str) -> dict[str, Any]:
+        try:
+            result = library_index.delete_library_item(self.config, item_id)
+            self.emit("library_updated", {"reason": "delete"})
+            return self._ok(result)
         except Exception as exc:
             return self._err(exc)
 

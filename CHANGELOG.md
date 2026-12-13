@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.10.0 - 2026-12-13
+
+Minor release: **UI/UX Overhaul** (Waves 1-3 on `feat/v1.10-ui-ux-overhaul`).
+No backend behavior changes beyond safe Library rename/delete; security
+invariants (DPAPI write-only vault, keyless `whisper_local`, local-only
+recorder) are unchanged.
+
+### Added
+- **Library rename/delete** (`src/library_index.py`, `src/ui_bridge.py`): `rename_library_item` (title validation, filename-collision preflight, consistent transcript/summary/PDF renames + frontmatter/H1 title rewrite so summary linkage survives) and `delete_library_item` (only the item's own files; strict output-root containment with `PermissionError` on traversal). Document Studio gains inline rename (Enter/Escape) and a two-step inline delete confirmation (no `window.confirm`); selection falls back cleanly after delete.
+- **Self-hosted fonts**: Doppio One (display, always weight 400 - no faux bold) and Fog Sans (body, regular + italic) bundled offline under `frontend/src/assets/fonts/` with license/provenance files; JetBrains Mono retained for timers/logs (`2,684`-line Settings monolith split aside, see Changed).
+- **Radix controls**: every dropdown migrated to `@radix-ui/react-select` (truncating trigger, themed popup at `z-[70]` above the modal, empty-value sentinel + first-option fallback in `frontend/src/lib/selectState.ts`, `<ItemText>`), plus a themed `Checkbox` primitive replacing native white checkboxes.
+- **Accessible `Modal` primitive** (`role="dialog"`, focus trap via `nextTrapIndex`, focus restoration, Escape/backdrop dismissal) with tab semantics in the Document Studio and `aria-current="page"` in Settings navigation.
+
+### Changed
+- **Left rail**: collapsible four-zone rail (60px <-> 268px), five flat entrances, inline REC/PAUSED/TEST status at zero layout shift, lazy IntersectionObserver thumbnails, zero solid CTAs in the rail; one-primary-CTA discipline enforced in every view; `min_size=(960, 640)`.
+- **Live Recorder**: two-column desktop handoff (Capture left, Review & Transcribe right; stopped session auto-selects), one-row segmented mode control, side-by-side Dual Track device grid, unified Test/Record footer, compact right column, dynamic `Live Recorder` / `Import Media` H1s - Local recordings visible above the fold at 1280x820.
+- **Settings decomposed**: `SettingsModal.tsx` 2,684 -> 305 lines plus five section modules under `frontend/src/views/settings/`; footer reports Unsaved changes vs All changes saved; staged AI/STT keys flush through the footer Save and are never dropped.
+- Typography consolidated to the measured scale {11, 12, 13, 14, 16, 20, 26, 42}px (locked by `typographyTokens.test.ts`); jargon copy replaced with plain product language in New Batch, Manual Summarize, Watchlist, Live Pipeline and Settings.
+
+### Fixed
+- **Blank Radix triggers**: an option value of `""` previously rendered as the unselected state; the wrapper now maps it to an internal sentinel (and falls back to the first enabled option when a value matches nothing and no placeholder owns the empty state), so every dropdown shows its default label on first open.
+
+### Verification
+- Backend: **859/859 PASS** (`py -3.12 -m unittest discover -s tests -p "test*.py"`); `py_compile` OK.
+- Frontend: **90/90 PASS** (`npm test`, incl. `themeTokens`, `typographyTokens`, `selectRadix`, `a11yState`); `npm run typecheck` and `npm run build` PASS.
+- PyInstaller (`YTTranscript.spec`) + `scripts/package_portable.py`: PASS.
+- Portable artifact: `dist/YTTranscript-v1.10.0-Portable-win64.zip` - **77,630,555 bytes** (74.03 MiB), 291 entries, `testzip()` clean.
+- SHA-256: `1c91e82868087811e98066c439cf84b74af223928fc4b66113cde55cece80346`
+- Clean-room smoke (`D:\WingAI\Cleanroom\YTTranscript\YTTranscript.exe --smoke 4.5 --smoke-out D:\WingAI\Cleanroom\smoke-v110-final.json`): exit `0`, `{"mode":"real","ready":true,"version":"1.10.0","ytdlp":"2026.12.06","presets":7,"library":0,"configKeys":42,"errors":[]}`, portable `data/webview/` created beside the `.exe`, no `error.log`; frontend asset parity 65/65.
+- Audit: zero user state/dev files; zero `numpy`, Whisper payload, recordings/models, `*.wav`/`*.gguf`, `secrets.dat`, `ffmpeg.exe`, `config.json`, `prompts.json`, `error.log`; positive bundle checks for `_portaudiowpatch*.pyd` and the Doppio One / Fog Sans fonts under `_internal/frontend/dist/assets/`.
+
 ## v1.9.0 - 2026-12-13
 
 Minor release: **Phase C — Live Meeting Audio Recorder** (ADR 0013, issue #7).

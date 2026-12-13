@@ -161,7 +161,7 @@ export function ManualSummarize({
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-ink">{item.title}</span>
-                  <span className="block truncate text-[10.5px] text-muted">
+                  <span className="block truncate text-[11px] text-muted">
                     {item.channel} · {item.date} · {item.path}
                   </span>
                 </span>
@@ -185,13 +185,12 @@ export function ManualSummarize({
             <div className="flex items-center gap-2">
               {preset?.customized || dirty ? <Badge tone="warning">Customized</Badge> : <Badge>Built-in</Badge>}
               <div className="w-[190px]">
-                <Select value={presetId} onChange={setPresetId}>
-                  {presets.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </Select>
+                <Select
+                  aria-label="Preset"
+                  value={presetId}
+                  onChange={setPresetId}
+                  options={presets.map((item) => ({ value: item.id, label: item.name }))}
+                />
               </div>
             </div>
           </div>
@@ -201,7 +200,7 @@ export function ManualSummarize({
               setPromptText(event.target.value);
               setDirty(true);
             }}
-            className="mt-3 h-[210px] w-full resize-none rounded-lg border border-subtle bg-input px-3 py-2 font-mono text-[11.5px] leading-relaxed text-ink focus:border-accent focus:outline-none"
+            className="mt-3 h-[210px] w-full resize-none rounded-lg border border-subtle bg-input px-3 py-2 font-mono text-[12px] leading-relaxed text-ink focus:border-accent focus:outline-none"
             spellCheck={false}
           />
           <div className="mt-2 flex items-center gap-2">
@@ -237,11 +236,11 @@ export function ManualSummarize({
                 checked={exportPdf}
                 onChange={setExportPdf}
                 label="Also export PDF"
-                hint="One-click PyMuPDF export with Mermaid cards."
+                hint="PDF export with diagrams."
               />
             </div>
-            <div className="mt-4 rounded-lg border border-subtle bg-input px-3 py-2 text-[11.5px] leading-relaxed text-muted">
-              Language is always preserved from the transcript. Map-Reduce runs automatically for long files; failures are isolated to
+            <div className="mt-4 rounded-lg border border-subtle bg-input px-3 py-2 text-[12px] leading-relaxed text-muted">
+              Language is always preserved from the transcript. Long transcripts are automatically summarized in sections; failures are isolated to
               one warning per file.
             </div>
           </div>

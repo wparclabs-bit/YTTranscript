@@ -1,8 +1,6 @@
-# ARCHITECTURE - YTTranscript (v1.8.0 released; Phase A complete)
+# ARCHITECTURE - YTTranscript (v1.10.0 released; UI/UX overhaul complete)
 
-**Status:** v1.8.0 released on `main` (annotated tag `v1.8.0`, 2026-12-12;
-version bumped, portable ZIP built/audited, clean-room frozen smoke PASS).
-v1.7.0 is the previous release. Forward plan lives in
+**Status:** v1.10.0 released on `main` (2026-12-13; version bumped, portable ZIP built/audited, clean-room frozen smoke PASS with `"version": "1.10.0"`). v1.9.0 is the previous release. Forward plan lives in
 [`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage
 history in [`PROGRESS.md`](PROGRESS.md).
 
@@ -23,7 +21,7 @@ YTTranscript.exe (PyInstaller onedir)
 └── data/ Output/          portable writable state (never %APPDATA%, never the registry)
 ```
 
-- **Shell:** PyWebView 6.2.1 (`edgechromium`) + React 18 / TypeScript / Tailwind.
+- **Shell:** PyWebView 6.2.1 (`edgechromium`) + React 18 / TypeScript / Tailwind + `@radix-ui/react-select`. UI primitives (`Select` with empty-value sentinel, `Checkbox`, accessible `Modal`, `Toggle`, `Badge`) live in `frontend/src/components/ui.tsx`; pure helpers in `frontend/src/lib/selectState.ts` / `a11yState.ts`; Settings sections in `frontend/src/views/settings/`; fonts are self-hosted (Doppio One display at weight 400 only, Fog Sans body, JetBrains Mono numbers).
 - **Bridge:** `window.pywebview.api` is the `UiBridge` instance; the native window stays private as
   `_window`. Events (`job_state`, `log`, `library_updated`) are pushed through `UiBridge.emit`.
 - **Storage:** everything resolves from `config_manager.app_root()` — next to `YTTranscript.exe`
@@ -217,7 +215,7 @@ fallback) only when the block is unsupported or malformed.
 | Download | `inspect_urls`, `start_download_batch`, `toggle_pause_download`, `cancel_active_job` |
 | Summarise | `discover_transcripts_from_paths`, `start_summary_batch`, `test_ai_connection`, `fetch_ai_models` |
 | Presets | `list_presets`, `save_preset`, `reset_preset`, `reset_all_presets` |
-| Library / Studio | `get_library`, `read_library_document`, `get_thumbnail_data_url` |
+| Library / Studio | `get_library`, `read_library_document`, `get_thumbnail_data_url`, `rename_library_item`, `delete_library_item` (output-root contained, collision-checked) |
 | Diagrams | `render_flowchart`, `render_mermaid_editorial`, `export_flowchart_svg`, `export_flowchart_html` |
 | Export | `export_single_pdf`, `export_markdown_to_html`, `export_document_bundle` |
 | Exports (v1.7.0) | `pick_obsidian_vault_dir`, `export_summary_to_obsidian`, `set_notion_token`, `clear_notion_token`, `test_notion_connection`, `export_summary_to_notion` (exports synchronous under the `summary` job lock, returning the vault path / Notion page URL in `data`) |

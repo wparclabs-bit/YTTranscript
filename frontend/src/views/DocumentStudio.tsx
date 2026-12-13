@@ -1,17 +1,28 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Clipboard,
   ExternalLink,
   FileDown,
   FileText,
   FolderSearch,
+  Pencil,
   RefreshCw,
   Sparkles,
+  Trash2,
   Wand2,
 } from "lucide-react";
 import { getBridge } from "../lib/bridge";
+import { validateRenameTitle } from "../lib/libraryState";
 import type { JobState, LibraryItem, Preset } from "../lib/types";
-import { Badge, Button, EmptyState, Select, Toggle } from "../components/ui";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  IconButton,
+  Select,
+  Toggle,
+  inputClass,
+} from "../components/ui";
 import { MarkdownView } from "../components/MarkdownView";
 
 type Theme = "dark" | "light";
@@ -22,7 +33,7 @@ type DocumentStudioProps = {
   theme: Theme;
   job: JobState | null;
   onJobStarted: () => void;
-  onLibraryChanged: () => void;
+  onLibraryChanged: (preferredId?: string) => void;
   onToast: (message: string) => void;
 };
 
@@ -48,6 +59,10 @@ export function DocumentStudio({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [notionPageUrl, setNotionPageUrl] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [deleteArm, setDeleteArm] = useState(false);
 
   const flowchartMatch = markdown?.match(/```yt-flowchart-json[ \t]*\r?\n([\s\S]*?)```/);
   const isFlowchart = tab === "summary" && Boolean(flowchartMatch);
@@ -56,6 +71,10 @@ export function DocumentStudio({
   useEffect(() => {
     setTab(item?.summaries.length ? "summary" : "transcript");
     setSummaryIndex(0);
+    setRenaming(false);
+    setRenameDraft(item?.title ?? "");
+    setRenameError(null);
+    setDeleteArm(false);
   }, [item?.id, item?.summaries.length]);
 
   const selectedSummary = item?.summaries[summaryIndex] ?? null;
@@ -131,6 +150,56 @@ export function DocumentStudio({
     if (!docPath) return;
     const result = await bridge.reveal_in_explorer(docPath);
     if (!result.ok) onToast(result.error ?? "Could not reveal the file");
+  };
+
+  const startRename = () => {
+    setRenameDraft(item.title);
+    setRenameError(null);
+    setDeleteArm(false);
+    setRenaming(true);
+  };
+
+  const cancelRename = () => {
+    setRenaming(false);
+    setRenameDraft(item.title);
+    setRenameError(null);
+  };
+
+  const saveRename = async (event?: FormEvent) => {
+    event?.preventDefault();
+    const validation = validateRenameTitle(renameDraft);
+    if (!validation.ok) {
+      setRenameError(validation.reason);
+      return;
+    }
+    if (validation.title === item.title) {
+      cancelRename();
+      return;
+    }
+    setBusyAction("rename");
+    const result = await bridge.rename_library_item(item.id, validation.title);
+    setBusyAction(null);
+    if (result.ok && result.data) {
+      setRenaming(false);
+      setRenameError(null);
+      onLibraryChanged(result.data.item.id);
+      onToast(`Renamed to "${validation.title}"`);
+    } else {
+      setRenameError(result.error ?? "Could not rename this item");
+    }
+  };
+
+  const confirmDelete = async () => {
+    setBusyAction("delete");
+    const result = await bridge.delete_library_item(item.id);
+    setBusyAction(null);
+    if (result.ok) {
+      setDeleteArm(false);
+      onToast(`Deleted "${item.title}"`);
+      onLibraryChanged();
+    } else {
+      onToast(result.error ?? "Could not delete this item");
+    }
   };
 
   const exportPdf = async () => {
@@ -262,13 +331,6 @@ export function DocumentStudio({
       disabled: !selectedSummary || htmlRunning,
     },
     {
-      key: "markdown",
-      label: "Copy Markdown",
-      hint: "clipboard",
-      run: copyMarkdown,
-      disabled: !markdown,
-    },
-    {
       key: "bundle",
       label: "Export Bundle",
       hint: "md + html + pdf",
@@ -289,6 +351,24 @@ export function DocumentStudio({
       run: exportNotion,
       disabled: !selectedSummary || notionRunning,
     },
+    ...(isFlowchart
+      ? [
+          {
+            key: "svg",
+            label: "Export SVG",
+            hint: ".svg",
+            run: () => exportDiagram("svg"),
+            disabled: !selectedSummary || busyAction === "svg",
+          },
+          {
+            key: "diagram-html",
+            label: "Diagram HTML",
+            hint: ".html",
+            run: () => exportDiagram("html"),
+            disabled: !selectedSummary || busyAction === "html",
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -297,10 +377,60 @@ export function DocumentStudio({
         <div className="mx-auto w-full max-w-[900px]">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <h1 className="font-serif text-[26px] font-semibold leading-tight tracking-[-0.01em] text-ink">
-                {item.title}
-              </h1>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
+              {renaming ? (
+                <form onSubmit={(event) => void saveRename(event)} className="flex flex-wrap items-center gap-2">
+                  <input
+                    autoFocus
+                    value={renameDraft}
+                    onChange={(event) => {
+                      setRenameDraft(event.target.value);
+                      if (renameError) setRenameError(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        cancelRename();
+                      }
+                    }}
+                    aria-label="New title"
+                    aria-invalid={renameError ? true : undefined}
+                    className={`${inputClass} max-w-[420px]`}
+                    disabled={busyAction === "rename"}
+                  />
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    busy={busyAction === "rename"}
+                  >
+                    Save
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={cancelRename}
+                    disabled={busyAction === "rename"}
+                  >
+                    Cancel
+                  </Button>
+                  {renameError ? (
+                    <p role="alert" className="w-full text-[12px] text-danger">
+                      {renameError}
+                    </p>
+                  ) : null}
+                </form>
+              ) : (
+                <div className="flex items-start gap-1.5">
+                  <h1 className="font-display text-[26px] font-normal leading-tight tracking-[-0.015em] text-ink">
+                    {item.title}
+                  </h1>
+                  <IconButton label="Rename item" onClick={startRename} className="mt-1 shrink-0">
+                    <Pencil className="h-3.5 w-3.5" />
+                  </IconButton>
+                </div>
+              )}
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-muted">
                 <span>{item.channel}</span>
                 <span className="text-border-strong">·</span>
                 <span className="font-mono tabular-nums">{item.date}</span>
@@ -353,15 +483,6 @@ export function DocumentStudio({
               >
                 Re-summarize
               </Button>
-              {pdfPath ? (
-                <Button
-                  size="sm"
-                  icon={<FileDown className="h-3.5 w-3.5" />}
-                  onClick={() => bridge.open_path(pdfPath)}
-                >
-                  Open PDF
-                </Button>
-              ) : null}
               <div className="relative">
                 <Button
                   size="sm"
@@ -398,47 +519,78 @@ export function DocumentStudio({
                           className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[12px] text-secondary transition-colors hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <span>{entry.label}</span>
-                          <span className="font-mono text-[10px] text-muted">{entry.hint}</span>
+                          <span className="font-mono text-[11px] text-muted">{entry.hint}</span>
                         </button>
                       ))}
                     </div>
                   </>
                 ) : null}
               </div>
-              {isFlowchart ? (
-                <>
-                  <Button
-                    size="sm"
-                    icon={<FileDown className="h-3.5 w-3.5" />}
-                    busy={busyAction === "svg"}
-                    disabled={!selectedSummary}
-                    onClick={() => exportDiagram("svg")}
-                  >
-                    Export SVG
-                  </Button>
-                  <Button
-                    size="sm"
-                    icon={<FileText className="h-3.5 w-3.5" />}
-                    busy={busyAction === "html"}
-                    disabled={!selectedSummary}
-                    onClick={() => exportDiagram("html")}
-                  >
-                    Diagram HTML
-                  </Button>
-                </>
-              ) : null}
-              <Button size="sm" icon={<Clipboard className="h-3.5 w-3.5" />} onClick={copyMarkdown} disabled={!markdown}>
-                {isFlowchart && flowchartJson ? "Copy JSON" : "Copy Markdown"}
-              </Button>
-              <Button size="sm" icon={<FolderSearch className="h-3.5 w-3.5" />} onClick={showInFolder} disabled={!docPath}>
-                Show in Folder
+              <IconButton
+                label={isFlowchart && flowchartJson ? "Copy JSON" : "Copy Markdown"}
+                onClick={copyMarkdown}
+                disabled={!markdown}
+              >
+                <Clipboard className="h-4 w-4" />
+              </IconButton>
+              <IconButton label="Show in Folder" onClick={showInFolder} disabled={!docPath}>
+                <FolderSearch className="h-4 w-4" />
+              </IconButton>
+              <Button
+                size="sm"
+                variant="danger"
+                icon={<Trash2 className="h-3.5 w-3.5" />}
+                disabled={deleteArm || busyAction === "delete"}
+                onClick={() => {
+                  setRenaming(false);
+                  setDeleteArm(true);
+                }}
+              >
+                Delete
               </Button>
             </div>
           </div>
 
+          {deleteArm ? (
+            <div
+              role="group"
+              aria-label="Confirm delete"
+              className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2.5"
+            >
+              <p className="min-w-0 flex-1 text-[12px] leading-relaxed text-ink">
+                <span className="font-medium">Delete this item?</span>{" "}
+                <span className="text-secondary">
+                  “{item.title}” — its transcript, summaries and PDF will be permanently
+                  removed.
+                </span>
+              </p>
+              <Button
+                size="sm"
+                variant="danger"
+                busy={busyAction === "delete"}
+                onClick={() => void confirmDelete()}
+              >
+                Confirm Delete
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busyAction === "delete"}
+                onClick={() => setDeleteArm(false)}
+              >
+                Cancel
+              </Button>
+            </div>
+          ) : null}
+
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex rounded-lg border border-subtle bg-input p-0.5">
+            <div role="tablist" aria-label="Document" className="inline-flex rounded-lg border border-subtle bg-input p-0.5">
               <button
+                type="button"
+                role="tab"
+                id="doc-tab-summary"
+                aria-selected={tab === "summary"}
+                aria-controls="doc-panel"
                 onClick={() => setTab("summary")}
                 className={`rounded-md px-3 py-1 text-[12px] font-medium transition-colors duration-150 ${
                   tab === "summary" ? "bg-surface text-ink shadow-sm" : "text-secondary hover:text-ink"
@@ -447,6 +599,11 @@ export function DocumentStudio({
                 Summary
               </button>
               <button
+                type="button"
+                role="tab"
+                id="doc-tab-transcript"
+                aria-selected={tab === "transcript"}
+                aria-controls="doc-panel"
                 onClick={() => setTab("transcript")}
                 className={`rounded-md px-3 py-1 text-[12px] font-medium transition-colors duration-150 ${
                   tab === "transcript" ? "bg-surface text-ink shadow-sm" : "text-secondary hover:text-ink"
@@ -481,13 +638,12 @@ export function DocumentStudio({
           <div className="mx-auto flex w-full max-w-[900px] flex-wrap items-end gap-3">
             <label className="min-w-[190px] flex-1">
               <span className="mb-1 block text-[11px] font-medium text-secondary">Preset</span>
-              <Select value={rsPreset} onChange={setRsPreset}>
-                {presets.map((preset) => (
-                  <option key={preset.id} value={preset.id}>
-                    {preset.name}
-                  </option>
-                ))}
-              </Select>
+              <Select
+                aria-label="Preset"
+                value={rsPreset}
+                onChange={setRsPreset}
+                options={presets.map((preset) => ({ value: preset.id, label: preset.name }))}
+              />
             </label>
             <div className="flex items-center gap-4 pb-1">
               <Toggle checked={rsOverwrite} onChange={setRsOverwrite} label="Overwrite existing" />
@@ -509,41 +665,48 @@ export function DocumentStudio({
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        role="tabpanel"
+        id="doc-panel"
+        aria-labelledby={tab === "summary" ? "doc-tab-summary" : "doc-tab-transcript"}
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
         <div className="mx-auto w-full max-w-[740px] px-8 py-7">
           {tab === "summary" && item.summaries.length === 0 ? (
             <div className="rounded-xl border border-accent/30 bg-accent-soft px-5 py-4">
               <div className="flex items-start gap-3">
-                <div className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-accent text-[#1b1310]">
+                <div className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-accent text-on-accent">
                   <Sparkles className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-[13.5px] font-semibold text-ink">No summary yet for this transcript</h3>
+                  <h3 className="text-[14px] font-semibold text-ink">No summary yet for this transcript</h3>
                   <p className="mt-1 text-[12px] leading-relaxed text-secondary">
                     Generate a summary with any preset. The transcript stays unchanged and the summary is written to
                     the channel's Summary folder.
                   </p>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="mt-3"
-                    disabled={!canSummarize}
-                    onClick={() => {
-                      setRsPreset(presets[0]?.id ?? "exhaustive");
-                      setResummarizeOpen(true);
-                    }}
-                  >
-                    Generate Summary
-                  </Button>
+                  {!resummarizeOpen ? (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="mt-3"
+                      disabled={!canSummarize}
+                      onClick={() => {
+                        setRsPreset(presets[0]?.id ?? "exhaustive");
+                        setResummarizeOpen(true);
+                      }}
+                    >
+                      Generate Summary
+                    </Button>
+                  ) : null}
                 </div>
               </div>
             </div>
           ) : loading ? (
-            <div className="flex items-center gap-2 text-[12.5px] text-muted">
+            <div className="flex items-center gap-2 text-[13px] text-muted">
               <RefreshCw className="h-4 w-4 animate-spin" /> Loading document…
             </div>
           ) : error ? (
-            <div className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-[12.5px] text-danger">
+            <div className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-[13px] text-danger">
               {error}
             </div>
           ) : markdown ? (

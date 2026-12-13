@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FolderOpen, X } from "lucide-react";
+import { FileText, FolderOpen, X } from "lucide-react";
 import { Rail } from "./components/Rail";
 import { Button, IconButton, Toast } from "./components/ui";
 import { getBridge } from "./lib/bridge";
 import { mergeBootstrapStatus } from "./lib/bootstrapStatus";
+import { resolveSelectionAfterLibraryChange } from "./lib/libraryState";
+import {
+  TOAST_DURATION_MS,
+  completionPrimaryAction,
+  latestCompletionItem,
+} from "./lib/navigationState";
 import type {
   AppUpdateResult,
   Bootstrap,
@@ -56,6 +62,9 @@ export default function App() {
   const [logsExpanded, setLogsExpanded] = useState(initialLogs);
   const [unread, setUnread] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [bootstrapAttempt, setBootstrapAttempt] = useState(0);
+  const [railCollapsed, setRailCollapsed] = useState(false);
   const [completionDismissed, setCompletionDismissed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(Boolean(initialSettings));
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
@@ -103,24 +112,31 @@ export default function App() {
   const notify = useCallback((message: string) => {
     setToast(message);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+    toastTimer.current = window.setTimeout(() => setToast(null), TOAST_DURATION_MS);
   }, []);
 
-  const loadLibrary = useCallback(async () => {
-    const result = await bridge.get_library(queryRef.current, channelRef.current);
-    if (!result.ok || !result.data) return;
-    setLibrary(result.data.items);
-    setChannels(result.data.channels);
-    setSelectedId((current) => {
-      if (current && result.data?.items.some((item) => item.id === current)) return current;
-      return result.data?.items[0]?.id ?? null;
-    });
-  }, [bridge]);
+  const loadLibrary = useCallback(
+    async (preferredId?: string) => {
+      const result = await bridge.get_library(queryRef.current, channelRef.current);
+      if (!result.ok || !result.data) return;
+      setLibrary(result.data.items);
+      setChannels(result.data.channels);
+      setSelectedId((current) =>
+        resolveSelectionAfterLibraryChange(result.data?.items ?? [], current, preferredId),
+      );
+    },
+    [bridge],
+  );
 
   useEffect(() => {
     let cancelled = false;
+    setBootstrapError(null);
     Promise.all([bridge.get_bootstrap(), bridge.get_library()]).then(([boot, lib]) => {
       if (cancelled) return;
+      if (!boot.ok || !boot.data) {
+        setBootstrapError(boot.error ?? "Could not load the workspace.");
+        return;
+      }
       if (boot.ok && boot.data) {
         setBootstrap(boot.data);
         setRecorderStatus(boot.data.recorder_status ?? null);
@@ -149,11 +165,17 @@ export default function App() {
         setChannels(lib.data.channels);
         setSelectedId(lib.data.items[0]?.id ?? null);
       }
+    }).catch((error: unknown) => {
+      if (!cancelled) {
+        setBootstrapError(
+          error instanceof Error ? error.message : "Could not load the workspace.",
+        );
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [bridge]);
+  }, [bridge, bootstrapAttempt]);
 
   useEffect(() => {
     const unsubscribe = bridge.subscribe((event) => {
@@ -227,18 +249,18 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [loadLibrary, query, channel]);
 
-  useEffect(() => {
-    library.forEach((item) => {
-      const path = item.thumbnail_path;
-      if (!path || path in thumbnails || pendingThumbs.current.has(path)) return;
+  const requestThumbnail = useCallback(
+    (path: string) => {
+      if (path in thumbnails || pendingThumbs.current.has(path)) return;
       pendingThumbs.current.add(path);
       bridge.get_thumbnail_data_url(path).then((result) => {
         const dataUrl = result.ok ? result.data?.data_url ?? null : null;
         setThumbnails((current) => ({ ...current, [path]: dataUrl }));
         pendingThumbs.current.delete(path);
       });
-    });
-  }, [bridge, library, thumbnails]);
+    },
+    [bridge, thumbnails],
+  );
 
   // Dev-mock demo hooks used by the visual audit (?demo=job / ?demo=summary).
   useEffect(() => {
@@ -305,6 +327,10 @@ export default function App() {
   const showCompletionBanner = Boolean(
     completedJob && view !== "pipeline" && !completionDismissed,
   );
+  const completedDocument = completedJob
+    ? latestCompletionItem(library, completedJob)
+    : null;
+  const completionAction = completionPrimaryAction(Boolean(completedDocument));
 
   const dismissedUpdateVersion =
     locallyDismissedUpdate || normalizeVersion(bootstrap?.config.app_update_dismissed_version);
@@ -338,6 +364,12 @@ export default function App() {
   const openResultFolder = async (path?: string) => {
     const result = await bridge.open_result_folder(path);
     if (!result.ok) notify(result.error ?? "Could not open the result folder");
+  };
+
+  const openCompletedDocument = () => {
+    if (!completedDocument) return;
+    setSelectedId(completedDocument.id);
+    setView("document");
   };
 
   const startBatch = async () => {
@@ -376,8 +408,27 @@ export default function App() {
 
   if (!bootstrap) {
     return (
-      <div className="flex h-full items-center justify-center bg-app text-[13px] text-muted">
-        Loading YT Studio workspace…
+      <div className="flex h-full items-center justify-center bg-app px-6 text-[13px] text-muted">
+        {bootstrapError ? (
+          <div role="alert" className="panel-enter w-full max-w-[420px] rounded-xl border border-danger/30 bg-danger/10 px-5 py-4 text-center">
+            <div className="text-[13px] font-semibold text-danger">
+              Could not load the workspace
+            </div>
+            <p className="mt-1 text-[12px] leading-relaxed text-secondary">
+              {bootstrapError}
+            </p>
+            <Button
+              variant="primary"
+              size="sm"
+              className="mt-3"
+              onClick={() => setBootstrapAttempt((value) => value + 1)}
+            >
+              Retry
+            </Button>
+          </div>
+        ) : (
+          "Loading YT Studio workspace…"
+        )}
       </div>
     );
   }
@@ -390,17 +441,24 @@ export default function App() {
         channels={channels}
         selectedId={selectedId}
         view={view}
+        meetingsTab={meetingsTab}
         job={job}
         query={query}
         channel={channel}
         theme={theme}
+        collapsed={railCollapsed}
         thumbnails={thumbnails}
         appUpdateVersion={showUpdatePill ? appUpdate?.latest_version : null}
         watchlistNewCount={watchlistNewCount}
         recorderStatus={recorderStatus}
         recoverableCount={recoverableCount}
-        onOpenRecorder={() => {
+        onToggleCollapsed={() => setRailCollapsed((value) => !value)}
+        onLiveRecorder={() => {
           setMeetingsTab("live");
+          setView("meetings");
+        }}
+        onImportMedia={() => {
+          setMeetingsTab("import");
           setView("meetings");
         }}
         onWatchlist={() => setView("watchlist")}
@@ -414,12 +472,12 @@ export default function App() {
         }}
         onNewBatch={() => setView("batch")}
         onManual={() => setView("manual")}
-        onMeetings={() => setView("meetings")}
         onOpenPipeline={() => setView("pipeline")}
         onQueryChange={setQuery}
         onChannelChange={setChannel}
         onToggleTheme={() => setTheme((current) => (current === "dark" ? "light" : "dark"))}
         onOpenOutput={() => bridge.open_output_folder()}
+        onThumbnailRequest={requestThumbnail}
         onToast={notify}
         onOpenSettings={() => {
           setSettingsSection("ai");
@@ -428,6 +486,7 @@ export default function App() {
       />
 
       <main className="min-w-0 flex-1 overflow-hidden">
+        <div key={view} className="panel-enter h-full min-w-0">
         {view === "document" ? (
           <DocumentStudio
             item={selectedItem}
@@ -554,6 +613,7 @@ export default function App() {
             ) : null}
           </div>
         )}
+        </div>
       </main>
 
       <SettingsModal
@@ -621,57 +681,83 @@ export default function App() {
         onToast={notify}
       />
 
-      <Toast message={toast} />
-
-      {showUpdatePill && appUpdate ? (
-        <div
-          role="status"
-          className="toast-enter fixed bottom-5 left-1/2 z-40 flex max-w-[92vw] -translate-x-1/2 flex-wrap items-center gap-3 rounded-full border border-subtle bg-surface px-4 py-2 shadow-lg"
-        >
-          <span className="text-[12.5px] text-ink">
-            Update available{" "}
-            <span className="font-mono font-medium tabular-nums">v{appUpdate.latest_version}</span>
-          </span>
-          <span className="flex items-center gap-1.5">
-            <Button size="sm" variant="primary" onClick={() => void openAppRelease()}>
-              View release
-            </Button>
-            <IconButton label="Dismiss update notification" onClick={() => void dismissAppUpdate()}>
-              <X className="h-3.5 w-3.5 shrink-0" />
-            </IconButton>
-          </span>
-        </div>
-      ) : null}
-
-      {showCompletionBanner && completedJob ? (
-        <div className="toast-enter fixed bottom-5 left-5 z-[60] flex max-w-[440px] flex-wrap items-center gap-3 rounded-xl border border-subtle bg-surface px-4 py-3 shadow-lg">
-          <div className="min-w-0">
-            <div className="text-[12.5px] font-semibold text-ink">
-              {completedJob.job === "recorder"
-                ? "Recording transcribed"
-                : completedJob.job === "summary"
-                  ? "Summary finished"
-                  : "Batch finished"}
+      <div className="pointer-events-none fixed bottom-4 right-4 z-[70] flex w-[min(92vw,420px)] flex-col items-stretch gap-2">
+        {showUpdatePill && appUpdate ? (
+          <div
+            role="status"
+            className="panel-enter pointer-events-auto rounded-xl border border-subtle bg-surface px-4 py-3 shadow-lg"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] text-ink">
+                Update available{" "}
+                <span className="font-mono font-medium tabular-nums">
+                  v{appUpdate.latest_version}
+                </span>
+              </span>
+              <IconButton
+                label="Dismiss update notification"
+                onClick={() => void dismissAppUpdate()}
+              >
+                <X className="h-3.5 w-3.5 shrink-0" />
+              </IconButton>
             </div>
-            <div className="mt-0.5 max-w-[250px] truncate text-[11px] text-muted">
-              {completedJob.result_dir ?? "Results are ready in the output folder"}
-            </div>
-          </div>
-          <div className="ml-auto flex items-center gap-1.5">
             <Button
               size="sm"
-              variant="primary"
-              icon={<FolderOpen className="h-3.5 w-3.5" />}
-              onClick={() => openResultFolder(completedJob.result_dir)}
+              variant="secondary"
+              className="mt-2"
+              onClick={() => void openAppRelease()}
             >
-              Open Result Folder
+              View release
             </Button>
-            <IconButton label="Dismiss" onClick={() => setCompletionDismissed(true)}>
-              <X className="h-3.5 w-3.5" />
-            </IconButton>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+
+        {showCompletionBanner && completedJob ? (
+          <div className="panel-enter pointer-events-auto rounded-xl border border-subtle bg-surface px-4 py-3 shadow-lg">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[13px] font-semibold text-ink">
+                  {completedJob.job === "recorder"
+                    ? "Recording transcribed"
+                    : completedJob.job === "summary"
+                      ? "Summary finished"
+                      : "Batch finished"}
+                </div>
+                <div className="mt-0.5 truncate text-[11px] text-muted">
+                  {completedDocument?.title ??
+                    completedJob.result_dir ??
+                    "Results are ready in the output folder"}
+                </div>
+              </div>
+              <IconButton label="Dismiss" onClick={() => setCompletionDismissed(true)}>
+                <X className="h-3.5 w-3.5" />
+              </IconButton>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {completedDocument ? (
+                <Button
+                  size="sm"
+                  variant={completionAction === "document" ? "primary" : "secondary"}
+                  icon={<FileText className="h-3.5 w-3.5" />}
+                  onClick={openCompletedDocument}
+                >
+                  Open Document
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant={completionAction === "folder" ? "primary" : "secondary"}
+                icon={<FolderOpen className="h-3.5 w-3.5" />}
+                onClick={() => openResultFolder(completedJob.result_dir)}
+              >
+                Open Folder
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        <Toast message={toast} />
+      </div>
     </div>
   );
 }

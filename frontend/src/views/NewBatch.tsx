@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { ClipboardPaste, FileText, Play, Trash2, Upload } from "lucide-react";
 import type { Config, Preset } from "../lib/types";
 import { AiModelSwitcher } from "../components/AiModelSwitcher";
-import { Badge, Button, SectionHeading, Toggle } from "../components/ui";
+import { Badge, Button, SectionHeading, Select, Toggle } from "../components/ui";
 
 type NewBatchProps = {
   urls: string;
@@ -52,7 +52,7 @@ export function NewBatch({
     <div className="mx-auto w-full max-w-[980px] px-8 py-6">
       <SectionHeading
         title="New Transcript Batch"
-        description="Paste video URLs, Shorts, playlists or channel links. Videos are processed sequentially with native-language captions and a randomized cooldown."
+        description="Paste video URLs, Shorts, playlists or channel links. Videos are processed one at a time with original-language captions and automatic pacing between downloads."
         action={
           <Badge
             tone={atCap ? "warning" : "muted"}
@@ -68,7 +68,7 @@ export function NewBatch({
           value={urls}
           onChange={(event) => onUrlsChange(event.target.value)}
           placeholder={"https://www.youtube.com/watch?v=…\nhttps://youtu.be/…\nhttps://www.youtube.com/@channel"}
-          className="h-[168px] w-full resize-none rounded-lg border border-subtle bg-input px-4 py-3 font-mono text-[12.5px] leading-relaxed text-ink placeholder:text-muted focus:border-accent focus:outline-none"
+          className="h-[168px] w-full resize-none rounded-lg border border-subtle bg-input px-4 py-3 font-mono text-[13px] leading-relaxed text-ink placeholder:text-muted focus:border-accent focus:outline-none"
           spellCheck={false}
         />
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -102,7 +102,7 @@ export function NewBatch({
           >
             Clear
           </Button>
-          <span className="ml-auto flex items-center gap-1.5 text-[11.5px] text-muted">
+          <span className="ml-auto flex items-center gap-1.5 text-[12px] text-muted">
             <FileText className="h-3.5 w-3.5" />
             Original-language captions only
           </span>
@@ -113,7 +113,7 @@ export function NewBatch({
         <div className="rounded-xl border border-subtle bg-surface p-5">
           <h3 className="text-[13px] font-semibold text-ink">Pipeline options</h3>
           <p className="mt-1 text-[12px] leading-relaxed text-muted">
-            Auto-summarize runs inside the existing anti-429 cooldown window, so it adds no extra waiting time.
+            Auto-summarize runs during the automatic pacing between videos, so it adds no extra waiting time.
           </p>
           <div className="mt-4 space-y-4">
             <Toggle
@@ -124,18 +124,15 @@ export function NewBatch({
             />
             <label className="block">
               <span className="mb-1.5 block text-[12px] font-medium text-secondary">Preset</span>
-              <select
+              <Select
+                aria-label="Preset"
                 value={presetId}
-                onChange={(event) => onPreset(event.target.value)}
-                className="h-9 w-full rounded-lg border border-subtle bg-input px-3 text-[13px] text-ink focus:border-accent focus:outline-none"
-              >
-                {presets.map((preset) => (
-                  <option key={preset.id} value={preset.id}>
-                    {preset.name}
-                    {preset.customized ? " (customized)" : ""}
-                  </option>
-                ))}
-              </select>
+                onChange={onPreset}
+                options={presets.map((preset) => ({
+                  value: preset.id,
+                  label: `${preset.name}${preset.customized ? " (customized)" : ""}`,
+                }))}
+              />
             </label>
             <AiModelSwitcher
               config={config}
@@ -146,7 +143,7 @@ export function NewBatch({
               checked={exportPdf}
               onChange={onExportPdf}
               label="Also export PDF"
-              hint="Pure-Python PyMuPDF export with PNG Mermaid cards."
+              hint="PDF export with diagrams."
             />
           </div>
         </div>
@@ -190,7 +187,7 @@ export function NewBatch({
             </Button>
             <button
               onClick={onConfigure}
-              className="mt-2 w-full text-center text-[11.5px] text-muted transition-colors hover:text-accent"
+              className="mt-2 w-full text-center text-[12px] text-muted transition-colors hover:text-accent"
             >
               Configure transcription guardrails
             </button>
@@ -198,20 +195,6 @@ export function NewBatch({
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-subtle bg-surface/50 px-4 py-2.5 text-[11.5px] text-muted">
-        <span>Archive skip: {config.use_archive ? "On" : "Off"}</span>
-        <span className="text-border-strong">·</span>
-        <span>
-          Cooldown: {config.cooldown_min_sec}–{config.cooldown_max_sec}s
-        </span>
-        <span className="text-border-strong">·</span>
-        <span>Native captions only</span>
-        <span className="text-border-strong">·</span>
-        <span>Max {config.max_batch_size} new per run</span>
-        <button onClick={onConfigure} className="ml-auto font-medium text-accent hover:text-accent-hover">
-          Configure
-        </button>
-      </div>
     </div>
   );
 }

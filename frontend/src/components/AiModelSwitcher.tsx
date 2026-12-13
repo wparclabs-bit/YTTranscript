@@ -107,7 +107,7 @@ export function AiModelSwitcher({ config, onConfigChanged, onOpenSettings, onToa
                   type="button"
                   disabled={busy}
                   onClick={() => void activate(row.profile_id, row.model)}
-                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] transition-colors hover:bg-hover ${
+                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-hover ${
                     isActive ? "bg-accent-soft text-ink" : "text-secondary"
                   }`}
                 >
@@ -126,7 +126,7 @@ export function AiModelSwitcher({ config, onConfigChanged, onOpenSettings, onToa
               setOpen(false);
               onOpenSettings();
             }}
-            className="mt-1 flex w-full items-center gap-2 rounded-lg border-t border-subtle px-2.5 py-2 text-left text-[12.5px] text-accent transition-colors hover:bg-hover"
+            className="mt-1 flex w-full items-center gap-2 rounded-lg border-t border-subtle px-2.5 py-2 text-left text-[13px] text-accent transition-colors hover:bg-hover"
           >
             <Settings2 className="h-3.5 w-3.5" />
             Open AI Settings…

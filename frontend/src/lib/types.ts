@@ -592,6 +592,13 @@ export type LibraryResponse = {
   count: number;
 };
 
+export type DeleteLibraryItemResult = {
+  deleted: boolean;
+  item_id: string;
+  title: string;
+  removed_files: number;
+};
+
 export type DocumentResponse = {
   path: string;
   text: string;
@@ -707,6 +714,11 @@ export type Bridge = {
   reset_preset(presetId: string): Promise<Envelope<{ preset: Preset | null; presets: Preset[] }>>;
   reset_all_presets(): Promise<Envelope<{ presets: Preset[] }>>;
   get_library(query?: string, channel?: string): Promise<Envelope<LibraryResponse>>;
+  rename_library_item(
+    itemId: string,
+    newTitle: string,
+  ): Promise<Envelope<{ item: LibraryItem }>>;
+  delete_library_item(itemId: string): Promise<Envelope<DeleteLibraryItemResult>>;
   read_library_document(path: string): Promise<Envelope<DocumentResponse>>;
   get_thumbnail_data_url(path: string): Promise<Envelope<{ data_url: string | null }>>;
   test_ai_connection(

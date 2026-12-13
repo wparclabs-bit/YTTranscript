@@ -9,8 +9,9 @@ import {
   Trash2,
 } from "lucide-react";
 import { getBridge } from "../lib/bridge";
+import { watchlistPrimaryAction } from "../lib/navigationState";
 import type { Config, WatchItem, WatchVideo } from "../lib/types";
-import { Badge, Button, EmptyState, Field, SectionHeading, Toggle, inputClass } from "../components/ui";
+import { Badge, Button, Checkbox, EmptyState, Field, SectionHeading, Toggle, inputClass } from "../components/ui";
 
 type WatchlistProps = {
   config: Config;
@@ -55,12 +56,14 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
   const bridge = getBridge();
   const [items, setItems] = useState<WatchItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [url, setUrl] = useState("");
   const [label, setLabel] = useState("");
   const [maxItems, setMaxItems] = useState("25");
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [reloadToken, setReloadToken] = useState(0);
 
   const maxBatch = Math.max(1, Math.min(10, Number(config.max_batch_size) || 10));
 
@@ -80,22 +83,28 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setLoadError(null);
     bridge.list_watchlist().then((result) => {
       if (cancelled) return;
       setLoading(false);
-      if (result.ok && result.data) applyPayload(result.data.items, result.data.new_count);
-      else onToast(result.error ?? "Could not load the watchlist");
+      if (result.ok && result.data) {
+        applyPayload(result.data.items, result.data.new_count);
+      } else {
+        setLoadError(result.error ?? "Could not load the watchlist.");
+      }
     });
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bridge]);
+  }, [bridge, reloadToken]);
 
   const allNew = useMemo<SelectedEntry[]>(
     () => items.flatMap((item) => item.new_videos.map((video) => ({ item, video }))),
     [items],
   );
+  const primaryAction = watchlistPrimaryAction(allNew.length);
   const selectedEntries = useMemo(
     () => allNew.filter((entry) => selected.has(selectionKey(entry.item.id, entry.video.video_id))),
     [allNew, selected],
@@ -271,10 +280,10 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
     <div className="mx-auto w-full max-w-[980px] px-8 py-8">
       <SectionHeading
         title="Watchlist"
-        description="Watch playlists and channels, then check for new uploads. Checking only reads metadata — downloading still runs through the normal batch pipeline with archive skip and anti-429 cooldowns."
+        description="Watch playlists and channels, then check for new uploads. Checking only reads metadata — downloading still runs through the normal batch pipeline, skipping videos you already have, with automatic pacing between downloads."
         action={
           <Button
-            variant="primary"
+            variant={primaryAction === "check" ? "primary" : "secondary"}
             icon={<RefreshCw className="h-4 w-4" />}
             busy={busy === "check-all"}
             disabled={loading || jobActive || items.filter((item) => item.enabled).length === 0}
@@ -285,13 +294,30 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
         }
       />
 
+      {loadError ? (
+        <div
+          role="alert"
+          className="panel-enter mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3"
+        >
+          <div className="min-w-0">
+            <div className="text-[13px] font-semibold text-danger">
+              Could not load the watchlist
+            </div>
+            <p className="mt-0.5 text-[12px] text-secondary">{loadError}</p>
+          </div>
+          <Button size="sm" variant="secondary" onClick={() => setReloadToken((value) => value + 1)}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
+
       <div className="rounded-xl border border-subtle bg-surface p-4">
         <div className="mb-3 flex items-center gap-2">
           <Rss className="h-4 w-4 text-accent" />
           <h3 className="text-[13px] font-semibold text-ink">Watch a playlist or channel</h3>
         </div>
-        <div className="grid gap-3 md:grid-cols-[1fr_220px_110px_auto]">
-          <Field label="Playlist / Channel URL" hint={kindHint || undefined}>
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_220px_110px_auto]">
+          <Field label="Playlist / Channel URL" hint={kindHint || undefined} className="min-w-0">
             <input
               value={url}
               onChange={(event) => setUrl(event.target.value)}
@@ -299,7 +325,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
               className={inputClass}
             />
           </Field>
-          <Field label="Label (optional)">
+          <Field label="Label (optional)" className="min-w-0">
             <input
               value={label}
               onChange={(event) => setLabel(event.target.value)}
@@ -307,7 +333,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
               className={inputClass}
             />
           </Field>
-          <Field label="Max items" hint="1–100">
+          <Field label="Max items" hint="1–100" className="min-w-0">
             <input
               type="number"
               min={1}
@@ -319,7 +345,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
           </Field>
           <div className="flex items-end">
             <Button
-              variant="primary"
+              variant="secondary"
               icon={<Plus className="h-4 w-4" />}
               busy={busy === "add"}
               disabled={!url.trim()}
@@ -329,7 +355,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
             </Button>
           </div>
         </div>
-        <p className="mt-2 text-[11.5px] leading-relaxed text-muted">
+        <p className="mt-2 text-[12px] leading-relaxed text-muted">
           Private or unlisted sources (such as Watch Later) work when a cookies file is configured in
           Settings → Transcription.
         </p>
@@ -337,8 +363,8 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
 
       <div className="mt-6">
         <h3 className="mb-3 text-[13px] font-semibold text-ink">Watched sources</h3>
-        {loading ? (
-          <p className="text-[12.5px] text-muted">Loading watchlist…</p>
+        {loadError ? null : loading ? (
+          <p className="text-[13px] text-muted">Loading watchlist…</p>
         ) : items.length === 0 ? (
           <EmptyState
             icon={<Eye className="h-5 w-5" />}
@@ -352,7 +378,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                 <div className="flex flex-wrap items-start gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-[13.5px] font-semibold text-ink">{item.label}</span>
+                      <span className="truncate text-[14px] font-semibold text-ink">{item.label}</span>
                       <Badge tone={item.kind === "playlist" ? "accent" : "muted"}>
                         {item.kind === "playlist" ? "Playlist" : "Channel"}
                       </Badge>
@@ -363,7 +389,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                     <div className="mt-1 truncate font-mono text-[11px] text-muted" title={item.url}>
                       {item.url}
                     </div>
-                    <div className="mt-1 text-[11.5px] text-muted">
+                    <div className="mt-1 text-[12px] text-muted">
                       Last checked: {formatChecked(item.last_checked_at)} · lists up to {item.max_items} items
                     </div>
                   </div>
@@ -401,6 +427,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
         )}
       </div>
 
+      {loadError ? null : (
       <div className="mt-8">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
@@ -414,7 +441,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
         </div>
 
         {allNew.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-subtle px-4 py-6 text-center text-[12.5px] text-muted">
+          <p className="rounded-xl border border-dashed border-subtle px-4 py-6 text-center text-[13px] text-muted">
             No unseen videos yet. Run Check on a watched source to discover new uploads.
           </p>
         ) : (
@@ -425,18 +452,16 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                 const checked = selected.has(key);
                 return (
                   <li key={key} className="flex items-start gap-3 px-4 py-3">
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${entry.video.title}`}
+                    <Checkbox
+                      ariaLabel={`Select ${entry.video.title}`}
                       checked={checked}
                       disabled={!checked && atCap}
-                      onChange={() => toggleSelection(entry)}
-                      className="mt-1 h-4 w-4 shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-                      style={{ accentColor: "var(--accent)" }}
+                      onCheckedChange={() => toggleSelection(entry)}
+                      className="mt-1"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="text-[13px] font-medium leading-snug text-ink">{entry.video.title}</div>
-                      <div className="mt-0.5 text-[11.5px] text-muted">
+                      <div className="mt-0.5 text-[12px] text-muted">
                         {entry.video.channel || entry.item.label}
                         {entry.video.duration_sec !== null ? ` · ${formatDuration(entry.video.duration_sec)}` : ""}
                         {entry.video.upload_date ? ` · ${entry.video.upload_date}` : ""}
@@ -450,7 +475,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                 );
               })}
             </ul>
-            <p className="mt-2 text-[11.5px] text-muted">
+            <p className="mt-2 text-[12px] text-muted">
               Videos you leave unselected stay in this list for the next run — nothing is skipped silently.
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -474,12 +499,13 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                 Download &amp; Summarize Selected
               </Button>
               {jobActive ? (
-                <span className="text-[11.5px] text-muted">Finish the active job before starting a download.</span>
+                <span className="text-[12px] text-muted">Finish the active job before starting a download.</span>
               ) : null}
             </div>
           </>
         )}
       </div>
+      )}
     </div>
   );
 }

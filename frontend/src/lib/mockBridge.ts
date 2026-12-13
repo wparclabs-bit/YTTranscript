@@ -357,7 +357,7 @@ export class MockBridge implements Bridge {
     await delay(80);
     this.recorderStatus.recoverable_sessions = this.recoverableSessions();
     return ok({
-      version: "1.9.0",
+      version: "1.10.0",
       ytdlp_version: this.ytdlpVersion,
       ffmpeg_status: clone(this.ffmpegStatus),
       stt_key_statuses: clone(this.sttKeyStatuses),
@@ -789,6 +789,47 @@ export class MockBridge implements Bridge {
     });
   }
 
+  async rename_library_item(
+    itemId: string,
+    newTitle: string,
+  ): Promise<Envelope<{ item: LibraryItem }>> {
+    await delay(60);
+    const title = newTitle.trim();
+    if (!title) return err("Title cannot be empty.");
+    if (/[/\\]/.test(title) || /[\u0000-\u001f\u007f]/.test(title)) {
+      return err("Title cannot contain path separators or control characters.");
+    }
+    const item = this.items.find((entry) => entry.id === itemId);
+    if (!item) return err(`Library item not found: ${itemId}`);
+    item.title = title;
+    item.updated_at = Date.now() / 1000;
+    this.log("OK", "library", `Renamed library item to "${title}".`);
+    this.emit("library_updated", { reason: "rename" });
+    return ok({ item: clone(item) });
+  }
+
+  async delete_library_item(
+    itemId: string,
+  ): Promise<Envelope<{ deleted: boolean; item_id: string; title: string; removed_files: number }>> {
+    await delay(60);
+    const index = this.items.findIndex((entry) => entry.id === itemId);
+    if (index < 0) return err(`Library item not found: ${itemId}`);
+    const [removed] = this.items.splice(index, 1);
+    const paths = [
+      removed.transcript_path,
+      ...removed.summaries.flatMap((summary) => [summary.md_path, summary.pdf_path]),
+    ].filter((path): path is string => Boolean(path));
+    for (const path of paths) delete this.documents[path];
+    this.log("WARN", "library", `Deleted library item "${removed.title}".`);
+    this.emit("library_updated", { reason: "delete" });
+    return ok({
+      deleted: true,
+      item_id: removed.id,
+      title: removed.title,
+      removed_files: paths.length,
+    });
+  }
+
   async read_library_document(path: string): Promise<Envelope<DocumentResponse>> {
     await delay(60);
     const text = this.documents[path];
@@ -1073,24 +1114,24 @@ export class MockBridge implements Bridge {
       // browser audit default view stays clean.
       return ok({
         status: "update_available",
-        current_version: "1.9.0",
-        latest_version: "1.10.0",
-        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.10.0",
+        current_version: "1.10.0",
+        latest_version: "1.11.0",
+        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.11.0",
         release_notes_excerpt: "Mock release notes: next workflow milestone preview.",
         published_at: "2026-12-11T10:00:00Z",
         checked_at,
-        message: "Update available: v1.10.0",
+        message: "Update available: v1.11.0",
       });
     }
     return ok({
       status: "up_to_date",
-      current_version: "1.9.0",
-      latest_version: "1.9.0",
-      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.9.0",
+      current_version: "1.10.0",
+      latest_version: "1.10.0",
+      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.10.0",
       release_notes_excerpt: "",
       published_at: "2026-12-11T10:00:00Z",
       checked_at,
-      message: "You are up to date (v1.9.0).",
+      message: "You are up to date (v1.10.0).",
     });
   }
 

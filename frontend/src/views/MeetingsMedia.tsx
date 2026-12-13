@@ -21,7 +21,7 @@ import type {
   SettingsSection,
   SttKeyStatus,
 } from "../lib/types";
-import { Badge, Button, IconButton, SectionHeading, Toggle, inputClass } from "../components/ui";
+import { Badge, Button, IconButton, SectionHeading, Select, Toggle, inputClass } from "../components/ui";
 import { firstMissingReason, readinessItems } from "./settingsWhisperLocal";
 import { LiveRecorderPanel } from "./LiveRecorderPanel";
 
@@ -75,7 +75,6 @@ export function MeetingsMedia({
   bootstrap,
   job,
   tab,
-  onTabChange,
   recorderStatus,
   onRecorderStatus,
   onRecoverableChange,
@@ -200,47 +199,11 @@ export function MeetingsMedia({
       }`}
     >
       <SectionHeading
-        title="Meetings & Media"
+        title={tab === "live" ? "Live Recorder" : "Import Media"}
         description={
           tab === "live"
             ? "Capture a live meeting from this PC — microphone and system audio on separate tracks — then transcribe it explicitly when you are ready."
             : "Turn a local meeting recording, podcast or voice file into a speaker-labelled transcript — then summarize it with the built-in Minutes of Meeting preset."
-        }
-        action={
-          <div
-            role="tablist"
-            aria-label="Meetings and media source"
-            className="inline-flex shrink-0 rounded-lg border border-subtle bg-input p-1"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "import"}
-              onClick={() => onTabChange("import")}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors duration-150 ${
-                tab === "import"
-                  ? "bg-surface text-ink shadow-sm"
-                  : "text-muted hover:text-ink"
-              }`}
-            >
-              <FileAudio className="h-3.5 w-3.5" />
-              Import File
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "live"}
-              onClick={() => onTabChange("live")}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors duration-150 ${
-                tab === "live"
-                  ? "bg-surface text-ink shadow-sm"
-                  : "text-muted hover:text-ink"
-              }`}
-            >
-              <Radio className="h-3.5 w-3.5" />
-              Live Recorder
-            </button>
-          </div>
         }
       />
 
@@ -278,7 +241,7 @@ export function MeetingsMedia({
                 </button>
               ))}
             </div>
-            <span className="text-[11.5px] text-muted">
+            <span className="text-[12px] text-muted">
               {MODE_COPY[mode].hint}
             </span>
           </div>
@@ -288,10 +251,9 @@ export function MeetingsMedia({
           <div className="rounded-xl border border-subtle bg-surface p-5">
             <h3 className="text-[13px] font-semibold text-ink">Audio / video file</h3>
             <p className="mt-1 text-[12px] leading-relaxed text-muted">
-              {MODE_COPY[mode].hint} A native Windows picker returns the real file path, so
-              PyWebView never relies on browser drag-and-drop.
+              {MODE_COPY[mode].hint} Pick one local audio or video file to transcribe.
             </p>
-            <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-muted">
+            <p className="mt-2 font-mono text-[11px] leading-relaxed text-muted">
               MP3 · M4A · WAV · MP4 · MKV · WEBM · MOV · OGG · OPUS · FLAC
             </p>
 
@@ -304,7 +266,7 @@ export function MeetingsMedia({
                   <div className="truncate text-[13px] font-medium text-ink" title={file.path}>
                     {file.name}
                   </div>
-                  <div className="mt-0.5 truncate font-mono text-[10.5px] text-muted">
+                  <div className="mt-0.5 truncate font-mono text-[11px] text-muted">
                     {formatBytes(file.size_bytes)} · {file.ext.toUpperCase().replace(".", "")}
                   </div>
                 </div>
@@ -325,26 +287,29 @@ export function MeetingsMedia({
                 <span className="text-[13px] font-medium text-ink">
                   {picking ? "Opening file picker…" : "Choose Audio / Video File"}
                 </span>
-                <span className="text-[11.5px] text-muted">
+                <span className="text-[12px] text-muted">
                   Opens the native Windows dialog (one file at a time).
                 </span>
               </button>
             )}
 
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                icon={<Mic className="h-3.5 w-3.5" />}
-                onClick={() => void chooseFile()}
-                disabled={picking || busy || jobActive}
-              >
-                {file ? "Replace file" : "Choose file"}
-              </Button>
-              <span className="text-[11.5px] text-muted">
-                Audio leaves the machine only when you start the job, through the provider you
-                configured.
-              </span>
-            </div>
+            {file ? (
+              <div className="mt-3">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<Mic className="h-3.5 w-3.5" />}
+                  onClick={() => void chooseFile()}
+                  disabled={picking || busy || jobActive}
+                >
+                  Change file
+                </Button>
+              </div>
+            ) : null}
+            <p className="mt-3 text-[12px] leading-relaxed text-muted">
+              Audio leaves the machine only when you start the job, through the provider you
+              configured.
+            </p>
           </div>
 
           <div className="rounded-xl border border-subtle bg-surface p-5">
@@ -372,7 +337,7 @@ export function MeetingsMedia({
                     onChange={(event) => setParticipants(event.target.value)}
                     disabled={busy || jobActive}
                   />
-                  <span className="mt-1 block text-[11.5px] leading-snug text-muted">
+                  <span className="mt-1 block text-[12px] leading-snug text-muted">
                     Names are mapped to [Speaker N] labels only when the dialogue supports it —
                     never invented.
                   </span>
@@ -383,18 +348,16 @@ export function MeetingsMedia({
                   <span className="mb-1.5 block text-[12px] font-medium text-secondary">
                     Summary preset
                   </span>
-                  <select
-                    className={inputClass}
+                  <Select
+                    aria-label="Summary preset"
                     value={presetId}
-                    onChange={(event) => setPresetId(event.target.value)}
+                    onChange={setPresetId}
                     disabled={busy || jobActive || !autoSummarize}
-                  >
-                    {presetOptions.map((preset) => (
-                      <option key={preset.id} value={preset.id}>
-                        {preset.name}
-                      </option>
-                    ))}
-                  </select>
+                    options={presetOptions.map((preset) => ({
+                      value: preset.id,
+                      label: preset.name,
+                    }))}
+                  />
                 </label>
                 <div className="rounded-lg border border-subtle bg-input p-3">
                   <Toggle
@@ -434,14 +397,14 @@ export function MeetingsMedia({
                 <Badge tone={ffmpegAvailable ? "success" : "warning"}>{ffmpegLabel}</Badge>
               </li>
               {needsEngine ? (
-                <li className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[11.5px] text-warning">
+                <li className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-warning">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   This file needs the audio engine to extract or chunk audio. Install it in
                   Settings → Engine.
                 </li>
               ) : null}
               {!sttReady ? (
-                <li className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[11.5px] text-warning">
+                <li className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-warning">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   {isLocalWhisper
                     ? `${whisperMissingReason ?? "Finish the local Whisper setup"} — open Settings → Transcription & Archive.`
@@ -449,7 +412,7 @@ export function MeetingsMedia({
                 </li>
               ) : null}
               {sttReady && (ffmpegAvailable || !needsEngine) ? (
-                <li className="flex items-center gap-2 text-[11.5px] text-success">
+                <li className="flex items-center gap-2 text-[12px] text-success">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   Ready to transcribe.
                 </li>
@@ -481,7 +444,7 @@ export function MeetingsMedia({
               Transcript and summary stay together in one event folder, so Document Studio,
               HTML, PDF, Obsidian and Notion work exactly like a YouTube transcript.
             </p>
-            <div className="mt-3 rounded-lg border border-subtle bg-input px-3 py-2 font-mono text-[10.5px] leading-relaxed text-secondary">
+            <div className="mt-3 rounded-lg border border-subtle bg-input px-3 py-2 font-mono text-[11px] leading-relaxed text-secondary">
               {MODE_COPY[mode].folder}
               <br />
               Transcript/{title.trim() || "<Title>"}.md

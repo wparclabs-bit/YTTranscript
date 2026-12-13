@@ -759,6 +759,37 @@ class PackagingGuardTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     module.audit()
 
+    def test_audit_rejects_live_recordings_and_raw_wavs(self):
+        module = load_package_module()
+        with tempfile.TemporaryDirectory() as temporary:
+            portable = Path(temporary)
+            session = portable / "data" / "recordings" / "rec_test"
+            session.mkdir(parents=True)
+            (session / "mic_000.wav").write_bytes(b"RIFF")
+            with patch.object(module, "PORTABLE", portable):
+                with self.assertRaises(AssertionError):
+                    module.audit()
+        with tempfile.TemporaryDirectory() as temporary:
+            portable = Path(temporary)
+            (portable / "data").mkdir(parents=True)
+            (portable / "data" / "stray.wav").write_bytes(b"RIFF")
+            with patch.object(module, "PORTABLE", portable):
+                with self.assertRaises(AssertionError):
+                    module.audit()
+
+    def test_zip_audit_rejects_recordings_wav(self):
+        module = load_package_module()
+        with tempfile.TemporaryDirectory() as temporary:
+            archive = Path(temporary) / "bundle.zip"
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("YTTranscript/README.md", "x")
+                bundle.writestr("YTTranscript/YTTranscript.exe", "x")
+                bundle.writestr("YTTranscript/_internal/frontend/dist/index.html", "x")
+                bundle.writestr("YTTranscript/data/recordings/rec_test/mic_000.wav", "x")
+            with patch.object(module, "ARCHIVE", archive):
+                with self.assertRaises(AssertionError):
+                    module.audit_zip()
+
     def test_zip_audit_rejects_whisper_entries(self):
         module = load_package_module()
         with tempfile.TemporaryDirectory() as temporary:

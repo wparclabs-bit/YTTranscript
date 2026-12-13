@@ -7,6 +7,8 @@ pymupdf-lite==2.2
 # v1.2 PyWebView shell; pythonnet provides the Edge WebView2 (Chromium) backend.
 pywebview==6.2.1
 pythonnet==3.2.1
+# Phase C WASAPI loopback + mic capture (ADR 0013): zero runtime deps, numpy stays excluded.
+PyAudioWPatch==0.2.12.9
 
 # yt-dlp is NOT a pip dependency: it ships as the swappable external binary
 # bin/yt-dlp.exe (downloaded and SHA-256 verified separately). Node.js, Deno

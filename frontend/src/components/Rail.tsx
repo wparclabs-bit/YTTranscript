@@ -17,7 +17,14 @@ import {
   Wand2,
 } from "lucide-react";
 import { getBridge } from "../lib/bridge";
-import type { Bootstrap, JobState, LibraryItem, ViewId } from "../lib/types";
+import type {
+  Bootstrap,
+  JobState,
+  LibraryItem,
+  RecorderStatus,
+  ViewId,
+} from "../lib/types";
+import { recorderPillInfo } from "../views/liveRecorderState";
 import { Badge, IconButton } from "./ui";
 
 type Theme = "dark" | "light";
@@ -35,6 +42,9 @@ type RailProps = {
   thumbnails: Record<string, string | null>;
   appUpdateVersion?: string | null;
   watchlistNewCount?: number;
+  recorderStatus?: RecorderStatus | null;
+  recoverableCount?: number;
+  onOpenRecorder?: () => void;
   onOpenAppUpdate?: () => void;
   onSelect: (item: LibraryItem) => void;
   onNewBatch: () => void;
@@ -84,6 +94,9 @@ export function Rail({
   thumbnails,
   appUpdateVersion,
   watchlistNewCount = 0,
+  recorderStatus = null,
+  recoverableCount = 0,
+  onOpenRecorder,
   onOpenAppUpdate,
   onSelect,
   onNewBatch,
@@ -99,6 +112,7 @@ export function Rail({
   onToast,
 }: RailProps) {
   const activeJob = job && ["running", "paused", "cancelling"].includes(job.status);
+  const recorderPill = recorderPillInfo(recorderStatus);
 
   const quickExport = async (item: LibraryItem, kind: "pdf" | "html") => {
     const summary = item.summaries[0];
@@ -152,6 +166,27 @@ export function Rail({
               v{appUpdateVersion} available
             </button>
           ) : null}
+          {recorderPill ? (
+            <button
+              type="button"
+              onClick={onOpenRecorder}
+              aria-label={`${recorderPill.label} ${recorderPill.duration}. Open the Live Recorder.`}
+              className={`mt-1.5 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold tracking-[0.02em] transition-colors duration-150 ${
+                recorderPill.state === "paused"
+                  ? "border-warning/40 bg-warning/10 text-warning hover:border-warning"
+                  : "border-danger/40 bg-danger/10 text-danger hover:border-danger"
+              }`}
+            >
+              {recorderPill.state === "recording" ? (
+                <span className="recorder-pulse-dot h-1.5 w-1.5 rounded-full" />
+              ) : (
+                <PauseCircle className="h-3 w-3 shrink-0" />
+              )}
+              <span className="font-mono tabular-nums">
+                {recorderPill.label} {recorderPill.duration}
+              </span>
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -201,7 +236,13 @@ export function Rail({
         </button>
         <button
           onClick={onMeetings}
-          aria-label="Meetings and local media intake"
+          aria-label={
+            recoverableCount > 0
+              ? `Meetings and local media, ${recoverableCount} interrupted recording${
+                  recoverableCount === 1 ? "" : "s"
+                } to recover`
+              : "Meetings and local media intake"
+          }
           className={`flex h-9 w-full items-center gap-2 rounded-lg border px-3 text-[13px] font-medium transition-colors duration-150 ${
             view === "meetings"
               ? "border-strong bg-hover text-ink"
@@ -210,6 +251,11 @@ export function Rail({
         >
           <Mic className="h-4 w-4" />
           Meetings &amp; Media
+          {recoverableCount > 0 ? (
+            <span className="ml-auto inline-flex min-w-[20px] items-center justify-center rounded-full bg-warning px-1.5 py-[1px] text-[10.5px] font-semibold leading-[14px] tabular-nums text-[#1b1310]">
+              {recoverableCount}
+            </span>
+          ) : null}
         </button>
       </div>
 

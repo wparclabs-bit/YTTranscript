@@ -52,6 +52,8 @@ YTTranscript.exe (PyInstaller onedir)
 | `src/audio_engine.py` | **v1.8.0 Stage 1 (ADR 0011):** on-demand `bin/ffmpeg.exe` sidecar (portable-first, PATH fallback, mirror download, ZipSlip guard, atomic replace), `ffmpeg -i` duration parsing (no ffprobe), voice-only mono 16 kHz extraction, long-meeting chunk splitting with exact offsets, temp-workspace cleanup |
 | `src/stt_engine.py` | **v1.8.0 Stage 2 (ADR 0011):** four pure-REST cloud STT adapters (Gemini inline/Files API/direct YouTube, Speechmatics batch v2, Deepgram nova-3 with utterance merging, AssemblyAI universal-2), uniform timestamped speaker segments/markdown, `Retry-After`/5xx backoff, inter-chunk throttle, atomic per-chunk checkpoints with resume, cheap connection probes; **Stage 3:** boundary exact-value error scrubbing + nova-3 `language_hint` |
 | `src/meeting_intake.py` | **v1.8.0 Stage 3 (ADR 0011 §5-§6):** media validation (10 extensions), title/mode resolution, `Output/_Meetings/` + `Output/_LocalMedia/` routing, ffmpeg-aware audio preparation with native passthrough, STT transcript renderer with metadata frontmatter |
+| `src/audio_recorder.py` | **v1.9.0 Phase C (ADR 0013):** PyAudioWPatch WASAPI backend (mic + loopback), dedicated COM worker thread, native channel/rate opens with `paFloat32` fallback, wall-clock silence padding, 60 s crash-safe segments + atomic manifest, recovery, disk/mic-silence guards, `RecorderController` state machine |
+| `src/meeting_recorder_pipeline.py` | **v1.9.0 Phase C (ADR 0013 §6):** per-track stitching (pure-Python WAV concat/downmix fallback), isolated diarization/checkpoint keys, `You`/`Remote`/`Remote 1..N` attribution, silent-track skip, chronological merge into `Output/_Meetings/`, `meeting_mom` summary, opt-in delete-after-success |
 | `src/caption_parser.py` | json3/VTT parsing, non-speech stripping, chapter buckets, paragraph assembly, `[MM:SS]` helpers |
 | `src/exporters.py` | Transcript/summary path building (`_fitted_path`), Markdown rendering, thumbnail download, atomic `write_all`, `save_flowchart_svgs` |
 
@@ -224,6 +226,7 @@ fallback) only when the block is unsupported or malformed.
 | Audio engine (v1.8.0) | `get_ffmpeg_status`, `install_ffmpeg` (runs under the same `"update"` engine lock as `update_ytdlp`; status also rides `get_bootstrap()` as `ffmpeg_status`) |
 | Cloud STT (v1.8.0) | `set_stt_api_key`, `clear_stt_api_key`, `test_stt_connection` (write-only; `stt_key_statuses` + STT config ride `get_bootstrap()`/`save_settings`) |
 | Meetings & media (v1.8.0) | `pick_media_file` (native `OPEN_DIALOG`), `start_media_job(payload)` under the `"media"` single-job lock; progress rides `job_state` with `job:"media"` and the `extracting_audio → transcribing → saving_transcript → summarizing → exporting_*` stages |
+| Live recorder (v1.9.0) | `list_audio_devices`, `get_recorder_status`, `start_recording`, `pause_recording`, `resume_recording`, `stop_recording`, `start_audio_test`, `stop_audio_test`, `list_recording_sessions`, `recover_recording_session`, `delete_recording_session`, `transcribe_recording_session`, `shutdown_recorder`; `recorder_level` (~7 Hz) and `recorder_state` events, `job_state` with `job:"recorder"`, bootstrap `recorder_status` + `recoverable_sessions` |
 | App updates (v1.7.0) | `check_app_update`, `dismiss_app_update` (`open_external_url` is hardened: http(s) only, no embedded credentials/whitespace) |
 | Watchlist (v1.7.0) | `list_watchlist`, `add_watch_item`, `update_watch_item`, `delete_watch_item`, `dismiss_watch_videos`, `sync_watchlist(item_id?)` (sync synchronous under the `sync` job lock; state also rides `get_bootstrap()` as `watchlist`/`watchlist_new_count`) |
 
@@ -241,6 +244,7 @@ writing.
 - **STT checkpoints:** per-chunk progress lives in `data/stt_checkpoints/` (gitignored, ZIP-excluded), contains no credentials, is written atomically after every chunk, survives partial failures, is skipped on resume and deleted on completion.
 - **Write-only credentials (ADR 0009):** keys live only in the DPAPI vault (`data/secrets.dat`, gitignored, excluded from the ZIP); `data/config.json` (schema v2) holds non-secret Provider Profiles (`ai_profiles`, `ai_active_profile_id`, `ai_active_model`) and Saved/Recent Models only. `get_bootstrap`/`save_settings` return `api_key_status` + `api_key_hint` (`sk-p••••`), never a raw key; there is no Show/Hide for a saved key. Moving the folder to another PC keeps all profiles/history and flags keys `locked_other_pc` for re-entry. The v1.7.0 Notion Integration Token follows the identical contract under the vault entry `integration:notion`: `config.json`/`save_config`/`save_settings` strip any stray token field, payloads carry only `notion_token_status`/`notion_token_hint` (blank hint unless `configured`), there is no Show/Hide, and `ntn_`/`secret_` shapes are scrubbed by `secret_safety.TOKEN_RE` plus the active-secret cache in `UiBridge._scrub` and `orchestration.scrub`.
 - **Single job:** one `JobController` lock across downloads, summaries, PDF/HTML export, transcription, sync and `yt-dlp` updates.
+- **Recorder independence (v1.9.0):** `RecorderController` is separate from `JobController`; a global cancel never stops a live recording. Capture never opens a stream while idle, transcription is always explicit after Stop, and `data/recordings/` is gitignored/ZIP-excluded user state. `numpy` stays excluded; PyAudioWPatch is the only Phase C runtime dependency.
 - **Anti-429:** sequential processing, 10-video cap, archive skip, `--sleep-requests 1.5 --sleep-subtitles 5`, randomized 45–75 s cooldown, halt-and-notify on 429.
 - **Pure-Python export:** no Node, Deno, Playwright or browser at runtime; `ffmpeg.exe` is an **optional on-demand audio sidecar only** (ADR 0011), never used by HTML/PDF rendering and never bundled in the portable ZIP.
 - **Editorial SVG invariants:** no `<script>`, `<foreignObject>`, `<marker>` or `dominant-baseline`; explicit polygon arrowheads; numeric baselines; one accent per diagram; valid XML; 0 raster images through MuPDF; natural width ≤ 840 px.
@@ -633,3 +637,59 @@ without changing the YouTube caption path.
   `language_hint=id&language_hint=en` beside `language=multi`.
 - **Verification:** 672/672 backend tests (59 new), real smoke
   `presets:7, configKeys:41, errors:[]`, no `error.log`; Dark + Light audits.
+
+---
+
+## 17. Live Meeting Audio Recorder (ADR 0013, v1.9.0 Phase C)
+
+- **Capture:** `PyAudioWPatch==0.2.12.9` (single ~100 KB wheel, zero runtime
+  dependencies; `numpy` remains excluded in `YTTranscript.spec`). All
+  `PyAudio()`/COM work — enumeration, stream open/close, callbacks, terminate —
+  runs on one dedicated non-STA recorder worker thread. Device enumeration never
+  opens a stream; the microphone/loopback are only opened by an explicit Start
+  or Test.
+- **Auto output:** a `null` loopback index (`Auto (Active Windows Output)`)
+  resolves at Start/Test time to the twin of the then-current default WASAPI
+  output, using the exact WASAPI references from the backend enumeration
+  (`get_default_wasapi_loopback()` / `get_default_wasapi_device()`) rather
+  than the MME defaults, whose names are truncated to 31 chars (twin matching
+  also accepts that truncation). PortAudio caches that default at
+  `Pa_Initialize()`, so listing
+  devices, starting a recording and starting an audio test first
+  re-initialise `PyAudio()` (terminate + start) while idle/stopped/error with
+  no open stream handle; recording/paused/testing never re-initialise or
+  re-resolve the stored runtime devices.
+- **Formats:** streams open at the device's native `maxInputChannels` and
+  `defaultSampleRate`; `paInt16` is preferred, `paFloat32` is converted to
+  int16 while writing. The default loopback is the twin of the default WASAPI
+  output, never "the first loopback device".
+- **Timeline:** each track is padded with silence to the wall-clock
+  (`time.monotonic()`) elapsed time after the pending queue is drained, so an
+  idle loopback that delivers zero callbacks cannot stall or desynchronise the
+  session. `active_elapsed_sec` excludes paused time.
+- **Sessions:** `data/recordings/<session_id>/` with 60 s `mic_NNN.wav` /
+  `sys_NNN.wav` segments, a recording manifest written before the first stream
+  opens, atomic JSON rewrites, WAV header repair + orphan-segment adoption on
+  recovery, pause/resume with stream release, disk guards and a bounded
+  `shutdown()` finalize on window close.
+- **Post-recording pipeline:** independent `RecorderController`; the bridge
+  binds `transcribe_recording_session` to the `"media"` job lock and refuses an
+  active/paused session. `meeting_recorder_pipeline` stitches each track
+  (format-validated; broken segments padded with silence), uses the existing
+  ffmpeg intake when available (mono 16 kHz/32 kbps + 25 min/18 MB chunks) or a
+  pure-Python mono downmix/passthrough ≤18 MB, transcribes with per-track
+  diarization/checkpoint keys, maps `You` vs `Remote`/`Remote 1..N`, merges by
+  `(start_sec, end_sec, track_order)`, and writes the standard `_Meetings`
+  document + `meeting_mom` summary. `delete_recording_after` is opt-in and only
+  runs after a fully successful, non-partial job.
+- **UI:** `MeetingsMedia` segmented **Import File / Live Recorder** tabs;
+  `LiveRecorderPanel` privacy banner, device pickers + Refresh, Test Audio,
+  dual meters (~7 Hz via a dedicated `recorder_level` event), timer, warnings,
+  crash-recovery banner, session list/handoff and one-primary-per-state CTA
+  rule; `App` keeps a lightweight `recorderStatus` and the sidebar renders the
+  persistent REC/PAUSED pill + recovery badge. `?demo=recorder` opens the mock
+  Live Recorder for visual audits.
+- **Packaging:** `PyAudioWPatch`/`_portaudiowpatch` are explicit PyInstaller
+  hidden imports; `numpy` is excluded. `data/recordings/`, raw `*.wav` under
+  `data/`, `secrets.dat`, `config.json`, ffmpeg sidecars and whisper payloads
+  are all rejected by `scripts/package_portable.py`.

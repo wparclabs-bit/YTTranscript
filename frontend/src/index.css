@@ -34,27 +34,43 @@
 :root,
 :root[data-theme="dark"] {
   --bg-app: #191817;
+  --bg-app-rgb: 25 24 23;
   --bg-rail: #141312;
+  --bg-rail-rgb: 20 19 18;
   --bg-surface: #22201e;
+  --bg-surface-rgb: 34 32 30;
   --bg-card: #262320;
+  --bg-card-rgb: 38 35 32;
   --bg-input: #1b1917;
+  --bg-input-rgb: 27 25 23;
   --bg-hover: #2b2825;
+  --bg-hover-rgb: 43 40 37;
   --border-subtle: rgba(255, 248, 238, 0.08);
   --border-strong: rgba(255, 248, 238, 0.16);
   --text-primary: #f3efea;
+  --text-primary-rgb: 243 239 234;
   --text-secondary: #aba398;
+  --text-secondary-rgb: 171 163 152;
   --text-muted: #787168;
+  --text-muted-rgb: 120 113 104;
   --accent: #d97757;
+  --accent-rgb: 217 119 87;
   --accent-hover: #e48667;
+  --accent-hover-rgb: 228 134 103;
   --accent-soft: rgba(217, 119, 87, 0.14);
+  --accent-soft-rgb: 217 119 87;
+  --accent-soft-alpha: 0.14;
   /* Working orbit ring: neon green, high contrast against the dark terracotta accent. */
   --working-orbit-arc: #39ff14;
   --working-orbit-track: rgba(57, 255, 20, 0.22);
   --working-orbit-glow: rgba(57, 255, 20, 0.7);
   --working-orbit-glow-blur: 4px;
   --success: #5fa87c;
+  --success-rgb: 95 168 124;
   --warning: #d9a14a;
+  --warning-rgb: 217 161 74;
   --danger: #dc6b63;
+  --danger-rgb: 220 107 99;
   --shadow-card: 0 1px 0 rgba(255, 248, 238, 0.03);
   --log-ok: #8fc8a5;
   --log-warn: #e0b56c;
@@ -64,27 +80,43 @@
 
 :root[data-theme="light"] {
   --bg-app: #faf9f5;
+  --bg-app-rgb: 250 249 245;
   --bg-rail: #f3f1ea;
+  --bg-rail-rgb: 243 241 234;
   --bg-surface: #ffffff;
+  --bg-surface-rgb: 255 255 255;
   --bg-card: #fbfaf6;
+  --bg-card-rgb: 251 250 246;
   --bg-input: #f7f5ee;
+  --bg-input-rgb: 247 245 238;
   --bg-hover: #ece9df;
+  --bg-hover-rgb: 236 233 223;
   --border-subtle: rgba(28, 25, 23, 0.09);
   --border-strong: rgba(28, 25, 23, 0.16);
   --text-primary: #1f1d1a;
+  --text-primary-rgb: 31 29 26;
   --text-secondary: #645e55;
+  --text-secondary-rgb: 100 94 85;
   --text-muted: #8c857b;
+  --text-muted-rgb: 140 133 123;
   --accent: #c6613f;
+  --accent-rgb: 198 97 63;
   --accent-hover: #b35434;
+  --accent-hover-rgb: 179 84 52;
   --accent-soft: rgba(198, 97, 63, 0.1);
+  --accent-soft-rgb: 198 97 63;
+  --accent-soft-alpha: 0.1;
   /* Working orbit ring: vivid neon green tuned for the warm light surface. */
   --working-orbit-arc: #00d936;
   --working-orbit-track: rgba(0, 217, 54, 0.22);
   --working-orbit-glow: rgba(0, 217, 54, 0.55);
   --working-orbit-glow-blur: 3px;
   --success: #2e7d52;
+  --success-rgb: 46 125 82;
   --warning: #b7791f;
+  --warning-rgb: 183 121 31;
   --danger: #c5433a;
+  --danger-rgb: 197 67 58;
   --shadow-card: 0 1px 2px rgba(28, 25, 23, 0.05);
   --log-ok: #2e7d52;
   --log-warn: #9a6a14;
@@ -540,5 +572,30 @@ a:focus-visible {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+/* Phase C live recorder: a quiet breathing dot (no neon, no glow). */
+.recorder-pulse-dot {
+  display: inline-block;
+  background: currentColor;
+  animation: recorder-pulse 2s ease-in-out infinite;
+}
+@keyframes recorder-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .recorder-pulse-dot {
+    animation: none;
+    opacity: 1;
+    transform: none;
   }
 }

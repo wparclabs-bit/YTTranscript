@@ -15,5 +15,9 @@ export function mergeBootstrapStatus(current: Bootstrap, fresh: Bootstrap): Boot
     ...(fresh.stt_key_statuses ? { stt_key_statuses: fresh.stt_key_statuses } : {}),
     ...(fresh.stt_readiness ? { stt_readiness: fresh.stt_readiness } : {}),
     ...(fresh.whisper_status ? { whisper_status: fresh.whisper_status } : {}),
+    ...(fresh.recorder_status ? { recorder_status: fresh.recorder_status } : {}),
+    ...(fresh.recoverable_sessions
+      ? { recoverable_sessions: fresh.recoverable_sessions }
+      : {}),
   };
 }

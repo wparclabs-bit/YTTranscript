@@ -1,5 +1,23 @@
 import { MockBridge } from "./mockBridge";
-import type { Bridge, Envelope, MediaFileInfo, MediaJobPayload, MediaJobResult, SttProvider, YtEvent } from "./types";
+import type {
+  AudioDevicesResponse,
+  AudioTestPayload,
+  Bridge,
+  DeleteRecordingResult,
+  Envelope,
+  MediaFileInfo,
+  MediaJobPayload,
+  MediaJobResult,
+  RecoverRecordingResult,
+  RecorderStatus,
+  RecordingSessionsResponse,
+  ShutdownRecorderResult,
+  StartRecordingPayload,
+  SttProvider,
+  TranscribeRecordingPayload,
+  TranscribeRecordingResult,
+  YtEvent,
+} from "./types";
 
 class RealBridge implements Bridge {
   readonly mode = "real" as const;
@@ -168,6 +186,40 @@ class RealBridge implements Bridge {
   pick_media_file() { return this.call<MediaFileInfo | null>("pick_media_file"); }
   start_media_job(payload: MediaJobPayload) {
     return this.call<MediaJobResult>("start_media_job", payload);
+  }
+  list_audio_devices() {
+    return this.call<AudioDevicesResponse>("list_audio_devices");
+  }
+  get_recorder_status() {
+    return this.call<RecorderStatus>("get_recorder_status");
+  }
+  start_recording(payload: StartRecordingPayload) {
+    return this.call<RecorderStatus>("start_recording", payload);
+  }
+  pause_recording() { return this.call<RecorderStatus>("pause_recording"); }
+  resume_recording() { return this.call<RecorderStatus>("resume_recording"); }
+  stop_recording() { return this.call<RecorderStatus>("stop_recording"); }
+  start_audio_test(payload: AudioTestPayload) {
+    return this.call<RecorderStatus>("start_audio_test", payload);
+  }
+  stop_audio_test() { return this.call<RecorderStatus>("stop_audio_test"); }
+  list_recording_sessions() {
+    return this.call<RecordingSessionsResponse>("list_recording_sessions");
+  }
+  recover_recording_session(sessionId: string) {
+    return this.call<RecoverRecordingResult>("recover_recording_session", sessionId);
+  }
+  delete_recording_session(sessionId: string) {
+    return this.call<DeleteRecordingResult>("delete_recording_session", sessionId);
+  }
+  transcribe_recording_session(payload: TranscribeRecordingPayload) {
+    return this.call<TranscribeRecordingResult>(
+      "transcribe_recording_session",
+      payload,
+    );
+  }
+  shutdown_recorder() {
+    return this.call<ShutdownRecorderResult>("shutdown_recorder");
   }
   set_stt_api_key(provider: SttProvider, apiKey: string) {
     return this.call("set_stt_api_key", provider, apiKey);

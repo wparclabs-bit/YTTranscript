@@ -1,9 +1,9 @@
 # Manual QA Checklist — Windows Portable
 
-Use this checklist before **every** portable Windows release. It is the manual counterpart to the automated suite and covers the `v1.7.0` baseline plus the `v1.8.0` Audio & Meeting Engine.
+Use this checklist before **every** portable Windows release. It is the manual counterpart to the automated suite and covers the `v1.7.0` baseline, the `v1.8.0` Audio & Meeting Engine, and the `v1.9.0` Phase C Live Recorder.
 
-- **Branch used for this revision:** `feat/phase-b1-local-whisper`
-- **App version string:** `1.8.2` (release candidate); the clean-room smoke must report `version:"1.8.2"`.
+- **Branch used for this revision:** `feat/phase-c-live-recorder`
+- **App version string:** `1.9.0`; the clean-room smoke must report `version:"1.9.0"`.
 - **Rule:** never print, paste into a ticket, or commit API keys, Notion tokens, or `data/secrets.dat`. Keys are write-only (DPAPI); only the 4-character hint may appear.
 - **Result legend:** mark `[x]` only when the item's **PASS** statement is true. Record failures with the exact toast, log line, and file path.
 
@@ -15,7 +15,7 @@ Session record:
 | Commit | |
 | Windows build | |
 | Build type | dev (`py -3.12 src/main.py`) / frozen `YTTranscript.exe` |
-| STT provider under test | Gemini / Speechmatics / Deepgram / AssemblyAI |
+| STT provider under test | Gemini / Speechmatics / Deepgram / AssemblyAI / Local Whisper |
 | Result | PASS / FAIL (link notes) |
 
 ---
@@ -24,8 +24,8 @@ Session record:
 
 ### 1.1 Automated gate
 
-- [ ] Backend suite is green: `py -3.12 -m unittest discover -s tests -p "test*.py"` → `OK` (706 tests).
-- [ ] Frontend state tests are green: `cd frontend; npm test` → 16/16 pass (Node 22.18+ for built-in TypeScript test support).
+- [ ] Backend suite is green: `py -3.12 -m unittest discover -s tests -p "test*.py"` → `OK` (849 tests).
+- [ ] Frontend state tests are green: `cd frontend; npm test` → 52/52 pass (Node 22.18+ for built-in TypeScript test support).
 - [ ] Typecheck and production bundle are green: `cd frontend; npm run typecheck; npm run build`.
 - [ ] Working tree contains only the intended QA changes: `git status --porcelain` / `git diff --stat`.
 
@@ -58,6 +58,8 @@ Prepare these outside the repo (e.g. `C:\QA\fixtures`):
 | 1 meeting audio, 5–10 min (MP3/M4A) | Meeting MoM, Deepgram, exports | Plays locally |
 | 1 long audio, **>30 min or >18 MB** | Chunking, cancel, resume (QA-3) | File size/duration visible in Explorer |
 | 2–3 participant names (e.g. `Budi, Sari, Andi`) | `meeting_mom` participant context | Used in QA-2 |
+| A second mic/headset + a speaker/FxSound output | Phase C device matrix (QA-6) | Both appear in the Live Recorder pickers |
+| A short local video/audio played through the default output | Loopback signal for QA-6 | The system meter moves while it plays |
 
 ---
 
@@ -274,6 +276,50 @@ Use the >30 min or >18 MB fixture with **Auto-delete temp audio** ON.
 
 ---
 
+## 3A. Live Recorder (`v1.9.0` Phase C)
+
+Run these on the clean-room frozen app (§5) and repeat the device matrix on dev hardware.
+
+### QA-6 — Live Recorder, privacy, dual-track capture and handoff
+
+**Privacy / idle**
+- [ ] Open **Meetings & Media → Live Recorder** and leave it idle for 30 s: no Windows microphone-in-use indicator, no stream, no `data/recordings/` files. Only device enumeration happens.
+- [ ] Click **Test Audio (10s)** explicitly → levels move for ~10 s and stop (or press **Stop Test** earlier); no session files are written. In `System Audio Only` + Auto, the live card shows `Auto → <actual loopback name>` (e.g. the FxSound/Speakers twin of the current Windows output) and the System meter follows the audio actually playing to that output.
+- [ ] Click **Import File** and back to **Live Recorder** while recording → timer/levels continue and the tab resumes (no reset, no lost event subscription).
+
+**Device matrix**
+- [ ] Dual Track with the built-in mic + default speaker/FxSound loopback → `Start Recording` succeeds and both meters show signal (play a local video for the system side).
+- [ ] Test a **USB headset** (mic + output) and a **Bluetooth hands-free** profile if available; the device picker lists the WASAPI endpoints and the native channels/rate are shown.
+- [ ] Test **Mic Only** and **System Audio Only**; the unused device picker hides and the other track is skipped in the transcript.
+- [ ] **Refresh Devices** while the tab is open updates the list; an unplugged endpoint produces a clean error, not a crash.
+- [ ] **Auto (Active Windows Output):** System audio defaults to Auto. With Auto selected, switch the Windows default output (Speakers ↔ FxSound ↔ headset) **without restarting the app**, then refresh / start again → Auto follows the new output (the Hz/ch caption and the captured system track/meter use the new twin). A manually picked concrete loopback stays unchanged when the default moves. If System stays silent in Auto, matching the Windows output (or picking the specific device) restores signal.
+- [ ] Unplug/disable the concretely picked loopback, then **Refresh Devices** → the selection falls back to Auto instead of keeping a stale/silent pick.
+
+**Recording lifecycle**
+- [ ] Record ~90 s with a pause/resume: the timer excludes paused time, the segment count increases, and `data/recordings/<session>/manifest.json` ends with `status:"completed"`.
+- [ ] Stop → the app does **not** start transcription automatically; the session appears in **Local recordings** and is selected in **Ready to transcribe**.
+- [ ] The topbar **REC/PAUSED** pill is visible on New Batch, Watchlist, Document Studio and Settings; clicking it returns to Live Recorder with the live timer.
+- [ ] Trigger the mic-silence detector (mute the mic for >5 s) → inline *"No microphone signal detected"* warning; unmute clears it.
+- [ ] (If safely reproducible) lower free disk below 2 GB → warning; below 250 MB → graceful auto-stop with a completed session. Restore disk afterwards.
+
+**Crash recovery**
+- [ ] Start a recording, wait for audio, then kill `YTTranscript.exe` from Task Manager.
+- [ ] Relaunch → the Meetings & Media badge and the crash-recovery banner list the interrupted session; **Recover** repairs the WAV/header and makes it transcribable; **Discard** requires a second click and removes it.
+- [ ] Recover a session whose first segment was never rotated (crash within the first 60 s) → audio is present in the transcript.
+
+**Transcription / handoff**
+- [ ] Transcribe a dual-track session with a cloud diarizing provider → `You` for the microphone and `Remote` / `Remote 1..N` for the loopback; timestamps are chronological.
+- [ ] Repeat with `whisper_local` → microphone `You`, loopback `Remote` (diarization warning), no vault access.
+- [ ] A fully silent track is skipped (one STT call, informative warning); both tracks silent fails before any billable call.
+- [ ] Remove/rename `binfmpeg.exe` in the clean-room copy → a short dual-track session still transcribes via the pure-Python fallback; a >18 MB passthrough attempt points to **Settings → Engine**.
+- [ ] `whisper_local` without ffmpeg on a 48 kHz session fails fast with the `Settings → Engine` message; a 16 kHz mono session still works.
+- [ ] Leave **Delete local recording after successful transcription** unchecked → the session remains with its `Transcribed` badge and output folder; check it on a re-run → the session folder is removed only after full success.
+- [ ] Cancel a post-recording transcription from the panel/Live Pipeline → the local recording remains; a partial/failed job never deletes it.
+- [ ] The produced `Output/_Meetings/<date>_<title>/Transcript/<title>.md` and optional MoM summary open in Document Studio, the Library and PDF/HTML export.
+- [ ] **Ready to transcribe:** the **Summary preset** dropdown shows the full preset name without right-edge clipping at the panel width (check the longest preset name, e.g. Editorial Flowchart).
+
+**PASS:** live audio is captured and transcribed locally on both tracks, crash recovery is reliable, the UI never opens a stream while idle or auto-transcribes on Stop, and no recording/user state leaks into the ZIP or `%APPDATA%`.
+
 ## 4. Post-QA Hygiene & Security Commands
 
 Run from the repo root after closing the app. Every command must produce **no secret-shaped output**.
@@ -388,6 +434,16 @@ Get-ChildItem $app -Recurse -Directory -Force |
 - [ ] Repeat the §4 secret scan against the extracted folder's `data\`; no matches.
 - [ ] `error.log` is absent after the smoke run; if present, every line is scrubbed and the run fails QA.
 - [ ] Close the app, re-launch once, and confirm settings/keys persist from the portable folder.
+
+### 5.5 Frozen Live Recorder (`v1.9.0`)
+
+- [ ] Launch the extracted app, open **Live Recorder**, and confirm `data\recordings\` appears beside the `.exe` only after the first explicit Record.
+- [ ] Run the QA-6 dual-track + pause/resume + stop + transcribe flow once on the frozen app.
+- [ ] Confirm `_internal\_portaudiowpatch*.pyd` exists in the extracted tree and the app never prompts for a separate PortAudio DLL.
+- [ ] Confirm `_internal` contains **no** `numpy` directory and the extracted tree has no `bin\whisper\`, `data\models\`, `*.gguf`, `ggml-*.bin`, `*.wav`, `ffmpeg.exe`/`ffprobe.exe`, `config.json` or `secrets.dat`.
+- [ ] Close the app mid-recording → relaunch shows the recovery banner; **Recover** produces a playable/transcribable session.
+
+**PASS:** the frozen app captures and recovers live meetings self-contained beside the `.exe`, with no hardware-handle leak and no forbidden payload.
 
 **PASS:** the frozen app runs entirely self-contained beside the `.exe`, installs ffmpeg on demand, completes a real transcription, and leaks no user state into the ZIP, `%APPDATA%`, or the repo.
 

@@ -4,17 +4,43 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.8.2 - Phase B Local Offline whisper.cpp STT** (release candidate on `feat/phase-b1-local-whisper`; merge/tag pending) |
-| Previous release | **v1.8.1 - Sequential AI Provider Settings UX & CI Release Guard** (merge `eafdd46`, released 2026-12-12) |
-| Older release | **v1.8.0 - Audio & Meeting Engine (Phase A)** (annotated tag `v1.8.0`, released 2026-12-12) |
-| Next milestone | **v1.9.0 Phase C** (WASAPI live recorder, issue #7); Phase B Slice B2 (NVIDIA NIM Riva gRPC) is **Deferred** (ADR 0012 §7) |
-| Test baseline | **752/752** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **29/29** frontend state tests (`npm test`); 704 at v1.8.0 → 706 v1.8.1 → 752 v1.8.2 |
+| Current release | **v1.9.0 - Phase C Live Meeting Audio Recorder** (on `feat/phase-c-live-recorder`) |
+| Previous release | **v1.8.2 - Phase B Local Offline whisper.cpp STT** (annotated tag `v1.8.2`, main `acbaadf`, released 2026-12-12) |
+| Older release | **v1.8.1 - Sequential AI Provider Settings UX & CI Release Guard** (merge `eafdd46`, released 2026-12-12) |
+| Next milestone | **v1.9.0 Phase C** hardware QA + release (WASAPI live recorder, issue #7); Phase B Slice B2 (NVIDIA NIM Riva gRPC) is **Deferred** (ADR 0012 §7) |
+| Test baseline | **849/849** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **52/52** frontend state tests (`npm test`); 704 at v1.8.0 → 706 v1.8.1 → 752 v1.8.2 → 849 v1.9.0 |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser or network dependency for rendering/export; `ffmpeg.exe` is an **optional on-demand audio sidecar** (never bundled in the ZIP) |
-| Tag rule | `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+| Tag rule | `v1.8.2`, `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
 ---
 
-## v1.8.2 — release candidate 2026-12-12 (`feat/phase-b1-local-whisper`)
+## v1.9.0 — 2026-12-13 (`feat/phase-c-live-recorder`)
+
+Phase C (issue #7, ADR 0013): a dual-track **Live Meeting Audio Recorder**.
+`PyAudioWPatch` (pinned, zero runtime dependencies, `numpy` still excluded)
+captures the WASAPI microphone and the default-output loopback twin on a
+dedicated COM worker thread, at native channels/rates, with wall-clock silence
+padding against idle loopback stalls. Sessions are crash-safe under
+`data/recordings/`: 60-second per-track WAV segments, atomic `manifest.json`,
+header repair + orphan adoption, pause/resume with hardware release, disk
+guards, mic-silence detection, and bounded graceful finalize on window close.
+The explicit post-recording pipeline stitches each track (pure-Python WAV
+concat/downmix fallback when ffmpeg is absent), transcribes the microphone as
+`You` and the loopback as `Remote`/`Remote 1..N` (including keyless local
+`whisper_local`), skips silent tracks, merges chronologically into
+`Output/_Meetings/<YYYY-MM-DD_Title>/` with the `meeting_mom` preset, and offers
+an opt-in delete-after-success. The React **Live Recorder** tab adds the
+local-only privacy banner, device pickers, Test Audio, dual level meters
+(~7 Hz), crash-recovery banner, post-recording handoff and a persistent
+`REC`/`PAUSED` pill in the sidebar header. Artifact
+`dist/YTTranscript-v1.9.0-Portable-win64.zip` — 77,384,914 bytes,
+SHA-256 `d96b228e8596076be408918fd9ee66e94ed6ef332062fdcccc4a8860faf32305`; `_portaudiowpatch` present in `_internal/`, zero
+`numpy` and zero forbidden payload. Manual hardware QA pending before
+merge/tag.
+
+---
+
+## v1.8.2 — released 2026-12-12 (main `acbaadf`, tag `v1.8.2`)
 
 Phase B Slice B1 (issue #6): local offline `whisper.cpp` STT per ADR 0012 —
 pinned `b5907` sidecar variants (`cpu`/`blas`/`cuda12`/`cuda11`) installed on
@@ -28,7 +54,7 @@ Meetings & Media. **Slice B2 (NVIDIA NIM Riva gRPC) is Deferred / Out of
 Scope for v1.8.2** (ADR 0012 §7). Artifact
 `dist/YTTranscript-v1.8.2-Portable-win64.zip` — 77,200,410 bytes, SHA-256
 `d139cc38d5c729524867af7026de3fce01da73ed83705605a7db96f143a25c51`; zero
-Whisper payload in the ZIP. Manual clean-room smoke pending before merge/tag.
+Whisper payload in the ZIP. Merged to `main` as `acbaadf` and tagged `v1.8.2`.
 
 ---
 
@@ -130,9 +156,10 @@ GitHub milestone *v1.8.0 — Audio & Meeting Engine (Phase A)*; issues #2–#5.
   annotated tag `v1.8.0`.
 
 **Deferred to later milestones:** NVIDIA NIM Riva gRPC STT (Slice B2) →
-**Deferred** per ADR 0012 §7; Windows WASAPI loopback + mic dual-track live
-recorder → **v1.9.0 Phase C** (issue #7), the next milestone. Local
-whisper.cpp shipped as Phase B Slice B1 in **v1.8.2** (issue #6).
+**Deferred** per ADR 0012 §7. Local whisper.cpp shipped as Phase B Slice B1
+in **v1.8.2** (issue #6); the Windows WASAPI loopback + mic dual-track live
+recorder shipped as **v1.9.0 Phase C** (issue #7, ADR 0013) — hardware QA
+pending.
 
 ---
 

@@ -1,24 +1,36 @@
 /** @type {import('tailwindcss').Config} */
+
+/**
+ * Alpha-aware theme color: `rgb(var(--<token>-rgb) / <alpha-value>)`.
+ * The channel variables live in `src/index.css` for both themes, so
+ * utilities like `bg-accent/75`, `bg-ink/70` or `border-accent/40` are
+ * generated instead of being silently dropped.
+ */
+const token = (name) => `rgb(var(--${name}-rgb) / <alpha-value>)`;
+
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        app: "var(--bg-app)",
-        rail: "var(--bg-rail)",
-        surface: "var(--bg-surface)",
-        card: "var(--bg-card)",
-        input: "var(--bg-input)",
-        hover: "var(--bg-hover)",
-        ink: "var(--text-primary)",
-        secondary: "var(--text-secondary)",
-        muted: "var(--text-muted)",
-        accent: "var(--accent)",
-        "accent-hover": "var(--accent-hover)",
-        "accent-soft": "var(--accent-soft)",
-        success: "var(--success)",
-        warning: "var(--warning)",
-        danger: "var(--danger)",
+        app: token("bg-app"),
+        rail: token("bg-rail"),
+        surface: token("bg-surface"),
+        card: token("bg-card"),
+        input: token("bg-input"),
+        hover: token("bg-hover"),
+        ink: token("text-primary"),
+        secondary: token("text-secondary"),
+        muted: token("text-muted"),
+        accent: token("accent"),
+        "accent-hover": token("accent-hover"),
+        // Intentionally translucent: keep the per-theme base alpha (14% / 10%)
+        // and let modifiers scale it, e.g. bg-accent-soft/40.
+        "accent-soft":
+          "rgb(var(--accent-soft-rgb) / calc(<alpha-value> * var(--accent-soft-alpha)))",
+        success: token("success"),
+        warning: token("warning"),
+        danger: token("danger"),
       },
       borderColor: {
         subtle: "var(--border-subtle)",

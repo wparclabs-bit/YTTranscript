@@ -102,6 +102,16 @@ def create_window(bridge: UiBridge, url: str | None = None, html: str | None = N
         height=820,
     )
     bridge.set_window(window)
+
+    def on_closing() -> None:
+        # Graceful recorder finalize (flush segments + manifest) within the
+        # bounded wait owned by shutdown_recorder (ADR 0013 §7).
+        bridge.shutdown_recorder()
+
+    try:
+        window.events.closing += on_closing
+    except Exception:
+        pass
     return window
 
 

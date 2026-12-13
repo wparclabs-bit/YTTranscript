@@ -5,8 +5,11 @@ import {
   DEMO_PLAYLIST_VIDEOS,
   DOCUMENTS,
   LIBRARY_ITEMS,
+  MOCK_AUDIO_DEVICES,
   MOCK_FFMPEG_STATUS,
   MOCK_MEDIA_FILE,
+  MOCK_RECORDER_STATUS,
+  MOCK_RECORDING_SESSIONS,
   MOCK_STT_KEY_STATUSES,
   MOCK_STT_READINESS,
   MOCK_TRANSCRIPTS,
@@ -18,10 +21,14 @@ import type {
   AiConnectionPayload,
   AiProfile,
   AppUpdateResult,
+  AudioDevicesResponse,
+  AudioTestPayload,
   Bootstrap,
   Bridge,
   BundleExportResult,
+  CaptureMode,
   Config,
+  DeleteRecordingResult,
   DocumentResponse,
   Envelope,
   FfmpegStatus,
@@ -42,12 +49,23 @@ import type {
   NotionTokenResult,
   ObsidianExportResult,
   Preset,
+  RecoverRecordingResult,
+  RecorderDeviceRef,
+  RecorderLevelEvent,
+  RecorderStatus,
+  RecordingSessionSummary,
+  RecordingSessionsResponse,
+  ShutdownRecorderResult,
+  StartRecordingPayload,
   SttConnectionResult,
   SttKeyResult,
   SttKeyStatuses,
   SttProvider,
   SttReadinessMap,
+  TrackLevel,
   TranscriptItem,
+  TranscribeRecordingPayload,
+  TranscribeRecordingResult,
   WatchItem,
   WatchItemPayload,
   WatchlistPayload,
@@ -161,6 +179,13 @@ export class MockBridge implements Bridge {
   private sttReadiness: SttReadinessMap = clone(MOCK_STT_READINESS);
   private whisperStatus: WhisperStatusPayload = clone(MOCK_WHISPER_STATUS);
   private jobToken = 0;
+  private audioDevices: AudioDevicesResponse = clone(MOCK_AUDIO_DEVICES);
+  private recordingSessions: RecordingSessionSummary[] = clone(MOCK_RECORDING_SESSIONS);
+  private recorderStatus: RecorderStatus = clone(MOCK_RECORDER_STATUS);
+  private recorderTimer: number | null = null;
+  private recorderTickCount = 0;
+  private recorderTestDuration = 10;
+  private recorderTranscribingSession: string | null = null;
 
   subscribe(listener: (event: YtEvent) => void): () => void {
     this.listeners.add(listener);
@@ -200,10 +225,139 @@ export class MockBridge implements Bridge {
     this.emit("job_state", state as unknown as Record<string, unknown>);
   }
 
+  // -- Phase C mock recorder -------------------------------------------------
+  private deviceRef(index: number | null | undefined, mics: boolean): RecorderDeviceRef | null {
+    const pool = mics ? this.audioDevices.mics : this.audioDevices.loopbacks;
+    // Auto (null/omitted) resolves to the mock default device — the loopback
+    // twin of the active Windows output — not blindly to pool[0].
+    const defaultIndex = mics
+      ? this.audioDevices.default_mic_index
+      : this.audioDevices.default_loopback_index;
+    const device =
+      pool.find((item) => item.index === index) ??
+      (index == null
+        ? (pool.find((item) => item.index === defaultIndex) ??
+          pool.find((item) => item.is_default) ??
+          pool[0])
+        : pool[0]);
+    if (!device) return null;
+    return {
+      index: device.index,
+      name: device.name,
+      sample_rate: device.sample_rate,
+      channels: device.channels,
+    };
+  }
+
+  private recoverableSessions(): RecordingSessionSummary[] {
+    const active =
+      this.recorderStatus.state === "recording" || this.recorderStatus.state === "paused"
+        ? this.recorderStatus.session_id
+        : null;
+    return this.recordingSessions.filter(
+      (session) =>
+        (session.status === "recording" || session.status === "paused") &&
+        session.session_id !== active,
+    );
+  }
+
+  private emitRecorderState(): void {
+    this.recorderStatus.recoverable_sessions = this.recoverableSessions();
+    const { recoverable_sessions: _recoverable, ...compact } = this.recorderStatus;
+    this.emit("recorder_state", compact as unknown as Record<string, unknown>);
+  }
+
+  private mockLevel(kind: "mic" | "system"): TrackLevel {
+    const phase = this.recorderStatus.active_duration_sec * 1.9 + (kind === "mic" ? 0 : 1.7);
+    const base = kind === "mic" ? 0.16 : 0.22;
+    const peak = Math.min(0.96, base + Math.abs(Math.sin(phase)) * 0.24);
+    const rms = Math.max(0.01, peak * 0.46);
+    return {
+      rms: Number(rms.toFixed(4)),
+      peak: Number(peak.toFixed(4)),
+      dbfs: Number((20 * Math.log10(rms)).toFixed(2)),
+    };
+  }
+
+  private startRecorderTicker(): void {
+    if (this.recorderTimer !== null) return;
+    this.recorderTimer = window.setInterval(() => this.tickRecorder(), 150);
+  }
+
+  private stopRecorderTicker(): void {
+    if (this.recorderTimer === null) return;
+    window.clearInterval(this.recorderTimer);
+    this.recorderTimer = null;
+  }
+
+  private tickRecorder(): void {
+    const status = this.recorderStatus;
+    if (status.state !== "recording" && status.state !== "testing") return;
+    status.active_duration_sec = Number((status.active_duration_sec + 0.15).toFixed(2));
+    const hasMic = status.mode !== "system_only";
+    const hasSystem = status.mode !== "mic_only";
+    const mic = hasMic ? this.mockLevel("mic") : null;
+    const system = hasSystem ? this.mockLevel("system") : null;
+    status.levels = { mic, system };
+    const event: RecorderLevelEvent = {
+      state: status.state,
+      session_id: status.session_id,
+      active_duration_sec: status.active_duration_sec,
+      mic,
+      system,
+      mic_silent_warning: status.mic_silent_warning,
+    };
+    this.emit("recorder_level", event as unknown as Record<string, unknown>);
+    this.recorderTickCount += 1;
+    if (this.recorderTickCount % 7 === 0) this.emitRecorderState();
+    if (status.state === "testing" && status.active_duration_sec >= this.recorderTestDuration) {
+      this.stopRecorderTicker();
+      status.state = "idle";
+      status.session_id = null;
+      status.mode = null;
+      status.active_duration_sec = 0;
+      status.levels = { mic: null, system: null };
+      status.devices = { mic: null, system: null };
+      this.emitRecorderState();
+    }
+  }
+
+  private sessionFromRecorderStatus(): RecordingSessionSummary {
+    const status = this.recorderStatus;
+    const duration = Math.max(0.15, status.active_duration_sec);
+    return {
+      session_id: status.session_id ?? `rec_mock_${Date.now().toString(36)}`,
+      status: "completed",
+      mode: status.mode,
+      started_at: new Date(Date.now() - duration * 1000).toISOString(),
+      ended_at: new Date().toISOString(),
+      active_duration_sec: Number(duration.toFixed(1)),
+      segments: Math.max(1, Math.ceil(duration / 60)),
+      size_bytes: Math.round(duration * 96_000),
+      has_mic_signal: status.mode !== "system_only",
+      has_system_signal: status.mode !== "mic_only",
+      transcribed_at: null,
+      output_dir: null,
+      devices: {
+        mic: status.devices.mic,
+        system: status.devices.system,
+      },
+    };
+  }
+
+  private upsertSession(session: RecordingSessionSummary): void {
+    const index = this.recordingSessions.findIndex(
+      (item) => item.session_id === session.session_id,
+    );
+    if (index >= 0) this.recordingSessions[index] = session;
+    else this.recordingSessions.unshift(session);
+  }
+
   async get_bootstrap(): Promise<Envelope<Bootstrap>> {
     await delay(80);
+    this.recorderStatus.recoverable_sessions = this.recoverableSessions();
     return ok({
-      version: "1.8.2",
+      version: "1.9.0",
       ytdlp_version: this.ytdlpVersion,
       ffmpeg_status: clone(this.ffmpegStatus),
       stt_key_statuses: clone(this.sttKeyStatuses),
@@ -216,6 +370,8 @@ export class MockBridge implements Bridge {
       output_dir: "D:\\WingAI\\Projects\\YT-Transcript\\Output",
       watchlist: clone(this.watchlist),
       watchlist_new_count: this.watchlist.reduce((sum, item) => sum + item.new_videos.length, 0),
+      recorder_status: clone(this.recorderStatus),
+      recoverable_sessions: clone(this.recoverableSessions()),
     });
   }
 
@@ -917,24 +1073,24 @@ export class MockBridge implements Bridge {
       // browser audit default view stays clean.
       return ok({
         status: "update_available",
-        current_version: "1.8.2",
-        latest_version: "1.9.0",
-        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.9.0",
+        current_version: "1.9.0",
+        latest_version: "1.10.0",
+        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.10.0",
         release_notes_excerpt: "Mock release notes: next workflow milestone preview.",
         published_at: "2026-12-11T10:00:00Z",
         checked_at,
-        message: "Update available: v1.9.0",
+        message: "Update available: v1.10.0",
       });
     }
     return ok({
       status: "up_to_date",
-      current_version: "1.8.2",
-      latest_version: "1.8.2",
-      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.8.2",
+      current_version: "1.9.0",
+      latest_version: "1.9.0",
+      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.9.0",
       release_notes_excerpt: "",
       published_at: "2026-12-11T10:00:00Z",
       checked_at,
-      message: "You are up to date (v1.8.2).",
+      message: "You are up to date (v1.9.0).",
     });
   }
 
@@ -1524,6 +1680,368 @@ export class MockBridge implements Bridge {
     );
     this.emit("library_updated", { reason: "media" });
     this.activeJob = null;
+  }
+
+  // -- Phase C live recorder (mock parity with src/ui_bridge.py) -------------
+  async list_audio_devices(): Promise<Envelope<AudioDevicesResponse>> {
+    await delay(60);
+    return ok(clone(this.audioDevices));
+  }
+
+  async get_recorder_status(): Promise<Envelope<RecorderStatus>> {
+    await delay(30);
+    this.recorderStatus.recoverable_sessions = this.recoverableSessions();
+    return ok(clone(this.recorderStatus));
+  }
+
+  async start_recording(
+    payload: StartRecordingPayload,
+  ): Promise<Envelope<RecorderStatus>> {
+    if (["recording", "paused", "testing"].includes(this.recorderStatus.state)) {
+      return err("A recording is already active");
+    }
+    if (this.activeJob === "media" || this.activeJob === "recorder") {
+      return err(
+        "A transcription job is running. Wait for it to finish before recording.",
+      );
+    }
+    const mode: CaptureMode =
+      payload?.mode === "mic_only" || payload?.mode === "system_only"
+        ? payload.mode
+        : "dual";
+    const mic = mode === "system_only"
+      ? null
+      : this.deviceRef(payload?.mic_device_index, true);
+    const system = mode === "mic_only"
+      ? null
+      : this.deviceRef(payload?.loopback_device_index, false);
+    if (mode !== "system_only" && !mic) return err("No microphone was found");
+    if (mode !== "mic_only" && !system) {
+      return err("No system audio loopback was found");
+    }
+    this.recorderStatus = {
+      ...clone(MOCK_RECORDER_STATUS),
+      state: "recording",
+      session_id: `rec_mock_${Date.now().toString(36)}`,
+      mode,
+      active_duration_sec: 0,
+      devices: { mic, system },
+      worker_alive: true,
+      manifest_status: "recording",
+      recoverable_sessions: this.recoverableSessions(),
+    };
+    this.recorderTickCount = 0;
+    this.log("OK", "recorder", "Recording started");
+    this.startRecorderTicker();
+    this.emitRecorderState();
+    return ok(clone(this.recorderStatus));
+  }
+
+  async pause_recording(): Promise<Envelope<RecorderStatus>> {
+    if (this.recorderStatus.state !== "recording") {
+      return err("No active recording to pause");
+    }
+    this.recorderStatus.state = "paused";
+    this.recorderStatus.levels = { mic: null, system: null };
+    this.log("OK", "recorder", "Recording paused");
+    this.emitRecorderState();
+    return ok(clone(this.recorderStatus));
+  }
+
+  async resume_recording(): Promise<Envelope<RecorderStatus>> {
+    if (this.recorderStatus.state !== "paused") {
+      return err("No paused recording to resume");
+    }
+    this.recorderStatus.state = "recording";
+    this.log("OK", "recorder", "Recording resumed");
+    this.startRecorderTicker();
+    this.emitRecorderState();
+    return ok(clone(this.recorderStatus));
+  }
+
+  async stop_recording(): Promise<Envelope<RecorderStatus>> {
+    if (!["recording", "paused"].includes(this.recorderStatus.state)) {
+      return err("No active recording to stop");
+    }
+    this.stopRecorderTicker();
+    this.recorderStatus.state = "stopped";
+    this.recorderStatus.manifest_status = "completed";
+    this.recorderStatus.levels = { mic: null, system: null };
+    this.recorderStatus.segments = Math.max(
+      1,
+      Math.ceil(this.recorderStatus.active_duration_sec / 60),
+    );
+    this.upsertSession(this.sessionFromRecorderStatus());
+    this.recorderStatus.recoverable_sessions = this.recoverableSessions();
+    this.log(
+      "OK",
+      "recorder",
+      `Recording stopped (${Math.round(this.recorderStatus.active_duration_sec)}s); ` +
+        "transcription was not started automatically.",
+    );
+    this.emitRecorderState();
+    return ok(clone(this.recorderStatus));
+  }
+
+  async start_audio_test(
+    payload: AudioTestPayload,
+  ): Promise<Envelope<RecorderStatus>> {
+    if (["recording", "paused", "testing"].includes(this.recorderStatus.state)) {
+      return err("Finish the current recording or audio test first");
+    }
+    const mode: CaptureMode =
+      payload?.mode === "mic_only" || payload?.mode === "system_only"
+        ? payload.mode
+        : "dual";
+    const mic = mode === "system_only"
+      ? null
+      : this.deviceRef(payload?.mic_device_index, true);
+    const system = mode === "mic_only"
+      ? null
+      : this.deviceRef(payload?.loopback_device_index, false);
+    if (mode !== "system_only" && !mic) return err("No microphone was found");
+    if (mode !== "mic_only" && !system) {
+      return err("No system audio loopback was found");
+    }
+    this.recorderTestDuration = Math.max(
+      1,
+      Math.min(30, Number(payload?.duration_sec) || 10),
+    );
+    this.recorderStatus = {
+      ...clone(MOCK_RECORDER_STATUS),
+      state: "testing",
+      mode,
+      active_duration_sec: 0,
+      devices: { mic, system },
+      worker_alive: true,
+      recoverable_sessions: this.recoverableSessions(),
+    };
+    this.recorderTickCount = 0;
+    this.log("INFO", "recorder", `Audio test started (${this.recorderTestDuration}s).`);
+    this.startRecorderTicker();
+    this.emitRecorderState();
+    return ok(clone(this.recorderStatus));
+  }
+
+  async stop_audio_test(): Promise<Envelope<RecorderStatus>> {
+    if (this.recorderStatus.state !== "testing") {
+      return err("No audio test is running");
+    }
+    this.stopRecorderTicker();
+    this.recorderStatus = {
+      ...this.recorderStatus,
+      state: "idle",
+      session_id: null,
+      mode: null,
+      active_duration_sec: 0,
+      levels: { mic: null, system: null },
+      devices: { mic: null, system: null },
+      manifest_status: null,
+    };
+    this.emitRecorderState();
+    return ok(clone(this.recorderStatus));
+  }
+
+  async list_recording_sessions(): Promise<Envelope<RecordingSessionsResponse>> {
+    await delay(40);
+    return ok({ sessions: clone(this.recordingSessions) });
+  }
+
+  async recover_recording_session(
+    sessionId: string,
+  ): Promise<Envelope<RecoverRecordingResult>> {
+    const id = String(sessionId ?? "").trim();
+    if (!id) return err("session_id is required");
+    if (
+      this.recorderStatus.session_id === id &&
+      ["recording", "paused"].includes(this.recorderStatus.state)
+    ) {
+      return err("Stop the active recording before recovering it.");
+    }
+    if (this.recorderTranscribingSession === id) {
+      return err(
+        "This recording is being transcribed; wait for the job to finish before recovering it.",
+      );
+    }
+    const session = this.recordingSessions.find((item) => item.session_id === id);
+    if (!session) return err(`Recording session not found: ${id}`);
+    if (session.status !== "recording" && session.status !== "paused") {
+      return err(`Recording session ${id} is not a recoverable crash session.`);
+    }
+    session.status = "recovered";
+    session.ended_at = new Date().toISOString();
+    this.recorderStatus.recoverable_sessions = this.recoverableSessions();
+    this.log("OK", "recorder", `Recovered recording session ${id}`);
+    return ok({
+      session: clone(session),
+      recoverable_sessions: clone(this.recoverableSessions()),
+    });
+  }
+
+  async delete_recording_session(
+    sessionId: string,
+  ): Promise<Envelope<DeleteRecordingResult>> {
+    const id = String(sessionId ?? "").trim();
+    if (!id) return err("session_id is required");
+    if (
+      this.recorderStatus.session_id === id &&
+      ["recording", "paused"].includes(this.recorderStatus.state)
+    ) {
+      return err("Stop the active recording before deleting it.");
+    }
+    if (this.recorderTranscribingSession === id) {
+      return err(
+        "This recording is being transcribed; wait for the job to finish before deleting it.",
+      );
+    }
+    const index = this.recordingSessions.findIndex((item) => item.session_id === id);
+    if (index < 0) return err(`Recording session not found: ${id}`);
+    this.recordingSessions.splice(index, 1);
+    this.recorderStatus.recoverable_sessions = this.recoverableSessions();
+    this.log("OK", "recorder", `Deleted recording session ${id}`);
+    return ok({ deleted: true, session_id: id });
+  }
+
+  async transcribe_recording_session(
+    payload: TranscribeRecordingPayload,
+  ): Promise<Envelope<TranscribeRecordingResult>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    const session = this.recordingSessions.find(
+      (item) => item.session_id === payload?.session_id,
+    );
+    if (!session) return err(`Recording session not found: ${payload?.session_id}`);
+    if (session.status === "recording" || session.status === "paused") {
+      return err("Stop the recording before transcribing it.");
+    }
+    const title = (payload.title || `Live Meeting ${session.session_id}`).trim();
+    const day = (session.started_at ?? "2026-12-12").slice(0, 10);
+    const outputDir =
+      `D:\\WingAI\\Projects\\YT-Transcript\\Output\\_Meetings\\${day}_${title}`;
+    const autoSummarize = payload.auto_summarize !== false;
+    const deleteAfter = payload.delete_recording_after === true;
+    const presetId = payload.preset_id || "meeting_mom";
+    this.activeJob = "media";
+    this.cancelled = false;
+    this.paused = false;
+    this.recorderTranscribingSession = session.session_id;
+    const token = ++this.jobToken;
+    this.log(
+      "STT",
+      "recorder",
+      `Live recording transcription: ${title} (${
+        autoSummarize ? "transcribe + summarize" : "transcribe only"
+      }).`,
+    );
+    void this.runRecorderTranscription(
+      token, session, title, outputDir, autoSummarize, deleteAfter);
+    return ok({
+      started: true,
+      session_id: session.session_id,
+      title,
+      preset_id: presetId,
+      auto_summarize: autoSummarize,
+      delete_recording_after: deleteAfter,
+    });
+  }
+
+  private finishRecorderTranscription(): void {
+    this.recorderTranscribingSession = null;
+    this.activeJob = null;
+    this.recorderStatus.recoverable_sessions = this.recoverableSessions();
+  }
+
+  private async runRecorderTranscription(
+    token: number,
+    session: RecordingSessionSummary,
+    title: string,
+    outputDir: string,
+    autoSummarize: boolean,
+    deleteAfter: boolean,
+  ): Promise<void> {
+    const steps: Array<[string, string, number, string, string]> = [
+      ["transcribing", "Transcribing audio", 0.3, "Transcribing the microphone and system tracks…", "STT"],
+      ["saving_transcript", "Saving transcript", 0.56, "Transcript saved with You / Remote labels.", "INFO"],
+      ...(autoSummarize
+        ? ([
+            ["summarizing", "Summarizing", 0.78, "Minutes of Meeting (MoM) summary written.", "AI"],
+            ["exporting_pdf", "Exporting", 0.92, "Building the PDF export.", "AI"],
+          ] as Array<[string, string, number, string, string]>)
+        : []),
+      ["done", "Done", 1, "Library updated.", "OK"],
+    ];
+    for (const [stage, label, progress, message, level] of steps) {
+      if (token !== this.jobToken) return;
+      if (this.cancelled) {
+        this.jobState({
+          job: "recorder",
+          status: "cancelled",
+          stage: "cancelled",
+          stage_label: "Cancelled",
+          total: 1,
+          current_title: title,
+          counts: { success: 0, skipped: 0, failed: 0, cancelled: 1 },
+        });
+        this.log("WARN", "recorder", "Recording transcription cancelled; audio kept.");
+        this.finishRecorderTranscription();
+        return;
+      }
+      this.jobState({
+        job: "recorder",
+        status: stage === "done" ? "done" : "running",
+        total: 1,
+        active_index: stage === "done" ? 1 : 0,
+        current_title: title,
+        stage,
+        stage_label: label,
+        progress,
+        counts: {
+          success: stage === "done" ? 1 : 0,
+          skipped: 0,
+          failed: 0,
+          cancelled: 0,
+        },
+        ...(stage === "done"
+          ? {
+              result_dir: outputDir,
+              result_path: `${outputDir}\\Transcript\\${title}.md`,
+            }
+          : {}),
+      });
+      this.log(level, "recorder", message);
+      await delay(650);
+    }
+    session.transcribed_at = new Date().toISOString();
+    session.output_dir = outputDir;
+    if (deleteAfter) {
+      this.recordingSessions = this.recordingSessions.filter(
+        (item) => item.session_id !== session.session_id,
+      );
+    }
+    this.emit("library_updated", { reason: "recorder" });
+    this.log("OK", "recorder", `Live recording complete: ${title}.`);
+    this.finishRecorderTranscription();
+  }
+
+  async shutdown_recorder(): Promise<Envelope<ShutdownRecorderResult>> {
+    this.stopRecorderTicker();
+    if (["recording", "paused"].includes(this.recorderStatus.state)) {
+      this.recorderStatus.state = "stopped";
+      this.recorderStatus.manifest_status = "completed";
+      this.recorderStatus.levels = { mic: null, system: null };
+      this.upsertSession(this.sessionFromRecorderStatus());
+    } else if (this.recorderStatus.state === "testing") {
+      this.recorderStatus = {
+        ...this.recorderStatus,
+        state: "idle",
+        session_id: null,
+        mode: null,
+        active_duration_sec: 0,
+        levels: { mic: null, system: null },
+        devices: { mic: null, system: null },
+      };
+    }
+    this.recorderStatus.recoverable_sessions = this.recoverableSessions();
+    return ok({ stopped: true, status: clone(this.recorderStatus) });
   }
 
   async set_stt_api_key(provider: SttProvider, apiKey: string): Promise<Envelope<SttKeyResult>> {

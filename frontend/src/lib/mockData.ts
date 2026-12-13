@@ -1,4 +1,19 @@
-import type { Config, FfmpegStatus, LibraryItem, MediaFileInfo, Preset, SttKeyStatuses, SttReadinessMap, TranscriptItem, WatchItem, WatchVideo, WhisperStatusPayload } from "./types";
+import type {
+  AudioDevicesResponse,
+  Config,
+  FfmpegStatus,
+  LibraryItem,
+  MediaFileInfo,
+  Preset,
+  RecorderStatus,
+  RecordingSessionSummary,
+  SttKeyStatuses,
+  SttReadinessMap,
+  TranscriptItem,
+  WatchItem,
+  WatchVideo,
+  WhisperStatusPayload,
+} from "./types";
 
 /** Demo-mode audio engine: installed so the Settings card renders its happy path. */
 export const MOCK_FFMPEG_STATUS: FfmpegStatus = {
@@ -97,6 +112,136 @@ export const MOCK_MEDIA_FILE: MediaFileInfo = {
   ext: ".mp4",
   size_bytes: 184_320_000,
   title: "2026 12 12 Weekly Sync",
+};
+
+/** Phase C demo devices: a WASAPI mic and the default output's loopback twin. */
+export const MOCK_AUDIO_DEVICES: AudioDevicesResponse = {
+  available: true,
+  error: null,
+  mics: [
+    {
+      index: 20,
+      name: "Microphone (Anker PowerConf C200)",
+      host_api: "Windows WASAPI",
+      sample_rate: 48000,
+      channels: 2,
+      max_output_channels: 0,
+      is_loopback: false,
+      is_default: true,
+    },
+    {
+      index: 21,
+      name: "Headset Microphone (Jabra Evolve2 65)",
+      host_api: "Windows WASAPI",
+      sample_rate: 16000,
+      channels: 1,
+      max_output_channels: 0,
+      is_loopback: false,
+      is_default: false,
+    },
+  ],
+  loopbacks: [
+    {
+      index: 25,
+      name: "FxSound Speakers (FxSound Audio Enhancer) [Loopback]",
+      host_api: "Windows WASAPI",
+      sample_rate: 48000,
+      channels: 2,
+      max_output_channels: 0,
+      is_loopback: true,
+      is_default: true,
+    },
+    {
+      index: 22,
+      name: "Headphone (Realtek(R) Audio) [Loopback]",
+      host_api: "Windows WASAPI",
+      sample_rate: 48000,
+      channels: 6,
+      max_output_channels: 0,
+      is_loopback: true,
+      is_default: false,
+    },
+  ],
+  default_mic_index: 20,
+  default_loopback_index: 25,
+};
+
+/** Phase C demo sessions: one crashed recording + one transcribed meeting. */
+export const MOCK_RECORDING_SESSIONS: RecordingSessionSummary[] = [
+  {
+    session_id: "rec_20261212_090000_weekly",
+    status: "completed",
+    mode: "dual",
+    started_at: "2026-12-12T09:00:00+00:00",
+    ended_at: "2026-12-12T09:38:00+00:00",
+    active_duration_sec: 2280,
+    segments: 38,
+    size_bytes: 218_400_000,
+    has_mic_signal: true,
+    has_system_signal: true,
+    transcribed_at: "2026-12-12T09:42:00+00:00",
+    output_dir: "D:\\WingAI\\Projects\\YT-Transcript\\Output\\_Meetings\\2026-12-12_Weekly Sync",
+    devices: {
+      mic: { index: 20, name: "Microphone (Anker PowerConf C200)", sample_rate: 48000, channels: 2 },
+      system: { index: 25, name: "FxSound Speakers [Loopback]", sample_rate: 48000, channels: 2 },
+    },
+  },
+  {
+    session_id: "rec_20261211_140000_crashed",
+    status: "recording",
+    mode: "dual",
+    started_at: "2026-12-11T14:00:00+00:00",
+    ended_at: null,
+    active_duration_sec: 128.4,
+    segments: 2,
+    size_bytes: 12_300_000,
+    has_mic_signal: true,
+    has_system_signal: true,
+    transcribed_at: null,
+    output_dir: null,
+    devices: {
+      mic: { index: 20, name: "Microphone (Anker PowerConf C200)", sample_rate: 48000, channels: 2 },
+      system: { index: 25, name: "FxSound Speakers [Loopback]", sample_rate: 48000, channels: 2 },
+    },
+  },
+  {
+    session_id: "rec_20261210_160000_standup",
+    status: "completed",
+    mode: "mic_only",
+    started_at: "2026-12-10T16:00:00+00:00",
+    ended_at: "2026-12-10T16:12:00+00:00",
+    active_duration_sec: 720,
+    segments: 12,
+    size_bytes: 34_560_000,
+    has_mic_signal: true,
+    has_system_signal: false,
+    transcribed_at: null,
+    output_dir: null,
+    devices: {
+      mic: { index: 21, name: "Headset Microphone (Jabra Evolve2 65)", sample_rate: 16000, channels: 1 },
+      system: null,
+    },
+  },
+];
+
+export const MOCK_RECORDER_STATUS: RecorderStatus = {
+  state: "idle",
+  session_id: null,
+  mode: null,
+  active_duration_sec: 0,
+  levels: { mic: null, system: null },
+  devices: { mic: null, system: null },
+  tracks: {},
+  mic_silent_warning: false,
+  disk_warning: false,
+  disk_free_bytes: 42 * 1024 ** 3,
+  error: null,
+  backend_available: true,
+  worker_alive: false,
+  manifest_status: null,
+  segments: 0,
+  warnings: [],
+  recoverable_sessions: [MOCK_RECORDING_SESSIONS[1]],
 };
 
 export const DEFAULT_CONFIG: Config = {

@@ -288,6 +288,158 @@ export type MediaJobResult = {
   document_dir: string;
 };
 
+/** Phase C (ADR 0013): live WASAPI recorder types. */
+export type RecorderState =
+  | "idle"
+  | "recording"
+  | "paused"
+  | "testing"
+  | "stopped"
+  | "error"
+  | "unknown";
+
+export type CaptureMode = "dual" | "mic_only" | "system_only";
+
+/** Device metadata from the device picker (ADR 0013 §3). */
+export type AudioDeviceInfo = {
+  index: number;
+  name: string;
+  host_api: string;
+  sample_rate: number;
+  channels: number;
+  max_output_channels: number;
+  is_loopback: boolean;
+  is_default: boolean;
+};
+
+export type AudioDevicesResponse = {
+  available: boolean;
+  error: string | null;
+  mics: AudioDeviceInfo[];
+  loopbacks: AudioDeviceInfo[];
+  default_mic_index: number | null;
+  default_loopback_index: number | null;
+};
+
+/** Device reference stored inside a session manifest (no host/loopback flags). */
+export type RecorderDeviceRef = {
+  index: number;
+  name: string;
+  sample_rate: number;
+  channels: number;
+};
+
+/** Normalized RMS/peak/dBFS for one track. */
+export type TrackLevel = {
+  rms: number;
+  peak: number;
+  dbfs: number;
+};
+
+/** Dedicated ~7 Hz meter event — never routed through the log buffer. */
+export type RecorderLevelEvent = {
+  state: RecorderState | string;
+  session_id: string | null;
+  active_duration_sec: number;
+  mic: TrackLevel | null;
+  system: TrackLevel | null;
+  mic_silent_warning: boolean;
+};
+
+export type RecorderTrackStatus = {
+  device_index: number;
+  format: string;
+  channels: number;
+  sample_rate: number;
+  frames_written: number;
+};
+
+/** One local recording session summary (bridge contract). */
+export type RecordingSessionSummary = {
+  session_id: string;
+  status: string;
+  mode: CaptureMode | null;
+  started_at: string | null;
+  ended_at: string | null;
+  active_duration_sec: number;
+  segments: number;
+  size_bytes: number;
+  has_mic_signal: boolean;
+  has_system_signal: boolean;
+  transcribed_at: string | null;
+  output_dir: string | null;
+  devices: Record<string, RecorderDeviceRef | null>;
+};
+
+/** Full recorder status snapshot (bridge `get_recorder_status`). */
+export type RecorderStatus = {
+  state: RecorderState;
+  session_id: string | null;
+  mode: CaptureMode | null;
+  active_duration_sec: number;
+  levels: { mic: TrackLevel | null; system: TrackLevel | null };
+  devices: { mic: RecorderDeviceRef | null; system: RecorderDeviceRef | null };
+  tracks: Partial<Record<"mic" | "system", RecorderTrackStatus>>;
+  mic_silent_warning: boolean;
+  disk_warning: boolean;
+  disk_free_bytes: number | null;
+  error: string | null;
+  backend_available: boolean;
+  worker_alive: boolean;
+  manifest_status: string | null;
+  segments: number;
+  warnings: string[];
+  recoverable_sessions: RecordingSessionSummary[];
+};
+
+export type StartRecordingPayload = {
+  mode: CaptureMode;
+  mic_device_index?: number | null;
+  loopback_device_index?: number | null;
+};
+
+export type AudioTestPayload = StartRecordingPayload & {
+  duration_sec?: number;
+};
+
+export type TranscribeRecordingPayload = {
+  session_id: string;
+  title?: string;
+  participants?: string;
+  preset_id?: string;
+  auto_summarize?: boolean;
+  delete_recording_after?: boolean;
+  local_speaker?: string;
+};
+
+export type RecordingSessionsResponse = {
+  sessions: RecordingSessionSummary[];
+};
+
+export type RecoverRecordingResult = {
+  session: RecordingSessionSummary;
+  recoverable_sessions: RecordingSessionSummary[];
+};
+
+export type DeleteRecordingResult = {
+  deleted: boolean;
+  session_id: string;
+};
+
+export type TranscribeRecordingResult = {
+  started: boolean;
+  session_id: string;
+  title: string;
+  preset_id: string;
+  auto_summarize: boolean;
+  delete_recording_after: boolean;
+};
+
+export type ShutdownRecorderResult = {
+  stopped: boolean;
+  status?: RecorderStatus;
+};
+
 export type Preset = {
   id: string;
   name: string;
@@ -331,6 +483,9 @@ export type Bootstrap = {
   output_dir: string;
   watchlist?: WatchItem[];
   watchlist_new_count?: number;
+  /** Phase C: live recorder snapshot + crash-recovery banner. */
+  recorder_status?: RecorderStatus;
+  recoverable_sessions?: RecordingSessionSummary[];
 };
 
 /** One unseen video discovered on a watched source (metadata only). */
@@ -652,6 +807,26 @@ export type Bridge = {
   /** Native OS file picker (PyWebView OPEN_DIALOG); null when cancelled. */
   pick_media_file(): Promise<Envelope<MediaFileInfo | null>>;
   start_media_job(payload: MediaJobPayload): Promise<Envelope<MediaJobResult>>;
+  /** Phase C (ADR 0013): live recorder bridge surface. */
+  list_audio_devices(): Promise<Envelope<AudioDevicesResponse>>;
+  get_recorder_status(): Promise<Envelope<RecorderStatus>>;
+  start_recording(payload: StartRecordingPayload): Promise<Envelope<RecorderStatus>>;
+  pause_recording(): Promise<Envelope<RecorderStatus>>;
+  resume_recording(): Promise<Envelope<RecorderStatus>>;
+  stop_recording(): Promise<Envelope<RecorderStatus>>;
+  start_audio_test(payload: AudioTestPayload): Promise<Envelope<RecorderStatus>>;
+  stop_audio_test(): Promise<Envelope<RecorderStatus>>;
+  list_recording_sessions(): Promise<Envelope<RecordingSessionsResponse>>;
+  recover_recording_session(
+    sessionId: string,
+  ): Promise<Envelope<RecoverRecordingResult>>;
+  delete_recording_session(
+    sessionId: string,
+  ): Promise<Envelope<DeleteRecordingResult>>;
+  transcribe_recording_session(
+    payload: TranscribeRecordingPayload,
+  ): Promise<Envelope<TranscribeRecordingResult>>;
+  shutdown_recorder(): Promise<Envelope<ShutdownRecorderResult>>;
   set_stt_api_key(provider: SttProvider, apiKey: string): Promise<Envelope<SttKeyResult>>;
   clear_stt_api_key(provider: SttProvider): Promise<Envelope<SttKeyResult>>;
   test_stt_connection(
@@ -679,3 +854,4 @@ export type Bridge = {
 
 export type ViewId = "batch" | "pipeline" | "document" | "manual" | "watchlist" | "meetings";
 export type SettingsSection = "ai" | "transcription" | "presets" | "engine" | "exports";
+export type MeetingsTab = "import" | "live";

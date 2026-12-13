@@ -49,6 +49,14 @@ const MEDIA_STAGES = [
   { key: "exporting_pdf", label: "Export" },
 ];
 
+/** A live recording is already captured; there is no extraction phase. */
+const RECORDER_STAGES = [
+  { key: "transcribing", label: "Transcribe" },
+  { key: "saving_transcript", label: "Save Transcript" },
+  { key: "summarizing", label: "AI Summarize" },
+  { key: "exporting_pdf", label: "Export" },
+];
+
 /**
  * Backend `stage` values (`src/ui_bridge.py`) mapped to stepper positions.
  *
@@ -93,6 +101,17 @@ const MEDIA_STAGE_INDEX: Record<string, number> = {
   exporting_html: 4,
   exporting_bundle: 4,
   done: 3,
+  error: 0,
+};
+
+const RECORDER_STAGE_INDEX: Record<string, number> = {
+  transcribing: 0,
+  saving_transcript: 1,
+  summarizing: 2,
+  exporting_pdf: 3,
+  exporting_html: 3,
+  exporting_bundle: 3,
+  done: 2,
   error: 0,
 };
 
@@ -153,12 +172,25 @@ export function LivePipeline({
   }
 
   const isSummary = job.job === "summary";
-  const isMedia = job.job === "media";
+  const isRecorder = job.job === "recorder";
+  const isMedia = job.job === "media" || isRecorder;
   const isUpdate = job.job === "update";
-  const stages = isMedia ? MEDIA_STAGES : isSummary ? SUMMARY_STAGES : DOWNLOAD_STAGES;
+  const stages = isRecorder
+    ? RECORDER_STAGES
+    : isMedia
+      ? MEDIA_STAGES
+      : isSummary
+        ? SUMMARY_STAGES
+        : DOWNLOAD_STAGES;
   const current = stageIndex(
     job,
-    isMedia ? MEDIA_STAGE_INDEX : isSummary ? SUMMARY_STAGE_INDEX : DOWNLOAD_STAGE_INDEX,
+    isRecorder
+      ? RECORDER_STAGE_INDEX
+      : isMedia
+        ? MEDIA_STAGE_INDEX
+        : isSummary
+          ? SUMMARY_STAGE_INDEX
+          : DOWNLOAD_STAGE_INDEX,
     stages.length,
   );
   const running = ["running", "paused", "cancelling"].includes(job.status);
@@ -178,11 +210,13 @@ export function LivePipeline({
             <Badge tone={isUpdate ? "warning" : "accent"}>
               {isUpdate
                 ? "yt-dlp update"
-                : isMedia
-                  ? "Meeting & media"
-                  : isSummary
-                    ? "Summary batch"
-                    : "Download batch"}
+                : isRecorder
+                  ? "Live recording"
+                  : isMedia
+                    ? "Meeting & media"
+                    : isSummary
+                      ? "Summary batch"
+                      : "Download batch"}
             </Badge>
             <Badge tone={job.paused ? "warning" : finished ? "success" : "muted"}>
               {job.paused ? "Paused" : job.status}
@@ -194,7 +228,11 @@ export function LivePipeline({
           <div className="mt-1 text-[12px] text-muted">
             {job.total ? `${job.active_index} / ${job.total} items` : job.stage_label}
             {job.job === "download" ? " · sequential · native captions" : ""}
-            {isMedia ? " · speaker-labelled transcript" : ""}
+            {isRecorder
+              ? " · local recording"
+              : isMedia
+                ? " · speaker-labelled transcript"
+                : ""}
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -218,14 +256,16 @@ export function LivePipeline({
             </Button>
           ) : null}
           {finished ? (
-            <Button
-              size="sm"
-              variant={canOpenResult ? "secondary" : "primary"}
-              icon={<Play className="h-3.5 w-3.5" />}
-              onClick={onNewBatch}
-            >
-              New Batch
-            </Button>
+            isRecorder ? null : (
+              <Button
+                size="sm"
+                variant={canOpenResult ? "secondary" : "primary"}
+                icon={<Play className="h-3.5 w-3.5" />}
+                onClick={onNewBatch}
+              >
+                New Batch
+              </Button>
+            )
           ) : null}
           {canOpenResult ? (
             <Button

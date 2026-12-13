@@ -10,6 +10,8 @@ import type {
   JobState,
   LibraryItem,
   LogEvent,
+  MeetingsTab,
+  RecorderStatus,
   SettingsSection,
   SttReadinessMap,
   ViewId,
@@ -68,6 +70,9 @@ export default function App() {
   const [appUpdate, setAppUpdate] = useState<AppUpdateResult | null>(null);
   const [locallyDismissedUpdate, setLocallyDismissedUpdate] = useState("");
   const [watchlistNewCount, setWatchlistNewCount] = useState(0);
+  const [meetingsTab, setMeetingsTab] = useState<MeetingsTab>("import");
+  const [recorderStatus, setRecorderStatus] = useState<RecorderStatus | null>(null);
+  const [recoverableCount, setRecoverableCount] = useState(0);
 
   const toastTimer = useRef<number | undefined>(undefined);
   const queryRef = useRef(query);
@@ -118,6 +123,8 @@ export default function App() {
       if (cancelled) return;
       if (boot.ok && boot.data) {
         setBootstrap(boot.data);
+        setRecorderStatus(boot.data.recorder_status ?? null);
+        setRecoverableCount(boot.data.recoverable_sessions?.length ?? 0);
         setWatchlistNewCount(
           boot.data.watchlist_new_count ??
             (boot.data.watchlist ?? []).reduce((sum, item) => sum + item.new_videos.length, 0),
@@ -171,6 +178,22 @@ export default function App() {
         const payload = event.payload as unknown as LogEvent;
         setLogs((current) => [...current, payload].slice(-600));
         if (!logsExpandedRef.current) setUnread((value) => value + 1);
+      } else if (event.type === "recorder_state") {
+        const payload = event.payload as unknown as RecorderStatus;
+        setRecorderStatus(payload);
+        if (!["recording", "paused", "testing"].includes(payload.state)) {
+          // Transitions out of a live session are the only place the recovery
+          // banner can change; never scan the disk on the 1 Hz heartbeat.
+          void bridge.get_recorder_status().then((result) => {
+            if (result.ok && result.data) {
+              setRecorderStatus(result.data);
+              setRecoverableCount(result.data.recoverable_sessions.length);
+            }
+          });
+        }
+      } else if (event.type === "recorder_level") {
+        // Meter events stay inside LiveRecorderPanel. Routing them through App
+        // state would re-render the whole workspace at ~7 Hz.
       } else if (event.type === "library_updated") {
         void loadLibrary();
       } else if (event.type === "watchlist_updated") {
@@ -237,6 +260,9 @@ export default function App() {
     } else if (demo === "watchlist") {
       setView("watchlist");
     } else if (demo === "meetings") {
+      setView("meetings");
+    } else if (demo === "recorder") {
+      setMeetingsTab("live");
       setView("meetings");
     } else if (demo === "meetingdoc") {
       setSelectedId("path-weekly-sync");
@@ -371,6 +397,12 @@ export default function App() {
         thumbnails={thumbnails}
         appUpdateVersion={showUpdatePill ? appUpdate?.latest_version : null}
         watchlistNewCount={watchlistNewCount}
+        recorderStatus={recorderStatus}
+        recoverableCount={recoverableCount}
+        onOpenRecorder={() => {
+          setMeetingsTab("live");
+          setView("meetings");
+        }}
         onWatchlist={() => setView("watchlist")}
         onOpenAppUpdate={() => {
           setSettingsSection("engine");
@@ -485,6 +517,11 @@ export default function App() {
               <MeetingsMedia
                 bootstrap={bootstrap}
                 job={job}
+                tab={meetingsTab}
+                onTabChange={setMeetingsTab}
+                recorderStatus={recorderStatus}
+                onRecorderStatus={setRecorderStatus}
+                onRecoverableChange={setRecoverableCount}
                 onJobStarted={() => {
                   setLogs([]);
                   setView("pipeline");
@@ -610,7 +647,11 @@ export default function App() {
         <div className="toast-enter fixed bottom-5 left-5 z-[60] flex max-w-[440px] flex-wrap items-center gap-3 rounded-xl border border-subtle bg-surface px-4 py-3 shadow-lg">
           <div className="min-w-0">
             <div className="text-[12.5px] font-semibold text-ink">
-              {completedJob.job === "summary" ? "Summary finished" : "Batch finished"}
+              {completedJob.job === "recorder"
+                ? "Recording transcribed"
+                : completedJob.job === "summary"
+                  ? "Summary finished"
+                  : "Batch finished"}
             </div>
             <div className="mt-0.5 max-w-[250px] truncate text-[11px] text-muted">
               {completedJob.result_dir ?? "Results are ready in the output folder"}

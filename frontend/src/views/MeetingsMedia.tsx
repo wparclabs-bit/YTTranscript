@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   FileAudio,
   Mic,
+  Radio,
   Sparkles,
   Wrench,
   X,
@@ -15,15 +16,23 @@ import type {
   JobState,
   MediaFileInfo,
   MediaMode,
+  MeetingsTab,
+  RecorderStatus,
   SettingsSection,
   SttKeyStatus,
 } from "../lib/types";
 import { Badge, Button, IconButton, SectionHeading, Toggle, inputClass } from "../components/ui";
 import { firstMissingReason, readinessItems } from "./settingsWhisperLocal";
+import { LiveRecorderPanel } from "./LiveRecorderPanel";
 
 type MeetingsMediaProps = {
   bootstrap: Bootstrap;
   job: JobState | null;
+  tab: MeetingsTab;
+  onTabChange: (tab: MeetingsTab) => void;
+  recorderStatus: RecorderStatus | null;
+  onRecorderStatus: (status: RecorderStatus) => void;
+  onRecoverableChange?: (count: number) => void;
   onJobStarted: () => void;
   onOpenSettings: (section: SettingsSection) => void;
   onToast: (message: string) => void;
@@ -65,6 +74,11 @@ function sttBadge(status: SttKeyStatus | undefined) {
 export function MeetingsMedia({
   bootstrap,
   job,
+  tab,
+  onTabChange,
+  recorderStatus,
+  onRecorderStatus,
+  onRecoverableChange,
   onJobStarted,
   onOpenSettings,
   onToast,
@@ -180,36 +194,96 @@ export function MeetingsMedia({
   );
 
   return (
-    <div className="mx-auto w-full max-w-[980px] px-8 py-6">
+    <div
+      className={`mx-auto w-full px-8 py-6 ${
+        tab === "live" ? "max-w-[1080px]" : "max-w-[980px]"
+      }`}
+    >
       <SectionHeading
         title="Meetings & Media"
-        description="Turn a local meeting recording, podcast or voice file into a speaker-labelled transcript — then summarize it with the built-in Minutes of Meeting preset."
+        description={
+          tab === "live"
+            ? "Capture a live meeting from this PC — microphone and system audio on separate tracks — then transcribe it explicitly when you are ready."
+            : "Turn a local meeting recording, podcast or voice file into a speaker-labelled transcript — then summarize it with the built-in Minutes of Meeting preset."
+        }
         action={
           <div
-            role="group"
-            aria-label="Intake mode"
+            role="tablist"
+            aria-label="Meetings and media source"
             className="inline-flex shrink-0 rounded-lg border border-subtle bg-input p-1"
           >
-            {(Object.keys(MODE_COPY) as MediaMode[]).map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={mode === value}
-                onClick={() => setMode(value)}
-                className={`rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors duration-150 ${
-                  mode === value
-                    ? "bg-surface text-ink shadow-sm"
-                    : "text-muted hover:text-ink"
-                }`}
-              >
-                {MODE_COPY[value].label}
-              </button>
-            ))}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "import"}
+              onClick={() => onTabChange("import")}
+              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors duration-150 ${
+                tab === "import"
+                  ? "bg-surface text-ink shadow-sm"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              <FileAudio className="h-3.5 w-3.5" />
+              Import File
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "live"}
+              onClick={() => onTabChange("live")}
+              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors duration-150 ${
+                tab === "live"
+                  ? "bg-surface text-ink shadow-sm"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              <Radio className="h-3.5 w-3.5" />
+              Live Recorder
+            </button>
           </div>
         }
       />
 
-      <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
+      {tab === "live" ? (
+        <LiveRecorderPanel
+          bootstrap={bootstrap}
+          job={job}
+          recorderStatus={recorderStatus}
+          onRecorderStatus={onRecorderStatus}
+          onRecoverableChange={onRecoverableChange}
+          onOpenSettings={onOpenSettings}
+          onToast={onToast}
+        />
+      ) : (
+        <>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="group"
+              aria-label="Intake mode"
+              className="inline-flex shrink-0 rounded-lg border border-subtle bg-input p-1"
+            >
+              {(Object.keys(MODE_COPY) as MediaMode[]).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={mode === value}
+                  onClick={() => setMode(value)}
+                  className={`rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors duration-150 ${
+                    mode === value
+                      ? "bg-surface text-ink shadow-sm"
+                      : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {MODE_COPY[value].label}
+                </button>
+              ))}
+            </div>
+            <span className="text-[11.5px] text-muted">
+              {MODE_COPY[mode].hint}
+            </span>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
         <div className="space-y-4">
           <div className="rounded-xl border border-subtle bg-surface p-5">
             <h3 className="text-[13px] font-semibold text-ink">Audio / video file</h3>
@@ -432,7 +506,9 @@ export function MeetingsMedia({
             </span>
           </div>
         </div>
-      </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

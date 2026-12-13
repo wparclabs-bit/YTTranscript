@@ -542,3 +542,28 @@ a:focus-visible {
     transform: translateY(0);
   }
 }
+
+/* Phase C live recorder: a quiet breathing dot (no neon, no glow). */
+.recorder-pulse-dot {
+  display: inline-block;
+  background: currentColor;
+  animation: recorder-pulse 2s ease-in-out infinite;
+}
+@keyframes recorder-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .recorder-pulse-dot {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}

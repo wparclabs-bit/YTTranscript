@@ -12,6 +12,7 @@ import type {
   WhisperStatusPayload,
 } from "../lib/types";
 import { Button, IconButton, Modal } from "../components/ui";
+import { useI18n } from "../lib/I18nContext";
 import { shouldSeedSettingsDraft } from "./settingsProfileSync";
 import { AiProviderSection, type AiFlush } from "./settings/AiProviderSection";
 import { TranscriptionSection, type SttFlushResult } from "./settings/TranscriptionSection";
@@ -44,12 +45,12 @@ type SettingsModalProps = {
   onToast: (message: string) => void;
 };
 
-const NAV: Array<{ id: SettingsSection; label: string; icon: typeof Bot }> = [
-  { id: "ai", label: "AI Provider", icon: Bot },
-  { id: "transcription", label: "Transcription & Archive", icon: Database },
-  { id: "presets", label: "Prompt Presets", icon: MessageSquareText },
-  { id: "engine", label: "Engine & Appearance", icon: Wrench },
-  { id: "exports", label: "Exports", icon: Share2 },
+const NAV: Array<{ id: SettingsSection; labelKey: string; icon: typeof Bot }> = [
+  { id: "ai", labelKey: "settingsModal.navAi", icon: Bot },
+  { id: "transcription", labelKey: "settingsModal.navTranscription", icon: Database },
+  { id: "presets", labelKey: "settingsModal.navPresets", icon: MessageSquareText },
+  { id: "engine", labelKey: "settingsGeneral.title", icon: Wrench },
+  { id: "exports", labelKey: "settingsModal.navExports", icon: Share2 },
 ];
 
 export function SettingsModal({
@@ -74,6 +75,7 @@ export function SettingsModal({
   onToast,
 }: SettingsModalProps) {
   const bridge = getBridge();
+  const { t, formatError } = useI18n();
   const [draft, setDraft] = useState<Config>(config);
   const [ffmpeg, setFfmpeg] = useState<FfmpegStatus | null>(null);
   const [ffmpegMessage, setFfmpegMessage] = useState("");
@@ -125,11 +127,11 @@ export function SettingsModal({
 
   const installFfmpeg = () => {
     setFfmpegBusy(true);
-    setFfmpegMessage("Requesting the audio engine download…");
+    setFfmpegMessage(t("settingsGeneral.downloadingAudioEngine"));
     void bridge.install_ffmpeg().then((result) => {
       if (!result.ok) {
         setFfmpegBusy(false);
-        setFfmpegMessage(result.error ?? "Could not start the audio engine download");
+        setFfmpegMessage(formatError(result, t("settingsGeneral.couldNotStartAudioEngine")));
       }
     });
   };
@@ -182,9 +184,9 @@ export function SettingsModal({
       // (the open-gated seed effect above only fires on reopen).
       setDraft(result.data.config);
       onSaved(result.data.config, readiness);
-      onToast(keySaved ? "Settings and STT API key saved" : "Settings saved");
+      onToast(keySaved ? t("settingsModal.savedWithSttKey") : t("settingsModal.saved"));
     } else {
-      onToast(result.error ?? "Could not save settings");
+      onToast(formatError(result, t("settingsModal.couldNotSave")));
     }
   };
 
@@ -192,28 +194,28 @@ export function SettingsModal({
     <Modal open={open} onClose={onClose} labelledBy="settings-title">
       <div className="flex items-center justify-between border-b border-subtle px-5 py-3.5">
         <div>
-          <h2 id="settings-title" className="font-display text-[20px] font-normal tracking-[-0.015em] text-ink">Settings</h2>
-          <p className="text-[12px] text-muted">Everything stays portable beside the executable.</p>
+          <h2 id="settings-title" className="font-display text-[20px] font-normal tracking-[-0.015em] text-ink">{t("settingsModal.title")}</h2>
+          <p className="text-[12px] text-muted">{t("settingsModal.subtitle")}</p>
         </div>
-        <IconButton label="Close settings" onClick={onClose}>
+        <IconButton label={t("settingsModal.closeSettings")} onClick={onClose}>
           <X className="h-4 w-4" />
         </IconButton>
       </div>
 
       <div className="flex min-h-0 flex-1">
-        <nav aria-label="Settings sections" className="w-[192px] shrink-0 border-r border-subtle bg-rail/60 p-2.5">
-          {NAV.map(({ id, label, icon: Icon }) => (
+        <nav aria-label={t("settingsModal.navSections")} className="w-[192px] shrink-0 border-r border-subtle bg-rail/60 p-2.5">
+          {NAV.map(({ id, labelKey, icon: Icon }) => (
             <button
               key={id}
               type="button"
               aria-current={section === id ? "page" : undefined}
               onClick={() => onSectionChange(id)}
               className={`mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-medium transition-colors duration-150 ${
-                section === id ? "bg-accent-soft text-accent" : "text-secondary hover:bg-hover hover:text-ink"
+                section === id ? "bg-accent-soft text-accent-text" : "text-secondary hover:bg-hover hover:text-ink"
               }`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />
-              {label}
+              {t(labelKey)}
             </button>
           ))}
         </nav>
@@ -271,6 +273,14 @@ export function SettingsModal({
               theme={theme}
               onThemeChange={onThemeChange}
               onToast={onToast}
+              onUiLanguageChanged={(nextLang) => {
+                // Functional updates only: keep every other in-flight draft
+                // edit, and mirror the already-persisted language into App
+                // config so reopening seeds the draft with the latest value
+                // (never a stale ui_language that Save could write back).
+                setDraft((current) => ({ ...current, ui_language: nextLang }));
+                onSaved({ ...config, ui_language: nextLang });
+              }}
             />
           </div>
           <div className={section === "exports" ? "" : "hidden"}>
@@ -285,10 +295,10 @@ export function SettingsModal({
       </div>
 
       <div className="flex items-center justify-between gap-3 border-t border-subtle px-5 py-3">
-        <span className="text-[12px] text-muted">{hasUnsaved ? "Unsaved changes" : "All changes saved"}</span>
+        <span className="text-[12px] text-muted">{hasUnsaved ? t("settingsModal.unsaved") : t("settingsModal.allSaved")}</span>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="ghost" onClick={onClose}>
-            Close
+            {t("common.close")}
           </Button>
           <Button
             variant={section === "ai" ? "secondary" : "primary"}
@@ -296,7 +306,7 @@ export function SettingsModal({
             busy={busy === "save"}
             onClick={() => void saveSettings()}
           >
-            Save Settings
+            {t("settingsModal.saveSettings")}
           </Button>
         </div>
       </div>

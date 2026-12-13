@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, RefreshCw, Sparkles, TriangleAlert, X } from "lucide-react";
 import { getBridge } from "../lib/bridge";
+import { useI18n } from "../lib/I18nContext";
 import {
   getMetaSummaryStrings,
   metaErrorMessage,
   strategyLabel,
   warningLabel,
   META_MODE_IDS,
-  type SupportedUiLocale,
 } from "../lib/metaSummaryI18n";
 import {
   computeSelectionMetrics,
@@ -47,6 +47,9 @@ export function MetaSummaryModal({
   onToast,
 }: MetaSummaryModalProps) {
   const bridge = getBridge();
+  // Interface language follows ui_language; the output-language selector
+  // below stays a separate content choice and never drives the UI locale.
+  const { lang, formatStage } = useI18n();
   const [selectionIds, setSelectionIds] = useState<string[]>([]);
   const [preflight, setPreflight] = useState<MetaPreflightResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -91,7 +94,7 @@ export function MetaSummaryModal({
         } else {
           setPreflightError(
             metaErrorMessage(
-              getMetaSummaryStrings(outputLanguage === "id" ? "id" : "en"),
+              getMetaSummaryStrings(lang),
               result.error_code,
               result.error,
             ),
@@ -108,12 +111,7 @@ export function MetaSummaryModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, bridge, itemIds]);
 
-  const locale: SupportedUiLocale =
-    outputLanguage === "id" ||
-    (outputLanguage === "auto" && preflight?.recommended_output_language === "id")
-      ? "id"
-      : "en";
-  const strings = useMemo(() => getMetaSummaryStrings(locale), [locale]);
+  const strings = useMemo(() => getMetaSummaryStrings(lang), [lang]);
 
   const metaJob = job?.job === "meta_summary" ? job : null;
   const running = Boolean(metaJob && ["running", "paused", "cancelling"].includes(metaJob.status));
@@ -180,8 +178,11 @@ export function MetaSummaryModal({
     await bridge.cancel_active_job();
   };
 
+  const localizedStage = metaJob?.stage ? formatStage(metaJob.stage) : "";
   const stageLabel = metaJob?.stage
-    ? (strings.stageLabels[metaJob.stage] ?? metaJob.stage_label ?? metaJob.stage)
+    ? localizedStage !== metaJob.stage
+      ? localizedStage
+      : (strings.stageLabels[metaJob.stage] ?? metaJob.stage_label ?? metaJob.stage)
     : strings.generating;
 
   return (
@@ -256,7 +257,8 @@ export function MetaSummaryModal({
           <h3 className="text-[13px] font-semibold text-ink">{strings.preflightTitle}</h3>
           {preflight ? (
             <span className="font-mono text-[11px] tabular-nums text-muted">
-              {metrics.totalChars.toLocaleString()} / {preflight.char_limit.toLocaleString()} chars
+              {metrics.totalChars.toLocaleString()} / {preflight.char_limit.toLocaleString()}{" "}
+              {strings.charsWord}
             </span>
           ) : null}
         </div>
@@ -311,7 +313,7 @@ export function MetaSummaryModal({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-2">
-                        <span className="font-mono text-[11px] font-medium tabular-nums text-accent">
+                        <span className="font-mono text-[11px] font-medium tabular-nums text-accent-text">
                           [{source.source_ref}]
                         </span>
                         <span className="min-w-0 truncate text-[13px] font-medium text-ink" title={source.title}>
@@ -321,9 +323,10 @@ export function MetaSummaryModal({
                       <p className="mt-0.5 truncate text-[11px] text-muted">
                         {source.channel} · <span className="font-mono tabular-nums">{source.date}</span> ·{" "}
                         {source.source_type} ·{" "}
-                        <span className="font-mono tabular-nums">{source.word_count}</span> words ·{" "}
-                        <span className="font-mono tabular-nums">~{source.est_tokens}</span> tokens ·{" "}
-                        {source.detected_language}
+                        <span className="font-mono tabular-nums">{source.word_count}</span>{" "}
+                        {strings.wordsWord} ·{" "}
+                        <span className="font-mono tabular-nums">~{source.est_tokens}</span>{" "}
+                        {strings.tokensWord} · {source.detected_language}
                       </p>
                       {source.warnings.length ? (
                         <div className="mt-1.5 flex flex-wrap gap-1">

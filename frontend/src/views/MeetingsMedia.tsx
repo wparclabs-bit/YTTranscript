@@ -11,6 +11,8 @@ import {
   X,
 } from "lucide-react";
 import { getBridge } from "../lib/bridge";
+import { useI18n } from "../lib/I18nContext";
+import { localizeWhisperMissingReason } from "../lib/i18n";
 import type {
   Bootstrap,
   JobState,
@@ -38,15 +40,15 @@ type MeetingsMediaProps = {
   onToast: (message: string) => void;
 };
 
-const MODE_COPY: Record<MediaMode, { label: string; hint: string; folder: string }> = {
+const MODE_COPY: Record<MediaMode, { labelKey: string; hintKey: string; folder: string }> = {
   meeting: {
-    label: "Meeting (MoM)",
-    hint: "Minutes of Meeting with decisions, PIC and deadlines.",
+    labelKey: "meetings.modeMeetingLabel",
+    hintKey: "meetings.modeMeetingHint",
     folder: "Output/_Meetings/<YYYY-MM-DD_Title>/",
   },
   local_media: {
-    label: "Local Media",
-    hint: "Podcasts, voice notes and recordings without meeting structure.",
+    labelKey: "meetings.modeLocalLabel",
+    hintKey: "meetings.modeLocalHint",
     folder: "Output/_LocalMedia/<Title>/",
   },
 };
@@ -62,13 +64,10 @@ function formatBytes(value: number): string {
   return `${Math.round(value)} B`;
 }
 
-function sttBadge(status: SttKeyStatus | undefined) {
-  if (status === "configured") return { label: "Key configured", tone: "success" as const };
-  if (status === "reusing_ai_profile") {
-    return { label: "AI key reused", tone: "success" as const };
-  }
-  if (status === "locked_other_pc") return { label: "Key locked", tone: "danger" as const };
-  return { label: "Key missing", tone: "warning" as const };
+function sttBadgeTone(status: SttKeyStatus | undefined) {
+  if (status === "configured" || status === "reusing_ai_profile") return "success" as const;
+  if (status === "locked_other_pc") return "danger" as const;
+  return "warning" as const;
 }
 
 export function MeetingsMedia({
@@ -83,6 +82,7 @@ export function MeetingsMedia({
   onToast,
 }: MeetingsMediaProps) {
   const bridge = getBridge();
+  const { lang, t, formatError } = useI18n();
   const [mode, setMode] = useState<MediaMode>("meeting");
   const [file, setFile] = useState<MediaFileInfo | null>(null);
   const [title, setTitle] = useState("");
@@ -103,29 +103,41 @@ export function MeetingsMedia({
   const isLocalWhisper = sttProvider === "whisper_local";
   const sttState = isLocalWhisper
     ? sttReadiness?.ready
-      ? { label: "Local Whisper (Offline) · Ready", tone: "success" as const }
-      : { label: "Local Whisper (Offline) · Not ready", tone: "warning" as const }
+      ? { label: t("meetings.localWhisperReady"), tone: "success" as const }
+      : { label: t("meetings.localWhisperNotReady"), tone: "warning" as const }
     : sttReadiness
       ? sttReadiness.ready
         ? {
-            label: sttReadiness.reused_from_ai ? "AI key reused" : "Key ready",
+            label: t(sttReadiness.reused_from_ai ? "meetings.keyReused" : "meetings.keyReady"),
             tone: "success" as const,
           }
         : sttReadiness.locked
-          ? { label: "Key locked", tone: "danger" as const }
-          : { label: "Key missing", tone: "warning" as const }
-      : sttBadge(sttInfo?.status);
+          ? { label: t("meetings.keyLocked"), tone: "danger" as const }
+          : { label: t("meetings.keyMissing"), tone: "warning" as const }
+      : {
+          label: t(
+            sttInfo?.status === "configured"
+              ? "meetings.keyConfigured"
+              : sttInfo?.status === "reusing_ai_profile"
+                ? "meetings.keyReused"
+                : sttInfo?.status === "locked_other_pc"
+                  ? "meetings.keyLocked"
+                  : "meetings.keyMissing",
+          ),
+          tone: sttBadgeTone(sttInfo?.status),
+        };
   const ffmpegAvailable = Boolean(bootstrap.ffmpeg_status?.available);
-  const whisperMissingReason = isLocalWhisper
+  const whisperMissingReasonRaw = isLocalWhisper
     ? bootstrap.whisper_status
       ? firstMissingReason(readinessItems(bootstrap.whisper_status, ffmpegAvailable))
-      : "Finish the local Whisper setup in Settings → Transcription & Archive."
+      : null
     : null;
+  const whisperMissingReason = localizeWhisperMissingReason(whisperMissingReasonRaw, lang);
   const ffmpegLabel = ffmpegAvailable
     ? bootstrap.ffmpeg_status?.source === "system_path"
-      ? "System PATH"
-      : "Installed"
-    : "Not installed";
+      ? t("meetings.systemPath")
+      : t("meetings.installed")
+    : t("meetings.notInstalled");
   const jobActive = Boolean(job && ["running", "paused", "cancelling"].includes(job.status));
 
   const needsEngine = useMemo(() => {
@@ -148,7 +160,7 @@ export function MeetingsMedia({
     const result = await bridge.pick_media_file();
     setPicking(false);
     if (!result.ok) {
-      onToast(result.error ?? "Could not open the file picker");
+      onToast(formatError(result, t("meetings.pickerFailed")));
       return;
     }
     if (!result.data) return;
@@ -163,7 +175,7 @@ export function MeetingsMedia({
 
   const start = async () => {
     if (!file) {
-      onToast("Choose an audio or video file first");
+      onToast(t("meetings.chooseFileFirst"));
       return;
     }
     setBusy(true);
@@ -177,13 +189,13 @@ export function MeetingsMedia({
     });
     setBusy(false);
     if (!result.ok) {
-      onToast(result.error ?? "Could not start the media job");
+      onToast(formatError(result, t("meetings.mediaJobFailed")));
       return;
     }
     onToast(
       autoSummarize
-        ? "Transcribing and summarizing…"
-        : "Transcribing only — you can summarize later in Document Studio",
+        ? t("meetings.transcribingSummarizing")
+        : t("meetings.transcribingOnlyToast"),
     );
     onJobStarted();
   };
@@ -199,12 +211,8 @@ export function MeetingsMedia({
       }`}
     >
       <SectionHeading
-        title={tab === "live" ? "Live Recorder" : "Import Media"}
-        description={
-          tab === "live"
-            ? "Capture a live meeting from this PC — microphone and system audio on separate tracks — then transcribe it explicitly when you are ready."
-            : "Turn a local meeting recording, podcast or voice file into a speaker-labelled transcript — then summarize it with the built-in Minutes of Meeting preset."
-        }
+        title={tab === "live" ? t("meetings.liveTitle") : t("meetings.importTitle")}
+        description={tab === "live" ? t("meetings.liveDesc") : t("meetings.importDesc")}
       />
 
       {tab === "live" ? (
@@ -222,7 +230,7 @@ export function MeetingsMedia({
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div
               role="group"
-              aria-label="Intake mode"
+              aria-label={t("meetings.intakeModeAria")}
               className="inline-flex shrink-0 rounded-lg border border-subtle bg-input p-1"
             >
               {(Object.keys(MODE_COPY) as MediaMode[]).map((value) => (
@@ -237,21 +245,19 @@ export function MeetingsMedia({
                       : "text-muted hover:text-ink"
                   }`}
                 >
-                  {MODE_COPY[value].label}
+                  {t(MODE_COPY[value].labelKey)}
                 </button>
               ))}
             </div>
-            <span className="text-[12px] text-muted">
-              {MODE_COPY[mode].hint}
-            </span>
+            <span className="text-[12px] text-muted">{t(MODE_COPY[mode].hintKey)}</span>
           </div>
 
           <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
         <div className="space-y-4">
           <div className="rounded-xl border border-subtle bg-surface p-5">
-            <h3 className="text-[13px] font-semibold text-ink">Audio / video file</h3>
+            <h3 className="text-[13px] font-semibold text-ink">{t("meetings.audioVideoFile")}</h3>
             <p className="mt-1 text-[12px] leading-relaxed text-muted">
-              {MODE_COPY[mode].hint} Pick one local audio or video file to transcribe.
+              {t(MODE_COPY[mode].hintKey)} {t("meetings.pickOneHint")}
             </p>
             <p className="mt-2 font-mono text-[11px] leading-relaxed text-muted">
               MP3 · M4A · WAV · MP4 · MKV · WEBM · MOV · OGG · OPUS · FLAC
@@ -259,7 +265,7 @@ export function MeetingsMedia({
 
             {file ? (
               <div className="mt-4 flex items-center gap-3 rounded-lg border border-subtle bg-input px-3 py-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
                   <FileAudio className="h-4 w-4" />
                 </span>
                 <div className="min-w-0 flex-1">
@@ -270,7 +276,7 @@ export function MeetingsMedia({
                     {formatBytes(file.size_bytes)} · {file.ext.toUpperCase().replace(".", "")}
                   </div>
                 </div>
-                <IconButton label="Clear selected file" onClick={clearFile} disabled={busy || jobActive}>
+                <IconButton label={t("meetings.clearFile")} onClick={clearFile} disabled={busy || jobActive}>
                   <X className="h-3.5 w-3.5" />
                 </IconButton>
               </div>
@@ -281,15 +287,13 @@ export function MeetingsMedia({
                 disabled={picking || busy || jobActive}
                 className="mt-4 flex w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-strong bg-surface/60 px-4 py-8 text-center transition-colors duration-150 hover:border-accent/60 hover:bg-hover/40 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-accent-soft text-accent">
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-accent-soft text-accent-text">
                   <AudioLines className="h-5 w-5" />
                 </span>
                 <span className="text-[13px] font-medium text-ink">
-                  {picking ? "Opening file picker…" : "Choose Audio / Video File"}
+                  {picking ? t("meetings.openingPicker") : t("meetings.chooseFile")}
                 </span>
-                <span className="text-[12px] text-muted">
-                  Opens the native Windows dialog (one file at a time).
-                </span>
+                <span className="text-[12px] text-muted">{t("meetings.nativeDialogHint")}</span>
               </button>
             )}
 
@@ -302,25 +306,24 @@ export function MeetingsMedia({
                   onClick={() => void chooseFile()}
                   disabled={picking || busy || jobActive}
                 >
-                  Change file
+                  {t("meetings.changeFile")}
                 </Button>
               </div>
             ) : null}
-            <p className="mt-3 text-[12px] leading-relaxed text-muted">
-              Audio leaves the machine only when you start the job, through the provider you
-              configured.
-            </p>
+            <p className="mt-3 text-[12px] leading-relaxed text-muted">{t("meetings.audioLeaves")}</p>
           </div>
 
           <div className="rounded-xl border border-subtle bg-surface p-5">
-            <h3 className="text-[13px] font-semibold text-ink">Document details</h3>
+            <h3 className="text-[13px] font-semibold text-ink">{t("meetings.documentDetails")}</h3>
             <div className="mt-4 space-y-4">
               <label className="block">
-                <span className="mb-1.5 block text-[12px] font-medium text-secondary">Title</span>
+                <span className="mb-1.5 block text-[12px] font-medium text-secondary">
+                  {t("meetings.titleLabel")}
+                </span>
                 <input
                   className={inputClass}
                   value={title}
-                  placeholder="Auto-filled from the file name"
+                  placeholder={t("meetings.titlePlaceholder")}
                   onChange={(event) => setTitle(event.target.value)}
                   disabled={busy || jobActive}
                 />
@@ -328,28 +331,28 @@ export function MeetingsMedia({
               {mode === "meeting" ? (
                 <label className="block">
                   <span className="mb-1.5 block text-[12px] font-medium text-secondary">
-                    Participants <span className="font-normal text-muted">(optional)</span>
+                    {t("meetings.participantsLabel")}{" "}
+                    <span className="font-normal text-muted">{t("meetings.participantsOptional")}</span>
                   </span>
                   <input
                     className={inputClass}
                     value={participants}
-                    placeholder="Pak Vincent, Mbak Wulan, Rafli"
+                    placeholder={t("meetings.participantsPlaceholder")}
                     onChange={(event) => setParticipants(event.target.value)}
                     disabled={busy || jobActive}
                   />
                   <span className="mt-1 block text-[12px] leading-snug text-muted">
-                    Names are mapped to [Speaker N] labels only when the dialogue supports it —
-                    never invented.
+                    {t("meetings.participantsHint")}
                   </span>
                 </label>
               ) : null}
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block">
                   <span className="mb-1.5 block text-[12px] font-medium text-secondary">
-                    Summary preset
+                    {t("meetings.summaryPreset")}
                   </span>
                   <Select
-                    aria-label="Summary preset"
+                    aria-label={t("meetings.summaryPreset")}
                     value={presetId}
                     onChange={setPresetId}
                     disabled={busy || jobActive || !autoSummarize}
@@ -363,12 +366,12 @@ export function MeetingsMedia({
                   <Toggle
                     checked={autoSummarize}
                     onChange={setAutoSummarize}
-                    label="Auto-Summarize"
-                    hint={
+                    label={t("meetings.autoSummarize")}
+                    hint={t(
                       autoSummarize
-                        ? "Runs the selected preset right after the transcript is saved."
-                        : "Transcript only — re-summarize later in Document Studio."
-                    }
+                        ? "meetings.autoSummarizeOnHint"
+                        : "meetings.autoSummarizeOffHint",
+                    )}
                   />
                 </div>
               </div>
@@ -379,42 +382,43 @@ export function MeetingsMedia({
         <div className="space-y-4">
           <div className="rounded-xl border border-subtle bg-surface p-5">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[13px] font-semibold text-ink">Pre-flight readiness</h3>
+              <h3 className="text-[13px] font-semibold text-ink">{t("meetings.preflightTitle")}</h3>
               <Badge tone={sttReady ? "success" : "warning"}>STT</Badge>
             </div>
             <ul className="mt-3 space-y-2.5 text-[12px] leading-relaxed">
               <li className="flex items-center justify-between gap-3">
-                <span className="text-secondary">Speech-to-text</span>
+                <span className="text-secondary">{t("meetings.sttLabel")}</span>
                 <span className="flex items-center gap-1.5">
                   <Badge tone="muted" className="capitalize">
-                    {isLocalWhisper ? "Local Whisper (Offline)" : sttProvider}
+                    {isLocalWhisper ? t("meetings.localWhisperOffline") : sttProvider}
                   </Badge>
                   <Badge tone={sttState.tone}>{sttState.label}</Badge>
                 </span>
               </li>
               <li className="flex items-center justify-between gap-3">
-                <span className="text-secondary">Audio engine (ffmpeg)</span>
+                <span className="text-secondary">{t("meetings.ffmpegLabel")}</span>
                 <Badge tone={ffmpegAvailable ? "success" : "warning"}>{ffmpegLabel}</Badge>
               </li>
               {needsEngine ? (
                 <li className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-warning">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  This file needs the audio engine to extract or chunk audio. Install it in
-                  Settings → Engine.
+                  {t("meetings.needsEngine")}
                 </li>
               ) : null}
               {!sttReady ? (
                 <li className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-warning">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   {isLocalWhisper
-                    ? `${whisperMissingReason ?? "Finish the local Whisper setup"} — open Settings → Transcription & Archive.`
-                    : `Add a ${sttProvider} API key in Settings → Transcription before starting.`}
+                    ? whisperMissingReason
+                      ? `${whisperMissingReason} ${t("meetings.openTranscriptionSettings")}`
+                      : t("meetings.whisperSetupFallback")
+                    : t("meetings.addKeyHint", { provider: sttProvider })}
                 </li>
               ) : null}
               {sttReady && (ffmpegAvailable || !needsEngine) ? (
                 <li className="flex items-center gap-2 text-[12px] text-success">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  Ready to transcribe.
+                  {t("meetings.readyToTranscribe")}
                 </li>
               ) : null}
             </ul>
@@ -425,7 +429,7 @@ export function MeetingsMedia({
                 icon={<Sparkles className="h-3.5 w-3.5" />}
                 onClick={() => onOpenSettings("transcription")}
               >
-                Transcription settings
+                {t("meetings.transcriptionSettings")}
               </Button>
               <Button
                 size="sm"
@@ -433,17 +437,14 @@ export function MeetingsMedia({
                 icon={<Wrench className="h-3.5 w-3.5" />}
                 onClick={() => onOpenSettings("engine")}
               >
-                Engine settings
+                {t("meetings.engineSettings")}
               </Button>
             </div>
           </div>
 
           <div className="rounded-xl border border-subtle bg-surface p-5">
-            <h3 className="text-[13px] font-semibold text-ink">Output</h3>
-            <p className="mt-1 text-[12px] leading-relaxed text-muted">
-              Transcript and summary stay together in one event folder, so Document Studio,
-              HTML, PDF, Obsidian and Notion work exactly like a YouTube transcript.
-            </p>
+            <h3 className="text-[13px] font-semibold text-ink">{t("meetings.outputTitle")}</h3>
+            <p className="mt-1 text-[12px] leading-relaxed text-muted">{t("meetings.outputDesc")}</p>
             <div className="mt-3 rounded-lg border border-subtle bg-input px-3 py-2 font-mono text-[11px] leading-relaxed text-secondary">
               {MODE_COPY[mode].folder}
               <br />
@@ -459,13 +460,13 @@ export function MeetingsMedia({
               onClick={() => void start()}
             >
               {jobActive
-                ? "A job is running…"
+                ? t("meetings.jobRunning")
                 : autoSummarize
-                  ? "Transcribe & Summarize"
-                  : "Transcribe Only"}
+                  ? t("meetings.transcribeSummarize")
+                  : t("meetings.transcribeOnly")}
             </Button>
             <span className="mt-2 block text-center text-[11px] text-muted">
-              Progress appears in the Live Pipeline; cancel is always available.
+              {t("meetings.progressHint")}
             </span>
           </div>
         </div>

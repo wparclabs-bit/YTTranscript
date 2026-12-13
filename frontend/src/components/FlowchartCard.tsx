@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useI18n } from "../lib/I18nContext";
 import type { FlowchartDiagram as FlowchartDiagramData } from "../lib/types";
 
 type Zoom = "fit" | "actual";
@@ -33,6 +34,7 @@ export function FlowchartCard({
   diagram: FlowchartDiagramData;
   index: number;
 }) {
+  const { t } = useI18n();
   const wide =
     diagram.width > 0 &&
     diagram.height > 0 &&
@@ -75,30 +77,40 @@ export function FlowchartCard({
   return (
     <figure className="flowchart-canvas" data-zoom={zoom}>
       <div className="flowchart-toolbar">
-        <span className="flowchart-toolbar-label">Diagram {index + 1}</span>
+        <span className="flowchart-toolbar-label">
+          {t("studio.diagram.label", { index: index + 1 })}
+        </span>
         <div className="flowchart-toolbar-actions">
-          <div className="flowchart-actions" role="group" aria-label="Diagram actions">
+          <div
+            className="flowchart-actions"
+            role="group"
+            aria-label={t("studio.diagram.actions")}
+          >
             <button type="button" onClick={() => void copySvg()}>
-              {copied ? "Copied" : "Copy SVG"}
+              {copied ? t("studio.diagram.copied") : t("studio.diagram.copySvg")}
             </button>
             <button type="button" onClick={saveSvg}>
-              Save .svg
+              {t("studio.diagram.saveSvg")}
             </button>
             <button
               type="button"
               aria-pressed={sourceOpen}
               onClick={() => setSourceOpen((open) => !open)}
             >
-              View Source
+              {t("studio.diagram.viewSource")}
             </button>
           </div>
-          <div className="flowchart-zoom" role="group" aria-label="Diagram zoom">
+          <div
+            className="flowchart-zoom"
+            role="group"
+            aria-label={t("studio.diagram.zoom")}
+          >
             <button
               type="button"
               aria-pressed={zoom === "fit"}
               onClick={() => setZoom("fit")}
             >
-              Fit
+              {t("studio.diagram.fit")}
             </button>
             <button
               type="button"
@@ -111,7 +123,7 @@ export function FlowchartCard({
         </div>
       </div>
       {sourceOpen ? (
-        <pre className="flowchart-source" aria-label="SVG source">
+        <pre className="flowchart-source" aria-label={t("studio.diagram.svgSource")}>
           {diagram.svg}
         </pre>
       ) : null}

@@ -1,5 +1,65 @@
 # Changelog
 
+## v1.12.0 - 2026-12-14
+
+Minor release: **UI Dual-Language EN <-> ID** (`feat/v1.12-ui-dual-language`).
+The entire Studio interface switches instantly between English and Bahasa
+Indonesia, persisted as the non-secret `ui_language` config key. Interface
+language never changes preset file tags, system prompts, or transcript /
+summary output language. Security invariants (single-job lock, DPAPI
+write-only vault, portable storage, path containment) are unchanged, and
+there are no new runtime dependencies.
+
+### Added
+- **Persistent `ui_language`** (`src/config_manager.py`,
+  `src/ui_bridge.py::set_ui_language`, `frontend/src/lib/I18nContext.tsx`):
+  `ui_language` accepts only `en` | `id` (default `en`; unknown values
+  normalize back to `en`). Writes are strict — anything else is rejected
+  with `INVALID_INPUT` and nothing is persisted — and valid values save
+  atomically through the normal config path (the secret vault is never
+  touched). The frontend applies a switch optimistically with rollback on
+  bridge failure, and caches a localStorage first-paint hint that is
+  reconciled from the backend config on load.
+- **Instant switchers in the Rail and Settings**: an EN/ID segmented toggle
+  in the left Rail (a single toggle button when the rail is collapsed) and
+  a UI-language control in the Settings → Engine & Appearance section.
+  Switching re-renders every surface immediately, with no restart or reload.
+- **Full EN/ID localization** (`frontend/src/lib/i18n.ts`): all workspace
+  views (New Batch, Live Pipeline, Manual Summarize, Document Studio,
+  Meetings & Media / Live Recorder, Watchlist, Rail/library), the
+  Meta-Summary modal (through the `metaSummaryI18n` adapter), all Settings
+  sections, toasts, job stage labels, and bridge error messages. The mock
+  bridge mirrors the real `set_ui_language` / `error_code` contract.
+- **Dark Mode upgraded to Radix Colors v3 (Mauve Dark + Tomato accent)**:
+  dark neutrals remapped onto the Mauve dark steps (app canvas `#121113`,
+  rail/input `#1a191b`, surface/card `#232225`, hover `#2b292d`, elevated
+  `#323035`, secondary `#b5b2bc`, primary `#eeeef0`) with Tomato as the
+  accent — solid Tomato-9 `#e54d2e` for filled controls paired with dark
+  `on-accent` text, Tomato-11 `#ff977d` for accent text/links via the new
+  `accent-text` tokens. The alpha-aware token architecture (including
+  `surface-elevated` and `border-strong`) is preserved, the Mermaid
+  fallback theme is synced, and every contrast pair covered by
+  `themeTokens.test.ts` keeps passing WCAG AA >= 4.5:1. Light Mode is
+  unchanged apart from the new shared accent-text tokens.
+
+### Changed
+- **Standardized backend `error_code`s** (`src/ui_bridge.py`): library,
+  recorder, settings, watchlist, and job-lock failures now return stable
+  machine codes (`BUSY`, `INVALID_INPUT`, `NOT_FOUND`, `PATH_DENIED`,
+  `WRITE_FAILED`, `VAULT_LOCKED`, `NETWORK_ERROR`,
+  `PROVIDER_NOT_CONFIGURED`) alongside the pre-existing `META_*` codes.
+  English `error` messages are preserved verbatim; the frontend localizes
+  by code (`formatBridgeError`) and localizes job stage labels
+  (`formatStageLabel`).
+- **UI language vs. content language are separate**: `ui_language` controls
+  only the interface. Summary output language, preset/system-prompt
+  language, and the Meta-Summary output language remain independent.
+
+### Verification
+- Backend: **929/929 PASS** (`py -3.12 -m unittest discover -s tests -p "test*.py"`); `py_compile` OK.
+- Frontend: **124/124 PASS** (`npm test`, incl. `i18n` and `themeTokens`); `npm run typecheck` and `npm run build` PASS.
+- Portable artifact: `dist/YTTranscript-v1.12.0-Portable-win64.zip` (built by `scripts/package_portable.py` after PyInstaller; audited for zero forbidden payload).
+
 ## v1.11.0 - 2026-12-14
 
 Minor release: **Multi-Video Meta-Summary** (`feat/v1.11-meta-summary`).

@@ -3,6 +3,7 @@ import { FileText, FolderOpen, Sparkles, X } from "lucide-react";
 import { Rail } from "./components/Rail";
 import { Button, IconButton, Toast } from "./components/ui";
 import { getBridge } from "./lib/bridge";
+import { useI18n } from "./lib/I18nContext";
 import { mergeBootstrapStatus } from "./lib/bootstrapStatus";
 import { resolveSelectionAfterLibraryChange } from "./lib/libraryState";
 import { getMetaSummaryStrings } from "./lib/metaSummaryI18n";
@@ -56,6 +57,7 @@ function normalizeVersion(value: string | null | undefined): string {
 
 export default function App() {
   const bridge = getBridge();
+  const { lang, syncFromConfig, t, formatError } = useI18n();
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [library, setLibrary] = useState<LibraryItem[]>([]);
@@ -108,6 +110,13 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("yt-theme", theme);
   }, [theme]);
+
+  // Backend config is authoritative for ui_language once loaded; the
+  // localStorage value is only an optimistic first-paint hint.
+  const configUiLanguage = bootstrap?.config.ui_language;
+  useEffect(() => {
+    if (configUiLanguage) syncFromConfig(configUiLanguage);
+  }, [configUiLanguage, syncFromConfig]);
 
   useEffect(() => {
     queryRef.current = query;
@@ -165,7 +174,7 @@ export default function App() {
     Promise.all([bridge.get_bootstrap(), bridge.get_library()]).then(([boot, lib]) => {
       if (cancelled) return;
       if (!boot.ok || !boot.data) {
-        setBootstrapError(boot.error ?? "Could not load the workspace.");
+        setBootstrapError(formatError(boot, t("app.couldNotLoadWorkspaceFallback")));
         return;
       }
       if (boot.ok && boot.data) {
@@ -199,7 +208,7 @@ export default function App() {
     }).catch((error: unknown) => {
       if (!cancelled) {
         setBootstrapError(
-          error instanceof Error ? error.message : "Could not load the workspace.",
+          error instanceof Error ? error.message : t("app.couldNotLoadWorkspaceFallback"),
         );
       }
     });
@@ -362,7 +371,7 @@ export default function App() {
     ? latestCompletionItem(library, completedJob)
     : null;
   const completionAction = completionPrimaryAction(Boolean(completedDocument));
-  const metaStrings = getMetaSummaryStrings("en");
+  const metaStrings = getMetaSummaryStrings(lang);
   const batchMetaCandidates =
     completedJob && (completedJob.job === "download" || completedJob.job === "summary")
       ? getBatchMetaCandidateIds(completedJob, library)
@@ -380,7 +389,7 @@ export default function App() {
     const url = appUpdate?.release_url;
     if (!url) return;
     const result = await bridge.open_external_url(url);
-    if (!result.ok) notify(result.error ?? "Could not open the release page");
+    if (!result.ok) notify(formatError(result, t("app.couldNotOpenRelease")));
   };
 
   const dismissAppUpdate = async () => {
@@ -393,13 +402,13 @@ export default function App() {
         current ? { ...current, config: result.data?.config ?? current.config } : current,
       );
     } else {
-      notify(result.error ?? "Could not dismiss this update");
+      notify(formatError(result, t("app.couldNotDismissUpdate")));
     }
   };
 
   const openResultFolder = async (path?: string) => {
     const result = await bridge.open_result_folder(path);
-    if (!result.ok) notify(result.error ?? "Could not open the result folder");
+    if (!result.ok) notify(formatError(result, t("app.couldNotOpenFolder")));
   };
 
   const openCompletedDocument = () => {
@@ -418,7 +427,7 @@ export default function App() {
       setLogs([]);
       setView("pipeline");
     } else {
-      notify(result.error ?? "Could not start the batch");
+      notify(formatError(result, t("app.couldNotStartBatch")));
     }
   };
 
@@ -436,9 +445,9 @@ export default function App() {
       .join("\n");
     try {
       await navigator.clipboard.writeText(text);
-      notify("Activity log copied");
+      notify(t("app.logCopied"));
     } catch {
-      notify("Could not copy the log");
+      notify(t("app.logCopyFailed"));
     }
   };
 
@@ -448,7 +457,7 @@ export default function App() {
         {bootstrapError ? (
           <div role="alert" className="panel-enter w-full max-w-[420px] rounded-xl border border-danger/30 bg-danger/10 px-5 py-4 text-center">
             <div className="text-[13px] font-semibold text-danger">
-              Could not load the workspace
+              {t("app.couldNotLoadWorkspace")}
             </div>
             <p className="mt-1 text-[12px] leading-relaxed text-secondary">
               {bootstrapError}
@@ -459,11 +468,11 @@ export default function App() {
               className="mt-3"
               onClick={() => setBootstrapAttempt((value) => value + 1)}
             >
-              Retry
+              {t("common.retry")}
             </Button>
           </div>
         ) : (
-          "Loading YT Studio workspace…"
+          t("app.loadingWorkspace")
         )}
       </div>
     );
@@ -530,6 +539,11 @@ export default function App() {
         }
         onClearMetaSelection={() => setMetaSelectedIds([])}
         onSynthesizeMeta={() => openMetaSummary(metaSelectedIds)}
+        onUiLanguageChanged={(nextLang) =>
+          setBootstrap((current) =>
+            current ? { ...current, config: { ...current.config, ui_language: nextLang } } : current,
+          )
+        }
       />
 
       <main className="min-w-0 flex-1 overflow-hidden">
@@ -572,7 +586,7 @@ export default function App() {
                     if (fallback.ok && fallback.data?.text) text = fallback.data.text;
                   }
                   if (!text.trim()) {
-                    notify("Clipboard is empty or unavailable");
+                    notify(t("app.clipboardEmpty"));
                     return;
                   }
                   setUrls((current) => (current ? `${current}\n${text}` : text));
@@ -752,13 +766,13 @@ export default function App() {
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-[13px] text-ink">
-                Update available{" "}
+                {t("app.updateAvailable")}{" "}
                 <span className="font-mono font-medium tabular-nums">
                   v{appUpdate.latest_version}
                 </span>
               </span>
               <IconButton
-                label="Dismiss update notification"
+                label={t("app.dismissUpdateNotification")}
                 onClick={() => void dismissAppUpdate()}
               >
                 <X className="h-3.5 w-3.5 shrink-0" />
@@ -770,7 +784,7 @@ export default function App() {
               className="mt-2"
               onClick={() => void openAppRelease()}
             >
-              View release
+              {t("app.viewRelease")}
             </Button>
           </div>
         ) : null}
@@ -781,21 +795,21 @@ export default function App() {
               <div className="min-w-0">
                 <div className="text-[13px] font-semibold text-ink">
                   {completedJob.job === "meta_summary"
-                    ? "Meta-Summary finished"
+                    ? t("app.metaFinished")
                     : completedJob.job === "recorder"
-                      ? "Recording transcribed"
+                      ? t("app.recordingTranscribed")
                       : completedJob.job === "summary"
-                        ? "Summary finished"
-                        : "Batch finished"}
+                        ? t("app.summaryFinished")
+                        : t("app.batchFinished")}
                 </div>
                 <div className="mt-0.5 truncate text-[11px] text-muted">
                   {completedDocument?.title ??
                     completedJob.current_title ??
                     completedJob.result_dir ??
-                    "Results are ready in the output folder"}
+                    t("app.resultsReady")}
                 </div>
               </div>
-              <IconButton label="Dismiss" onClick={() => setCompletionDismissed(true)}>
+              <IconButton label={t("common.dismiss")} onClick={() => setCompletionDismissed(true)}>
                 <X className="h-3.5 w-3.5" />
               </IconButton>
             </div>
@@ -807,7 +821,7 @@ export default function App() {
                   icon={<FileText className="h-3.5 w-3.5" />}
                   onClick={openCompletedDocument}
                 >
-                  Open Document
+                  {t("app.openDocument")}
                 </Button>
               ) : null}
               {batchMetaCandidates.length >= 2 ? (
@@ -816,7 +830,7 @@ export default function App() {
                   onClick={() => openMetaSummary(batchMetaCandidates)}
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-strong bg-surface-elevated px-3 text-[12px] font-semibold text-ink transition-colors duration-150 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
                 >
-                  <Sparkles className="h-3.5 w-3.5 text-accent" />
+                  <Sparkles className="h-3.5 w-3.5 text-accent-text" />
                   {metaStrings.metaSummaryCount(batchMetaCandidates.length)}
                 </button>
               ) : null}
@@ -826,7 +840,7 @@ export default function App() {
                 icon={<FolderOpen className="h-3.5 w-3.5" />}
                 onClick={() => openResultFolder(completedJob.result_dir)}
               >
-                Open Folder
+                {t("app.openFolder")}
               </Button>
             </div>
           </div>

@@ -32,17 +32,24 @@ import type {
   WhisperVariant,
 } from "../../lib/types";
 import { Badge, Button, Select, Toggle, inputClass } from "../../components/ui";
+import { useI18n } from "../../lib/I18nContext";
+import {
+  formatSttProviderSubtitle,
+  formatWhisperModelBlurb,
+  formatWhisperReadinessLabel,
+  formatWhisperVariantBlurb,
+  formatWhisperVariantWarning,
+  localizeWhisperMissingReason,
+} from "../../lib/i18n";
 import {
   WHISPER_MODEL_CATALOG,
   WHISPER_VARIANTS,
   canStartWhisperAction,
-  deleteButtonLabel,
   formatWhisperSize,
   normalizeSttModelForProvider,
   readinessItems,
   toggleDeleteArm,
   whisperVariantInfo,
-  whisperVariantWarning,
 } from "../settingsWhisperLocal";
 
 const STT_PROVIDERS: Array<{
@@ -97,12 +104,15 @@ const STT_REGIONS: Array<{ id: SttRegion; label: string }> = [
   { id: "au1", label: "AU1 (Australia)" },
 ];
 
-function sttKeyBadge(info: SttKeyInfo | undefined) {
-  if (!info) return <Badge>Checking…</Badge>;
-  if (info.status === "configured") return <Badge tone="success">Key configured</Badge>;
-  if (info.status === "reusing_ai_profile") return <Badge tone="accent">Reusing Gemini AI key</Badge>;
-  if (info.status === "locked_other_pc") return <Badge tone="danger">Key locked</Badge>;
-  return <Badge tone="warning">No key</Badge>;
+function sttKeyBadge(
+  info: SttKeyInfo | undefined,
+  t: (key: string, vars?: Record<string, string | number | null | undefined>) => string,
+) {
+  if (!info) return <Badge>{t("settingsStt.checking")}</Badge>;
+  if (info.status === "configured") return <Badge tone="success">{t("settingsStt.statusConfigured")}</Badge>;
+  if (info.status === "reusing_ai_profile") return <Badge tone="accent">{t("settingsStt.statusReusing")}</Badge>;
+  if (info.status === "locked_other_pc") return <Badge tone="danger">{t("settingsStt.statusLocked")}</Badge>;
+  return <Badge tone="warning">{t("settingsStt.statusNoKey")}</Badge>;
 }
 
 const NUMBER_KEYS = [
@@ -154,6 +164,7 @@ export function TranscriptionSection({
   onDirtyChange,
 }: TranscriptionSectionProps) {
   const bridge = getBridge();
+  const { t, formatError, lang } = useI18n();
 
   const setNumber = (key: (typeof NUMBER_KEYS)[number], value: string) => {
     const parsed = key === "paragraph_pause_sec" ? Number.parseFloat(value) : Number.parseInt(value, 10);
@@ -204,7 +215,7 @@ export function TranscriptionSection({
             });
           }
           if (payload.status === "cancelled") {
-            setWhisperMessage("Download cancelled — partial files were cleaned up.");
+            setWhisperMessage(t("settingsStt.downloadCancelled"));
           }
         }
       }
@@ -252,9 +263,9 @@ export function TranscriptionSection({
     setClearConfirm(false);
     if (result.ok && result.data) {
       onArchiveChanged(result.data.archive_count);
-      onToast("Archive cleared");
+      onToast(t("settingsStt.archiveCleared"));
     } else {
-      onToast(result.error ?? "Could not clear the archive");
+      onToast(formatError(result, t("settingsStt.couldNotClearArchive")));
     }
   };
 
@@ -269,9 +280,9 @@ export function TranscriptionSection({
       setSttEnteringKey(false);
       setSttClearConfirm(false);
       setSttTestResult(null);
-      onToast("STT API key saved securely");
+      onToast(t("settingsStt.sttKeySaved"));
     } else {
-      onToast(result.error ?? "Could not save the STT key");
+      onToast(formatError(result, t("settingsStt.couldNotSaveSttKey")));
     }
   };
 
@@ -288,9 +299,9 @@ export function TranscriptionSection({
       setSttStatuses(result.data.stt_key_statuses);
       onSaved(result.data.config, result.data.stt_readiness);
       setSttTestResult(null);
-      onToast("STT API key cleared");
+      onToast(t("settingsStt.sttKeyCleared"));
     } else {
-      onToast(result.error ?? "Could not clear the STT key");
+      onToast(formatError(result, t("settingsStt.couldNotClearSttKey")));
     }
   };
 
@@ -304,13 +315,13 @@ export function TranscriptionSection({
     if (!canStartWhisperAction(whisperBusy)) return;
     setWhisperBusy("binary");
     setWhisperProgress(0);
-    setWhisperMessage(`Requesting the whisper.cpp engine (${selectedVariant}) download…`);
+    setWhisperMessage(t("settingsStt.requestingRuntime", { variant: selectedVariant }));
     setSttTestResult(null);
     const result = await bridge.install_whisper_binary(selectedVariant);
     if (!result.ok) {
       setWhisperBusy(null);
       setWhisperProgress(null);
-      setWhisperMessage(result.error ?? "Could not start the whisper engine download");
+      setWhisperMessage(formatError(result, t("settingsStt.couldNotStartWhisperDownload")));
     }
   };
 
@@ -318,13 +329,13 @@ export function TranscriptionSection({
     if (!canStartWhisperAction(whisperBusy)) return;
     setWhisperBusy(`model:${modelId}`);
     setWhisperProgress(0);
-    setWhisperMessage(`Requesting model ${modelId} download…`);
+    setWhisperMessage(t("settingsStt.requestingModel", { model: modelId }));
     setSttTestResult(null);
     const result = await bridge.install_whisper_model(modelId);
     if (!result.ok) {
       setWhisperBusy(null);
       setWhisperProgress(null);
-      setWhisperMessage(result.error ?? "Could not start the model download");
+      setWhisperMessage(formatError(result, t("settingsStt.couldNotStartModelDownload")));
     }
   };
 
@@ -341,17 +352,19 @@ export function TranscriptionSection({
     if (result.ok && result.data) {
       applyWhisperStatus(result.data.whisper_status);
       setWhisperMessage(
-        result.data.deleted ? `Model ${result.data.model ?? modelId} deleted.` : "Model was not installed.",
+        result.data.deleted
+          ? t("settingsStt.modelDeleted", { model: result.data.model ?? modelId })
+          : t("settingsStt.modelNotInstalled"),
       );
     } else {
-      setWhisperMessage(result.error ?? "Could not delete the model");
+      setWhisperMessage(formatError(result, t("settingsStt.couldNotDeleteModel")));
     }
   };
 
   const cancelWhisperDownload = async () => {
     const result = await bridge.cancel_whisper_download();
     if (!result.ok) {
-      setWhisperMessage(result.error ?? "Could not cancel the download");
+      setWhisperMessage(formatError(result, t("settingsStt.couldNotCancelDownload")));
     }
   };
 
@@ -367,7 +380,7 @@ export function TranscriptionSection({
     if (result.ok && result.data) {
       setSttTestResult({ ok: result.data.ok, message: result.data.message });
     } else {
-      setSttTestResult({ ok: false, message: result.error ?? "Connection test failed" });
+      setSttTestResult({ ok: false, message: formatError(result, t("settingsStt.connectionTestFailed")) });
     }
   };
 
@@ -382,7 +395,7 @@ export function TranscriptionSection({
       if (!sttKeyInput.trim()) return null;
       const keyResult = await bridge.set_stt_api_key(draft.stt_provider, sttKeyInput);
       if (!keyResult.ok || !keyResult.data) {
-        onToast(keyResult.error ?? "Could not save the STT API key");
+        onToast(formatError(keyResult, t("settingsStt.couldNotSaveSttKeyFlush")));
         return { error: true };
       }
       setSttStatuses(keyResult.data.stt_key_statuses);
@@ -402,34 +415,36 @@ export function TranscriptionSection({
   return (
               <div className="space-y-4">
                 <div>
-                  <h3 className="text-[14px] font-semibold text-ink">Transcription & archive</h3>
+                  <h3 className="text-[14px] font-semibold text-ink">{t("settingsStt.title")}</h3>
                   <p className="mt-1 text-[12px] text-muted">
                     {isLocalWhisper
-                      ? "Offline speech-to-text on this PC; captions and the archive stay below."
-                      : "Cloud speech-to-text for meetings and local media; captions and the archive stay below."}
+                      ? t("settingsStt.subtitleLocal")
+                      : t("settingsStt.subtitleCloud")}
                   </p>
                 </div>
                 <div className="rounded-lg border border-subtle bg-input p-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Mic className="h-3.5 w-3.5 shrink-0 text-accent" />
+                    <Mic className="h-3.5 w-3.5 shrink-0 text-accent-text" />
                     <div className="text-[12px] font-medium text-secondary">
-                      {isLocalWhisper ? "Local speech-to-text (whisper.cpp)" : "Cloud speech-to-text (STT)"}
+                      {isLocalWhisper ? t("settingsStt.localHeading") : t("settingsStt.cloudHeading")}
                     </div>
                     {isLocalWhisper ? (
                       <Badge tone={whisperStatus?.readiness.ready ? "success" : "warning"}>
-                        Local · Offline
+                        {t("settingsStt.localBadge")}
                       </Badge>
                     ) : (
-                      sttKeyBadge(sttInfo)
+                      sttKeyBadge(sttInfo, t)
                     )}
                   </div>
-                  <p className="mt-1 max-w-[520px] text-[11px] leading-relaxed text-muted">{sttMeta.subtitle}</p>
+                  <p className="mt-1 max-w-[520px] text-[11px] leading-relaxed text-muted">
+                    {formatSttProviderSubtitle(sttMeta.id, lang) ?? sttMeta.subtitle}
+                  </p>
 
                   <div className="mt-3 grid grid-cols-2 gap-3">
                     <label className="block">
-                      <span className="mb-1 block text-[12px] font-medium text-secondary">Provider</span>
+                      <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsStt.provider")}</span>
                       <Select
-                        aria-label="Provider"
+                        aria-label={t("settingsStt.provider")}
                         value={draft.stt_provider}
                         onChange={(value) => {
                           const provider = value as SttProvider;
@@ -447,21 +462,31 @@ export function TranscriptionSection({
                         }}
                         options={STT_PROVIDERS.map((provider) => ({
                           value: provider.id,
-                          label: provider.label,
+                          label:
+                            provider.id === "whisper_local"
+                              ? t("settingsStt.providerLocal")
+                              : provider.label,
                         }))}
                       />
                     </label>
                     <label className="block">
-                      <span className="mb-1 block text-[12px] font-medium text-secondary">Language mode</span>
+                      <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsStt.languageMode")}</span>
                       <Select
-                        aria-label="Language mode"
+                        aria-label={t("settingsStt.languageMode")}
                         value={draft.stt_language}
                         onChange={(value) =>
                           setDraft((current) => ({ ...current, stt_language: value as SttLanguage }))
                         }
                         options={STT_LANGUAGES.map((language) => ({
                           value: language.id,
-                          label: language.label,
+                          label:
+                            language.id === "id_en"
+                              ? t("settingsStt.languageIndoEnglish")
+                              : language.id === "id"
+                                ? t("settingsStt.languageIndonesian")
+                                : language.id === "en"
+                                  ? t("settingsStt.languageEnglish")
+                                  : t("settingsStt.languageAuto"),
                         }))}
                       />
                     </label>
@@ -470,32 +495,32 @@ export function TranscriptionSection({
                   <div className="mt-3 grid grid-cols-2 gap-3">
                     {isLocalWhisper ? (
                       <div className="block">
-                        <span className="mb-1 block text-[12px] font-medium text-secondary">Active model</span>
+                        <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsStt.activeModel")}</span>
                         <span className={`${inputClass} block truncate font-mono text-[12px] leading-5 text-secondary`}>
                           {draft.stt_model || "ggml-small.bin"}
                         </span>
                         <span className="mt-1 block text-[11px] text-muted">
-                          Pick a model in the Offline model list below.
+                          {t("settingsStt.pickModelHint")}
                         </span>
                       </div>
                     ) : (
                       <label className="block">
-                        <span className="mb-1 block text-[12px] font-medium text-secondary">Model override</span>
+                        <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsStt.modelOverride")}</span>
                         <input
                           className={`${inputClass} font-mono`}
                           value={draft.stt_model}
                           onChange={(event) =>
                             setDraft((current) => ({ ...current, stt_model: event.target.value }))
                           }
-                          placeholder={`Provider default (${sttMeta.defaultModel})`}
+                          placeholder={t("settingsStt.providerDefaultPlaceholder", { model: sttMeta.defaultModel })}
                         />
                       </label>
                     )}
                     {draft.stt_provider === "speechmatics" ? (
                       <label className="block">
-                        <span className="mb-1 block text-[12px] font-medium text-secondary">Region</span>
+                        <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsStt.region")}</span>
                         <Select
-                          aria-label="Region"
+                          aria-label={t("settingsStt.region")}
                           value={draft.stt_speechmatics_region}
                           onChange={(value) =>
                             setDraft((current) => ({
@@ -505,13 +530,18 @@ export function TranscriptionSection({
                           }
                           options={STT_REGIONS.map((region) => ({
                             value: region.id,
-                            label: region.label,
+                            label:
+                              region.id === "eu1"
+                                ? t("settingsStt.regionEu")
+                                : region.id === "us1"
+                                  ? t("settingsStt.regionUs")
+                                  : t("settingsStt.regionAu"),
                           }))}
                         />
                       </label>
                     ) : (
                       <label className="block">
-                        <span className="mb-1 block text-[12px] font-medium text-secondary">Chunk size (minutes)</span>
+                        <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsStt.chunkMinutes")}</span>
                         <input
                           className={`${inputClass} max-w-[140px] font-mono`}
                           type="number"
@@ -531,7 +561,7 @@ export function TranscriptionSection({
 
                   {draft.stt_provider === "speechmatics" ? (
                     <label className="mt-3 block max-w-[180px]">
-                      <span className="mb-1 block text-[12px] font-medium text-secondary">Chunk size (minutes)</span>
+                      <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsStt.chunkMinutes")}</span>
                       <input
                         className={`${inputClass} font-mono`}
                         type="number"
@@ -552,11 +582,11 @@ export function TranscriptionSection({
                     <Toggle
                       checked={draft.stt_diarize}
                       onChange={(value) => setDraft((current) => ({ ...current, stt_diarize: value }))}
-                      label="Speaker diarization"
+                      label={t("settingsStt.diarize")}
                       hint={
                         isLocalWhisper
-                          ? "Local Whisper does not label speakers yet — speaker names stay empty in local transcripts."
-                          : "Label speaker turns consistently across chunks."
+                          ? t("settingsStt.diarizeLocalHint")
+                          : t("settingsStt.diarizeCloudHint")
                       }
                     />
                     <Toggle
@@ -564,8 +594,8 @@ export function TranscriptionSection({
                       onChange={(value) =>
                         setDraft((current) => ({ ...current, stt_delete_temp_audio: value }))
                       }
-                      label="Auto-delete temp audio"
-                      hint="Completed runs remove voice chunks; partial runs keep them for resume."
+                      label={t("settingsStt.deleteTempAudio")}
+                      hint={t("settingsStt.deleteTempAudioHint")}
                     />
                     {draft.stt_provider === "gemini" ? (
                       <div className="col-span-2 border-t border-subtle pt-3">
@@ -574,8 +604,8 @@ export function TranscriptionSection({
                           onChange={(value) =>
                             setDraft((current) => ({ ...current, stt_reuse_gemini_ai_key: value }))
                           }
-                          label="Reuse the Gemini AI key when no dedicated STT key is set"
-                          hint="Uses an existing Gemini Provider Profile key from the DPAPI vault."
+                          label={t("settingsStt.reuseGemini")}
+                          hint={t("settingsStt.reuseGeminiHint")}
                         />
                       </div>
                     ) : null}
@@ -585,41 +615,45 @@ export function TranscriptionSection({
                     <div className="mt-3 space-y-3 rounded-lg border border-subtle bg-surface/50 p-3">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <Cpu className="h-3.5 w-3.5 shrink-0 text-accent" />
+                          <Cpu className="h-3.5 w-3.5 shrink-0 text-accent-text" />
                           <span className="text-[12px] font-semibold text-secondary">
-                            Runtime &amp; hardware (whisper.cpp)
+                            {t("settingsStt.runtimeHardware")}
                           </span>
                           {whisperBinaryInstalled ? (
                             <Badge tone="success">
-                              Installed: {whisperVariantInfo(whisperBinary?.variant ?? "").label}
+                              {t("settingsStt.installedVariant", {
+                                label: whisperVariantInfo(whisperBinary?.variant ?? "").label,
+                              })}
                               {whisperBinary?.version ? ` · ${whisperBinary.version}` : ""}
                             </Badge>
                           ) : (
-                            <Badge tone="warning">Not installed</Badge>
+                            <Badge tone="warning">{t("settingsStt.notInstalled")}</Badge>
                           )}
                           {whisperStatus?.hardware ? (
                             <Badge tone="accent">
-                              Recommended: {whisperVariantInfo(whisperStatus.hardware.recommended_variant).label}
+                              {t("settingsStt.recommendedVariant", {
+                                label: whisperVariantInfo(whisperStatus.hardware.recommended_variant).label,
+                              })}
                             </Badge>
                           ) : null}
                         </div>
                         <p className="mt-1 text-[11px] leading-relaxed text-muted">
                           {whisperStatus?.hardware
-                            ? `${whisperStatus.hardware.cpu_threads} CPU threads${
+                            ? `${t("settingsStt.cpuThreads", { count: whisperStatus.hardware.cpu_threads })}${
                                 whisperStatus.hardware.gpu_name
                                   ? ` · ${whisperStatus.hardware.gpu_name}${
                                       whisperStatus.hardware.cuda_version
                                         ? ` · CUDA ${whisperStatus.hardware.cuda_version}`
                                         : ""
                                     }`
-                                  : " · No NVIDIA GPU detected"
+                                  : ` · ${t("settingsStt.noGpu")}`
                               }`
-                            : "Checking hardware…"}
+                            : t("settingsStt.checkingHardware")}
                         </p>
                         <div
                           className="mt-2 grid grid-cols-2 gap-2"
                           role="radiogroup"
-                          aria-label="Whisper runtime variant"
+                          aria-label={t("settingsStt.runtimeVariantAria")}
                         >
                           {WHISPER_VARIANTS.map((variant) => (
                             <label
@@ -645,11 +679,12 @@ export function TranscriptionSection({
                           ))}
                         </div>
                         <p className="mt-1 text-[11px] text-muted">
-                          {whisperVariantInfo(selectedVariant).blurb}
+                          {formatWhisperVariantBlurb(selectedVariant, lang) ??
+                            whisperVariantInfo(selectedVariant).blurb}
                         </p>
-                        {whisperVariantWarning(selectedVariant) ? (
+                        {formatWhisperVariantWarning(selectedVariant, lang) ? (
                           <p role="status" className="mt-1 text-[11px] font-medium text-warning">
-                            {whisperVariantWarning(selectedVariant)}
+                            {formatWhisperVariantWarning(selectedVariant, lang)}
                           </p>
                         ) : null}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -660,14 +695,14 @@ export function TranscriptionSection({
                             onClick={() => void installWhisperBinary()}
                           >
                             {whisperBinaryMatches
-                              ? "Installed"
+                              ? t("settingsGeneral.installed")
                               : whisperBinaryInstalled
-                                ? "Switch Variant"
-                                : "Install Runtime"}
+                                ? t("settingsStt.switchVariant")
+                                : t("settingsStt.installRuntime")}
                           </Button>
                           {whisperBusy !== null ? (
                             <Button size="sm" variant="ghost" onClick={() => void cancelWhisperDownload()}>
-                              Cancel download
+                              {t("settingsStt.cancelDownload")}
                             </Button>
                           ) : null}
                         </div>
@@ -678,7 +713,7 @@ export function TranscriptionSection({
                                 className="h-2 w-full"
                                 max={100}
                                 value={Math.round(whisperProgress * 100)}
-                                aria-label="Whisper download progress"
+                                aria-label={t("settingsStt.downloadProgressAria")}
                               />
                             ) : null}
                             {whisperMessage ? (
@@ -689,10 +724,8 @@ export function TranscriptionSection({
                       </div>
 
                       <div>
-                        <div className="text-[12px] font-semibold text-secondary">Offline model</div>
-                        <p className="mt-0.5 text-[11px] text-muted">
-                          Models live in data/models/whisper/ and are verified by SHA-256 before use.
-                        </p>
+                        <div className="text-[12px] font-semibold text-secondary">{t("settingsStt.offlineModel")}</div>
+                        <p className="mt-0.5 text-[11px] text-muted">{t("settingsStt.offlineModelHint")}</p>
                         <div className="mt-2 space-y-1.5">
                           {WHISPER_MODEL_CATALOG.map((entry) => {
                             const item =
@@ -718,22 +751,24 @@ export function TranscriptionSection({
                                         stt_model: entry.file,
                                       }))
                                     }
-                                    aria-label={`Use ${entry.file} as the active model`}
+                                    aria-label={t("settingsStt.useModelAria", { file: entry.file })}
                                   />
                                   <span className="min-w-0">
                                     <span className="block truncate font-mono text-[12px] text-ink">
                                       {entry.file}
                                     </span>
-                                    <span className="block text-[11px] text-muted">{entry.blurb}</span>
+                                    <span className="block text-[11px] text-muted">
+                                      {formatWhisperModelBlurb(entry.id, lang) ?? entry.blurb}
+                                    </span>
                                   </span>
                                 </label>
                                 <span className="text-[11px] text-muted">
                                   {formatWhisperSize(entry.sizeBytes)}
                                 </span>
-                                {isActive ? <Badge tone="accent">Active</Badge> : null}
+                                {isActive ? <Badge tone="accent">{t("aiSwitcher.active")}</Badge> : null}
                                 {downloaded ? (
                                   <>
-                                    <Badge tone="success">Downloaded</Badge>
+                                    <Badge tone="success">{t("settingsStt.downloaded")}</Badge>
                                     <Button
                                       size="sm"
                                       variant={armedDeleteId === entry.id ? "danger" : "ghost"}
@@ -742,7 +777,9 @@ export function TranscriptionSection({
                                       onClick={() => void deleteWhisperModel(entry.id)}
                                       icon={<Trash2 className="h-3.5 w-3.5 shrink-0" />}
                                     >
-                                      {deleteButtonLabel(armedDeleteId, entry.id)}
+                                      {armedDeleteId === entry.id
+                                        ? t("settingsStt.confirmDeleteModel")
+                                        : t("settingsStt.deleteModel")}
                                     </Button>
                                   </>
                                 ) : (
@@ -755,7 +792,7 @@ export function TranscriptionSection({
                                     onClick={() => void downloadWhisperModel(entry.id)}
                                     icon={<Download className="h-3.5 w-3.5 shrink-0" />}
                                   >
-                                    Download
+                                    {t("settingsStt.download")}
                                   </Button>
                                 )}
                               </div>
@@ -764,18 +801,20 @@ export function TranscriptionSection({
                         </div>
                         {!whisperStatus ? (
                           <p className="mt-2 text-[11px] text-muted" role="status">
-                            Checking local Whisper status…
+                            {t("settingsStt.checkingWhisperStatus")}
                           </p>
                         ) : null}
                       </div>
 
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[12px] font-semibold text-secondary">Readiness</span>
+                          <span className="text-[12px] font-semibold text-secondary">{t("settingsStt.readiness")}</span>
                           {whisperItems.map((item) => (
                             <span key={item.key} className="inline-flex items-center gap-1">
                               {item.ok ? <CheckCircle2 className="h-3.5 w-3.5 text-success" /> : null}
-                              <Badge tone={item.ok ? "success" : "warning"}>{item.label}</Badge>
+                              <Badge tone={item.ok ? "success" : "warning"}>
+                                {formatWhisperReadinessLabel(item.key, lang)}
+                              </Badge>
                             </span>
                           ))}
                         </div>
@@ -783,7 +822,7 @@ export function TranscriptionSection({
                           .filter((item) => !item.ok)
                           .map((item) => (
                             <p key={item.key} className="mt-1 text-[11px] text-warning">
-                              {item.reason}
+                              {localizeWhisperMissingReason(item.reason, lang)}
                             </p>
                           ))}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -795,7 +834,7 @@ export function TranscriptionSection({
                               busy={ffmpegBusy}
                               onClick={() => void installFfmpeg()}
                             >
-                              Install FFmpeg
+                              {t("settingsStt.installFfmpeg")}
                             </Button>
                           ) : null}
                           <Button
@@ -805,7 +844,7 @@ export function TranscriptionSection({
                             busy={sttTestBusy}
                             onClick={() => void testStt()}
                           >
-                            Test Local Engine
+                            {t("settingsStt.testLocalEngine")}
                           </Button>
                           {sttTestResult ? (
                             <span role="status" aria-live="polite">
@@ -828,33 +867,34 @@ export function TranscriptionSection({
                           auto_transcribe_no_caption: value,
                         }))
                       }
-                      label="Auto-transcribe YouTube videos without captions"
-                      hint="Falls back to the active STT provider when no caption track exists; videos with captions keep the fast caption path."
+                      label={t("settingsStt.autoTranscribe")}
+                      hint={t("settingsStt.autoTranscribeHint")}
                     />
                   </div>
 
                   {!isLocalWhisper ? (
                   <div className="mt-3 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[12px] font-medium text-secondary">API key</span>
+                      <span className="text-[12px] font-medium text-secondary">{t("settingsStt.apiKey")}</span>
                       {sttInfo?.status === "configured" ? (
                         <Badge tone="success">
-                          Configured{sttInfo.hint ? ` · ${sttInfo.hint}` : ""}
+                          {t("settingsStt.configuredBadge")}
+                          {sttInfo.hint ? ` · ${sttInfo.hint}` : ""}
                         </Badge>
                       ) : null}
                       {sttInfo?.status === "reusing_ai_profile" ? (
                         <Badge tone="accent">
-                          Reusing Gemini AI key{sttInfo.hint ? ` · ${sttInfo.hint}` : ""}
+                          {t("settingsStt.statusReusing")}
+                          {sttInfo.hint ? ` · ${sttInfo.hint}` : ""}
                         </Badge>
                       ) : null}
                       {sttInfo?.status === "locked_other_pc" ? (
-                        <Badge tone="danger">Locked to another PC</Badge>
+                        <Badge tone="danger">{t("settingsStt.lockedBadge")}</Badge>
                       ) : null}
                     </div>
                     {sttInfo?.status === "locked_other_pc" ? (
                       <div className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] leading-relaxed text-warning">
-                        This key was encrypted for another Windows PC/user (DPAPI), so it cannot be
-                        read here. Paste the key again to re-activate it.
+                        {t("settingsStt.lockedNotice")}
                       </div>
                     ) : null}
                     {sttEnteringKey || !sttInfo || sttInfo.status === "missing" ? (
@@ -865,7 +905,7 @@ export function TranscriptionSection({
                           autoComplete="off"
                           value={sttKeyInput}
                           onChange={(event) => setSttKeyInput(event.target.value)}
-                          placeholder="Paste STT API key…"
+                          placeholder={t("settingsStt.pasteKeyPlaceholder")}
                         />
                         <Button
                           size="sm"
@@ -874,7 +914,7 @@ export function TranscriptionSection({
                           icon={<KeyRound className="h-3.5 w-3.5 shrink-0" />}
                           onClick={() => void saveSttKey()}
                         >
-                          Save Key
+                          {t("settingsStt.saveKey")}
                         </Button>
                         {sttEnteringKey ? (
                           <Button
@@ -885,14 +925,14 @@ export function TranscriptionSection({
                               setSttKeyInput("");
                             }}
                           >
-                            Cancel
+                            {t("common.cancel")}
                           </Button>
                         ) : null}
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-center gap-2">
                         <Button size="sm" variant="ghost" onClick={() => setSttEnteringKey(true)}>
-                          Replace
+                          {t("settingsStt.replace")}
                         </Button>
                         <Button
                           size="sm"
@@ -900,7 +940,7 @@ export function TranscriptionSection({
                           busy={busy === "stt-key"}
                           onClick={() => void clearSttKey()}
                         >
-                          {sttClearConfirm ? "Confirm clear key" : "Clear"}
+                          {sttClearConfirm ? t("settingsStt.confirmClearKey") : t("common.clear")}
                         </Button>
                       </div>
                     )}
@@ -912,7 +952,7 @@ export function TranscriptionSection({
                         busy={sttTestBusy}
                         onClick={() => void testStt()}
                       >
-                        Test Connection
+                        {t("settingsStt.testConnection")}
                       </Button>
                       {sttTestResult ? (
                         <span role="status" aria-live="polite">
@@ -922,20 +962,17 @@ export function TranscriptionSection({
                         </span>
                       ) : null}
                     </div>
-                    <p className="text-[11px] text-muted">
-                      Keys are encrypted at rest with Windows DPAPI and can never be viewed again —
-                      Replace or Clear only. A locked key is never sent to the frontend.
-                    </p>
+                    <p className="text-[11px] text-muted">{t("settingsStt.dpapiNote")}</p>
                   </div>
                   ) : null}
                 </div>
                 <div>
-                  <h4 className="text-[13px] font-semibold text-ink">Captions & archive</h4>
-                  <p className="mt-1 text-[12px] text-muted">Sequential fetching, hard cap 10, native-language captions only.</p>
+                  <h4 className="text-[13px] font-semibold text-ink">{t("settingsStt.captionsTitle")}</h4>
+                  <p className="mt-1 text-[12px] text-muted">{t("settingsStt.captionsDesc")}</p>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <label className="block">
-                    <span className="mb-1 block text-[12px] font-medium text-secondary">Min cooldown (sec)</span>
+                    <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsStt.minCooldown")}</span>
                     <input
                       className={`${inputClass} font-mono`}
                       type="number"
@@ -945,7 +982,7 @@ export function TranscriptionSection({
                     />
                   </label>
                   <label className="block">
-                    <span className="mb-1 block text-[12px] font-medium text-secondary">Max cooldown (sec)</span>
+                    <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsStt.maxCooldown")}</span>
                     <input
                       className={`${inputClass} font-mono`}
                       type="number"
@@ -959,12 +996,16 @@ export function TranscriptionSection({
                   <Toggle
                     checked={draft.use_archive}
                     onChange={(value) => setDraft((current) => ({ ...current, use_archive: value }))}
-                    label="Skip already downloaded videos"
-                    hint={`Archived: ${archiveCount} video${archiveCount === 1 ? "" : "s"}`}
+                    label={t("settingsStt.skipDownloaded")}
+                    hint={
+                      archiveCount === 1
+                        ? t("settingsStt.archivedSingular", { count: archiveCount })
+                        : t("settingsStt.archivedPlural", { count: archiveCount })
+                    }
                   />
                   <div className="mt-2 flex items-center gap-2">
                     <Button size="sm" onClick={() => bridge.open_archive_file()}>
-                      Open archive.txt
+                      {t("settingsStt.openArchive")}
                     </Button>
                     <Button
                       size="sm"
@@ -972,7 +1013,7 @@ export function TranscriptionSection({
                       busy={busy === "archive"}
                       onClick={clearArchive}
                     >
-                      {clearConfirm ? "Confirm clear archive" : "Clear Archive"}
+                      {clearConfirm ? t("settingsStt.confirmClearArchive") : t("settingsStt.clearArchive")}
                     </Button>
                   </div>
                 </div>
@@ -981,11 +1022,11 @@ export function TranscriptionSection({
                     <Toggle
                       checked={draft.strip_non_speech}
                       onChange={(value) => setDraft((current) => ({ ...current, strip_non_speech: value }))}
-                      label="Strip [Music] and [Applause]"
+                      label={t("settingsStt.stripNonSpeech")}
                     />
                   </div>
                   <label className="block rounded-lg border border-subtle bg-input p-3">
-                    <span className="mb-1 block text-[12px] font-medium text-secondary">Paragraph pause (sec)</span>
+                    <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsStt.paragraphPause")}</span>
                     <input
                       className={`${inputClass} max-w-[120px] font-mono`}
                       type="number"
@@ -997,7 +1038,7 @@ export function TranscriptionSection({
                   </label>
                 </div>
                 <label className="block">
-                  <span className="mb-1 block text-[12px] font-medium text-secondary">Cookies path</span>
+                  <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsStt.cookiesPath")}</span>
                   <div className="flex gap-2">
                     <input
                       className={`${inputClass} font-mono`}
@@ -1005,22 +1046,22 @@ export function TranscriptionSection({
                       onChange={(event) =>
                         setDraft((current) => ({ ...current, cookies_path: event.target.value }))
                       }
-                      placeholder="Optional cookies.txt"
+                      placeholder={t("settingsStt.cookiesPlaceholder")}
                     />
                     <Button size="sm" onClick={browseCookies}>
-                      Browse
+                      {t("common.browse")}
                     </Button>
                     <Button
                       size="sm"
                       variant="ghost"
                       onClick={() => setDraft((current) => ({ ...current, cookies_path: "" }))}
                     >
-                      Clear
+                      {t("common.clear")}
                     </Button>
                   </div>
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[12px] font-medium text-secondary">Output folder</span>
+                  <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsStt.outputFolder")}</span>
                   <input
                     className={`${inputClass} font-mono`}
                     value={draft.output_dir}
@@ -1030,8 +1071,7 @@ export function TranscriptionSection({
                   />
                 </label>
                 <div className="rounded-lg border border-subtle bg-input px-3 py-2 text-[12px] text-muted">
-                  Batch cap is hard-limited to <span className="font-mono text-ink">10</span> new videos per run. Settings are
-                  snapshotted when a batch starts.
+                  {t("settingsStt.batchCapStart")} <span className="font-mono text-ink">10</span> {t("settingsStt.batchCapEnd")}
                 </div>
               </div>
   );

@@ -339,6 +339,7 @@ export const DEFAULT_CONFIG: Config = {
   stt_delete_temp_audio: true,
   stt_whisper_variant: "cpu",
   auto_transcribe_no_caption: true,
+  ui_language: "en",
 };
 
 export const PRESETS: Preset[] = [

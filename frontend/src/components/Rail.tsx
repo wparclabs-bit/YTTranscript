@@ -31,14 +31,14 @@ import type {
   JobState,
   LibraryItem,
   RecorderStatus,
+  UiLanguage,
   ViewId,
 } from "../lib/types";
+import { useI18n } from "../lib/I18nContext";
 import { getMetaSummaryStrings } from "../lib/metaSummaryI18n";
 import { META_MAX_SELECTION } from "../lib/metaSummaryState";
 import { formatRecorderDuration } from "../views/liveRecorderState";
 import { Badge, Checkbox, IconButton, Select } from "./ui";
-
-const metaStrings = getMetaSummaryStrings("en");
 
 type Theme = "dark" | "light";
 
@@ -81,6 +81,7 @@ type RailProps = {
   onToggleMetaItem?: (item: LibraryItem) => void;
   onClearMetaSelection?: () => void;
   onSynthesizeMeta?: () => void;
+  onUiLanguageChanged?: (lang: UiLanguage) => void;
 };
 
 function initials(channel: string): string {
@@ -93,6 +94,8 @@ function initials(channel: string): string {
 }
 
 function ArtifactBadges({ item }: { item: LibraryItem }) {
+  const { lang } = useI18n();
+  const metaStrings = getMetaSummaryStrings(lang);
   const hasPdf = item.summaries.some((summary) => summary.pdf_path);
   const hasSummary = item.summaries.length > 0;
   return (
@@ -149,11 +152,12 @@ function RailNav({
   status?: ReturnType<typeof recorderInline>;
   recoveryCount?: number;
 }) {
+  const { t } = useI18n();
   const toneClass =
     status?.tone === "warning"
       ? "text-warning"
       : status?.tone === "accent"
-        ? "text-accent"
+        ? "text-accent-text"
         : "text-danger";
   return (
     <button
@@ -172,7 +176,7 @@ function RailNav({
           className="absolute left-0 top-1/2 h-5 w-[2px] -translate-y-1/2 rounded-full bg-[var(--accent)]"
         />
       ) : null}
-      <span className={active ? "text-accent" : "text-current"}>{icon}</span>
+      <span className={active ? "text-accent-text" : "text-current"}>{icon}</span>
       {collapsed ? (
         status ? (
           <span
@@ -211,7 +215,9 @@ function RailNav({
       ) : null}
       {!collapsed && !status && recoveryCount > 0 ? (
         <span
-          title={`${recoveryCount} interrupted recording${recoveryCount === 1 ? "" : "s"} to recover`}
+          title={t(recoveryCount === 1 ? "rail.recoverySingular" : "rail.recoveryPlural", {
+            count: recoveryCount,
+          })}
           className="ml-auto inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-[11px] font-semibold text-on-accent"
         >
           {recoveryCount}
@@ -244,6 +250,8 @@ function LibraryRow({
   metaDisabled?: boolean;
   onToggleMeta?: (item: LibraryItem) => void;
 }) {
+  const { lang, t } = useI18n();
+  const metaStrings = getMetaSummaryStrings(lang);
   const thumbRef = useRef<HTMLDivElement>(null);
   const requested = useRef(false);
   const path = item.thumbnail_path;
@@ -325,8 +333,8 @@ function LibraryRow({
       <div className="pointer-events-none absolute right-2 top-2 flex gap-1 rounded-lg bg-surface/90 opacity-0 shadow-sm backdrop-blur transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
         <button
           type="button"
-          aria-label="Export PDF"
-          title="Export PDF"
+          aria-label={t("rail.exportPdf")}
+          title={t("rail.exportPdf")}
           disabled={!item.summaries.length}
           onClick={() => onQuickExport(item, "pdf")}
           className="inline-flex h-7 w-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"
@@ -335,8 +343,8 @@ function LibraryRow({
         </button>
         <button
           type="button"
-          aria-label="Export HTML"
-          title="Export HTML"
+          aria-label={t("rail.exportHtml")}
+          title={t("rail.exportHtml")}
           disabled={!item.summaries.length}
           onClick={() => onQuickExport(item, "html")}
           className="inline-flex h-7 w-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"
@@ -345,6 +353,75 @@ function LibraryRow({
         </button>
       </div>
     </li>
+  );
+}
+
+function LanguageSwitcher({
+  collapsed,
+  onToast,
+  onChanged,
+}: {
+  collapsed: boolean;
+  onToast: (message: string) => void;
+  onChanged?: (lang: UiLanguage) => void;
+}) {
+  const { lang, setLang, t, formatError } = useI18n();
+  const change = async (next: UiLanguage) => {
+    if (next === lang) return;
+    try {
+      const persisted = await setLang(next);
+      onChanged?.(persisted);
+    } catch (error) {
+      onToast(formatError(error as { error?: string; error_code?: string }));
+    }
+  };
+  const options: Array<{ value: UiLanguage; short: string; labelKey: string }> = [
+    { value: "en", short: "EN", labelKey: "settingsGeneral.uiLanguageEnglish" },
+    { value: "id", short: "ID", labelKey: "settingsGeneral.uiLanguageIndonesian" },
+  ];
+  const buttonClass = (active: boolean) =>
+    `inline-flex h-7 items-center justify-center rounded-lg border px-2 font-mono text-[11px] font-semibold tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${
+      active
+        ? "border-border-strong bg-surface-elevated text-ink"
+        : "border-transparent bg-transparent text-secondary hover:bg-hover hover:text-ink"
+    }`;
+  if (collapsed) {
+    const other = options.find((option) => option.value !== lang) ?? options[0];
+    const targetLabel = t(other.labelKey);
+    return (
+      <button
+        type="button"
+        aria-label={`${t("rail.toggleLanguage")}: ${targetLabel}`}
+        title={`${t("rail.toggleLanguage")}: ${targetLabel}`}
+        onClick={() => void change(other.value)}
+        className={buttonClass(true)}
+      >
+        {lang.toUpperCase()}
+      </button>
+    );
+  }
+  return (
+    <div
+      role="group"
+      aria-label={t("rail.languageSwitcher")}
+      className="flex items-center gap-1"
+    >
+      {options.map((option) => {
+        const active = lang === option.value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-label={t(option.labelKey)}
+            aria-pressed={active}
+            onClick={() => void change(option.value)}
+            className={buttonClass(active)}
+          >
+            {option.short}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -387,14 +464,17 @@ export function Rail({
   onToggleMetaItem,
   onClearMetaSelection,
   onSynthesizeMeta,
+  onUiLanguageChanged,
 }: RailProps) {
+  const { lang, t, formatStage, formatError } = useI18n();
+  const metaStrings = getMetaSummaryStrings(lang);
   const activeJob = job && ["running", "paused", "cancelling"].includes(job.status);
   const status = recorderInline(recorderStatus);
 
   const quickExport = async (item: LibraryItem, kind: "pdf" | "html") => {
     const summary = item.summaries[0];
     if (!summary) {
-      onToast("No summary to export yet");
+      onToast(t("rail.noSummaryToExport"));
       return;
     }
     const bridge = getBridge();
@@ -403,10 +483,12 @@ export function Rail({
         ? await bridge.export_single_pdf(summary.md_path)
         : await bridge.export_markdown_to_html(summary.md_path, theme);
     if (!result.ok) {
-      onToast(result.error ?? `Could not start the ${kind.toUpperCase()} export`);
+      onToast(
+        formatError(result, t("rail.couldNotStartExport", { kind: kind.toUpperCase() })),
+      );
       return;
     }
-    onToast(kind === "pdf" ? "PDF export started" : "HTML export started");
+    onToast(t("rail.exportStarted", { kind: kind.toUpperCase() }));
   };
 
   const nav = (
@@ -441,7 +523,7 @@ export function Rail({
             : "items-center gap-2.5 px-3"
         }`}
       >
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent-soft text-accent">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent-soft text-accent-text">
           <AudioLines className="h-4 w-4" />
         </div>
         {!collapsed ? (
@@ -466,17 +548,17 @@ export function Rail({
               <button
                 type="button"
                 onClick={onOpenAppUpdate}
-                aria-label={`Update available: version ${appUpdateVersion}. Open App Updates in Settings.`}
-                className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent transition-colors duration-150 hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                aria-label={t("rail.updateAvailableAria", { version: appUpdateVersion })}
+                className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-text transition-colors duration-150 hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
               >
                 <Download className="h-3.5 w-3.5 shrink-0" />
-                v{appUpdateVersion} available
+                {t("rail.updateAvailable", { version: appUpdateVersion })}
               </button>
             ) : null}
           </div>
         ) : null}
         <IconButton
-          label={collapsed ? "Expand Rail" : "Collapse Rail"}
+          label={collapsed ? t("rail.expandRail") : t("rail.collapseRail")}
           onClick={onToggleCollapsed}
           className={collapsed ? "" : "ml-auto"}
         >
@@ -488,14 +570,14 @@ export function Rail({
         </IconButton>
       </div>
 
-      <nav aria-label="Workspace" className="space-y-1 px-2">
-        {nav("batch", "YouTube Batch", <Download className="h-4 w-4" />, onNewBatch)}
-        {nav("live", "Live Recorder", <Radio className="h-4 w-4" />, onLiveRecorder, {
+      <nav aria-label={t("rail.workspace")} className="space-y-1 px-2">
+        {nav("batch", t("rail.navBatch"), <Download className="h-4 w-4" />, onNewBatch)}
+        {nav("live", t("rail.navLive"), <Radio className="h-4 w-4" />, onLiveRecorder, {
           recoveryCount: recoverableCount,
         })}
-        {nav("import", "Import Media", <FileAudio className="h-4 w-4" />, onImportMedia)}
-        {nav("manual", "Manual Summarize", <Wand2 className="h-4 w-4" />, onManual)}
-        {nav("watchlist", "Watchlist", <Rss className="h-4 w-4" />, onWatchlist, {
+        {nav("import", t("rail.navImport"), <FileAudio className="h-4 w-4" />, onImportMedia)}
+        {nav("manual", t("rail.navManual"), <Wand2 className="h-4 w-4" />, onManual)}
+        {nav("watchlist", t("rail.navWatchlist"), <Rss className="h-4 w-4" />, onWatchlist, {
           badge: watchlistNewCount > 0 ? watchlistNewCount : undefined,
         })}
       </nav>
@@ -504,7 +586,7 @@ export function Rail({
         <div className="mt-4 flex min-h-0 flex-1 flex-col">
           <div className="flex items-center justify-between gap-2 px-4 pb-2">
             <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">
-              Library
+              {t("rail.library")}
             </span>
             <span className="flex items-center gap-1.5">
               <Badge className="px-1.5 py-0 font-mono tabular-nums">{library.length}</Badge>
@@ -514,7 +596,7 @@ export function Rail({
                 onClick={onToggleMetaSelectMode}
                 className={`inline-flex h-7 items-center rounded-lg border px-2 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${
                   metaSelectMode
-                    ? "border-accent/50 bg-card text-accent"
+                    ? "border-accent/50 bg-card text-accent-text"
                     : "border-subtle bg-transparent text-secondary hover:bg-hover hover:text-ink"
                 }`}
               >
@@ -528,19 +610,19 @@ export function Rail({
               <input
                 value={query}
                 onChange={(event) => onQueryChange(event.target.value)}
-                placeholder="Search library"
+                placeholder={t("rail.searchLibrary")}
                 className="h-8 w-full rounded-lg border border-subtle bg-input pl-8 pr-2.5 text-[12px] text-ink placeholder:text-muted focus:border-accent focus:outline-none"
               />
             </div>
             {channels.length > 1 ? (
               <Select
-                aria-label="Filter by channel"
+                aria-label={t("rail.filterByChannel")}
                 size="compact"
                 className="w-[96px] text-secondary"
                 value={channel || "__all__"}
                 onChange={(value) => onChannelChange(value === "__all__" ? "" : value)}
                 options={[
-                  { value: "__all__", label: "All" },
+                  { value: "__all__", label: t("rail.allChannels") },
                   ...channels.map((name) => ({ value: name, label: name })),
                 ]}
               />
@@ -550,14 +632,14 @@ export function Rail({
             {library.length === 0 ? (
               <div className="px-3 py-8 text-center">
                 <p className="text-[12px] leading-relaxed text-muted">
-                  Your library is empty.
+                  {t("rail.emptyLibrary")}
                 </p>
                 <button
                   type="button"
                   onClick={onNewBatch}
-                  className="mt-2 text-[12px] font-medium text-accent transition-colors hover:text-accent-hover"
+                  className="mt-2 text-[12px] font-medium text-accent-text transition-colors hover:text-accent-text-hover"
                 >
-                  Start a YouTube batch
+                  {t("rail.startYouTubeBatch")}
                 </button>
               </div>
             ) : (
@@ -603,7 +685,7 @@ export function Rail({
                     type="button"
                     disabled={metaSelectedIds.length < 2}
                     onClick={onSynthesizeMeta}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-accent/50 bg-surface-elevated px-3 text-[12px] font-semibold text-accent transition-colors duration-150 hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-accent/50 bg-surface-elevated px-3 text-[12px] font-semibold text-accent-text transition-colors duration-150 hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     {metaStrings.synthesize}
@@ -622,13 +704,13 @@ export function Rail({
           <button
             type="button"
             onClick={onOpenPipeline}
-            title={`${job?.paused ? "Paused" : "Active job"}: ${job?.stage_label ?? ""}`}
+            title={`${job?.paused ? t("rail.paused") : t("rail.activeJob")}: ${job?.stage ? formatStage(job.stage) : job?.stage_label ?? ""}`}
             className={`w-full text-left transition-colors duration-150 hover:bg-hover ${
               collapsed ? "flex justify-center px-0 py-2" : "px-3 py-2.5"
             }`}
           >
             {collapsed ? (
-              <span className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg text-accent">
+              <span className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg text-accent-text">
                 {job?.paused ? (
                   <PauseCircle className="h-4 w-4" />
                 ) : (
@@ -639,20 +721,20 @@ export function Rail({
             ) : (
               <>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-accent">
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-accent-text">
                     {job?.paused ? (
                       <PauseCircle className="h-3.5 w-3.5" />
                     ) : (
                       <PlayCircle className="h-3.5 w-3.5" />
                     )}
-                    {job?.paused ? "Paused" : "Active job"}
+                    {job?.paused ? t("rail.paused") : t("rail.activeJob")}
                   </span>
                   <span className="font-mono text-[11px] text-secondary tabular-nums">
                     {job?.total ? `${job.active_index}/${job.total}` : ""}
                   </span>
                 </div>
                 <div className="mt-1 truncate text-[12px] font-medium text-ink">
-                  {job?.stage_label}
+                  {job?.stage ? formatStage(job.stage) : job?.stage_label}
                 </div>
                 <div className="mt-2 h-1 overflow-hidden rounded-full bg-black/15">
                   <div
@@ -670,16 +752,17 @@ export function Rail({
           }`}
         >
           <IconButton
-            label={theme === "dark" ? "Switch to Light" : "Switch to Dark"}
+            label={theme === "dark" ? t("rail.switchToLight") : t("rail.switchToDark")}
             onClick={onToggleTheme}
           >
             {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </IconButton>
+          <LanguageSwitcher collapsed={collapsed} onToast={onToast} onChanged={onUiLanguageChanged} />
           <div className={`flex items-center gap-1 ${collapsed ? "flex-col" : ""}`}>
-            <IconButton label="Open Output folder" onClick={onOpenOutput}>
+            <IconButton label={t("rail.openOutputFolder")} onClick={onOpenOutput}>
               <FolderOpen className="h-4 w-4" />
             </IconButton>
-            <IconButton label="Settings" onClick={onOpenSettings}>
+            <IconButton label={t("rail.settings")} onClick={onOpenSettings}>
               <Settings className="h-4 w-4" />
             </IconButton>
           </div>

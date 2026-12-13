@@ -132,7 +132,7 @@ export function Badge({
 }) {
   const tones = {
     muted: "bg-hover text-secondary border-subtle",
-    accent: "bg-accent-soft text-accent border-accent/25",
+    accent: "bg-accent-soft text-accent-text border-accent/25",
     success: "bg-success/10 text-success border-success/30",
     warning: "bg-warning/10 text-warning border-warning/30",
     danger: "bg-danger/10 text-danger border-danger/30",
@@ -256,7 +256,7 @@ export function Select({
                 <RadixSelect.ItemText>
                   <span className="min-w-0 flex-1 truncate text-left">{option.label}</span>
                 </RadixSelect.ItemText>
-                <RadixSelect.ItemIndicator className="shrink-0 text-accent">
+                <RadixSelect.ItemIndicator className="shrink-0 text-accent-text">
                   <Check className="h-3.5 w-3.5" />
                 </RadixSelect.ItemIndicator>
               </RadixSelect.Item>
@@ -421,7 +421,7 @@ export function EmptyState({
 }) {
   return (
     <div className="flex min-h-[220px] flex-col items-center justify-center rounded-xl border border-dashed border-subtle bg-surface/40 px-8 py-10 text-center">
-      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-accent-soft text-accent">
+      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-accent-soft text-accent-text">
         {icon}
       </div>
       <h3 className="text-[14px] font-semibold text-ink">{title}</h3>

@@ -9,6 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { getBridge } from "../lib/bridge";
+import { useI18n } from "../lib/I18nContext";
 import { watchlistPrimaryAction } from "../lib/navigationState";
 import type { Config, WatchItem, WatchVideo } from "../lib/types";
 import { Badge, Button, Checkbox, EmptyState, Field, SectionHeading, Toggle, inputClass } from "../components/ui";
@@ -54,6 +55,13 @@ function selectionKey(itemId: string, videoId: string): string {
 
 export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged, onToast }: WatchlistProps) {
   const bridge = getBridge();
+  const { t, formatError } = useI18n();
+  const localizeKindHint = (hint: string): string => {
+    if (!hint) return "";
+    if (hint === "Playlist detected") return t("watchlist.playlistDetected");
+    if (hint === "Channel detected") return t("watchlist.channelDetected");
+    return t("watchlist.urlHint");
+  };
   const [items, setItems] = useState<WatchItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -91,7 +99,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
       if (result.ok && result.data) {
         applyPayload(result.data.items, result.data.new_count);
       } else {
-        setLoadError(result.error ?? "Could not load the watchlist.");
+        setLoadError(formatError(result, t("watchlist.loadFailedFallback")));
       }
     });
     return () => {
@@ -110,7 +118,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
     [allNew, selected],
   );
   const atCap = selectedEntries.length >= maxBatch;
-  const kindHint = detectKindHint(url);
+  const kindHint = localizeKindHint(detectKindHint(url));
 
   const toggleSelection = (entry: SelectedEntry) => {
     const key = selectionKey(entry.item.id, entry.video.video_id);
@@ -128,7 +136,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
   const addItem = async () => {
     const trimmed = url.trim();
     if (!trimmed) {
-      onToast("Paste a playlist or channel URL first");
+      onToast(t("watchlist.pasteFirst"));
       return;
     }
     setBusy("add");
@@ -139,20 +147,20 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
     });
     setBusy(null);
     if (!result.ok || !result.data) {
-      onToast(result.error ?? "Could not add this source");
+      onToast(formatError(result, t("watchlist.addFailed")));
       return;
     }
     applyPayload(result.data.items, result.data.new_count);
     setUrl("");
     setLabel("");
     setMaxItems("25");
-    onToast("Now watching this source — run Check to find new videos");
+    onToast(t("watchlist.addedOk"));
   };
 
   const toggleEnabled = async (item: WatchItem, enabled: boolean) => {
     const result = await bridge.update_watch_item(item.id, { enabled });
     if (!result.ok || !result.data) {
-      onToast(result.error ?? "Could not update this source");
+      onToast(formatError(result, t("watchlist.updateFailed")));
       return;
     }
     applyPayload(result.data.items, result.data.new_count);
@@ -168,11 +176,11 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
     setBusy(null);
     setConfirmRemoveId(null);
     if (!result.ok || !result.data) {
-      onToast(result.error ?? "Could not remove this source");
+      onToast(formatError(result, t("watchlist.removeFailed")));
       return;
     }
     applyPayload(result.data.items, result.data.new_count);
-    onToast("Removed from watchlist");
+    onToast(t("watchlist.removedOk"));
   };
 
   const checkOne = async (item: WatchItem) => {
@@ -180,13 +188,16 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
     const result = await bridge.sync_watchlist(item.id);
     setBusy(null);
     if (!result.ok || !result.data) {
-      onToast(result.error ?? "Could not check this source");
+      onToast(formatError(result, t("watchlist.checkFailed")));
       return;
     }
     applyPayload(result.data.items, result.data.new_count);
     const check = result.data.results[0];
     if (check && !check.ok) onToast(`${item.label}: ${check.error}`);
-    else onToast(`${item.label}: ${check?.new_count ?? 0} new video(s)`);
+    else
+      onToast(
+        t("watchlist.checkOneResult", { label: item.label, count: check?.new_count ?? 0 }),
+      );
   };
 
   const checkAll = async () => {
@@ -194,17 +205,25 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
     const result = await bridge.sync_watchlist();
     setBusy(null);
     if (!result.ok || !result.data) {
-      onToast(result.error ?? "Could not check watched sources");
+      onToast(formatError(result, t("watchlist.checkAllFailed")));
       return;
     }
     applyPayload(result.data.items, result.data.new_count);
     if (result.data.halted) {
-      onToast("Stopped early: YouTube returned HTTP 429. Try again later.");
+      onToast(t("watchlist.halted429"));
       return;
     }
     const failures = result.data.results.filter((entry) => !entry.ok).length;
-    const suffix = failures ? ` (${failures} source(s) failed — see Activity log)` : "";
-    onToast(`Checked ${result.data.results.length} source(s): ${result.data.new_count} new video(s) found${suffix}`);
+    const suffix = failures
+      ? t("watchlist.checkedSuffixFailures", { count: failures })
+      : "";
+    onToast(
+      t("watchlist.checkedAll", {
+        sources: result.data.results.length,
+        new: result.data.new_count,
+        suffix,
+      }),
+    );
   };
 
   const groupSelected = (): Map<string, { item: WatchItem; videos: WatchVideo[] }> => {
@@ -229,7 +248,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
       );
       if (!result.ok || !result.data) {
         setBusy(null);
-        onToast(result.error ?? "Could not mark videos as seen");
+        onToast(formatError(result, t("watchlist.markSeenFailed")));
         return;
       }
       latestItems = result.data.items;
@@ -238,7 +257,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
     setBusy(null);
     if (latestItems) applyPayload(latestItems, latestCount);
     setSelected(new Set());
-    onToast("Marked as seen — they will not appear as new again");
+    onToast(t("watchlist.markedSeenOk"));
   };
 
   const downloadSelected = async () => {
@@ -252,7 +271,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
     });
     if (!result.ok) {
       setBusy(null);
-      onToast(result.error ?? "Could not start the download batch");
+      onToast(formatError(result, t("watchlist.downloadFailed")));
       return;
     }
     // Queued videos leave the New list; downloaded ones are also in the
@@ -272,15 +291,15 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
     setBusy(null);
     if (latestItems) applyPayload(latestItems, latestCount);
     setSelected(new Set());
-    onToast(`Download started for ${selectedEntries.length} video(s)`);
+    onToast(t("watchlist.downloadStarted", { count: selectedEntries.length }));
     onJobStarted();
   };
 
   return (
     <div className="mx-auto w-full max-w-[980px] px-8 py-8">
       <SectionHeading
-        title="Watchlist"
-        description="Watch playlists and channels, then check for new uploads. Checking only reads metadata — downloading still runs through the normal batch pipeline, skipping videos you already have, with automatic pacing between downloads."
+        title={t("watchlist.title")}
+        description={t("watchlist.description")}
         action={
           <Button
             variant={primaryAction === "check" ? "primary" : "secondary"}
@@ -289,7 +308,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
             disabled={loading || jobActive || items.filter((item) => item.enabled).length === 0}
             onClick={() => void checkAll()}
           >
-            Check All
+            {t("watchlist.checkAll")}
           </Button>
         }
       />
@@ -301,23 +320,23 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
         >
           <div className="min-w-0">
             <div className="text-[13px] font-semibold text-danger">
-              Could not load the watchlist
+              {t("watchlist.loadFailedTitle")}
             </div>
             <p className="mt-0.5 text-[12px] text-secondary">{loadError}</p>
           </div>
           <Button size="sm" variant="secondary" onClick={() => setReloadToken((value) => value + 1)}>
-            Retry
+            {t("common.retry")}
           </Button>
         </div>
       ) : null}
 
       <div className="rounded-xl border border-subtle bg-surface p-4">
         <div className="mb-3 flex items-center gap-2">
-          <Rss className="h-4 w-4 text-accent" />
-          <h3 className="text-[13px] font-semibold text-ink">Watch a playlist or channel</h3>
+          <Rss className="h-4 w-4 text-accent-text" />
+          <h3 className="text-[13px] font-semibold text-ink">{t("watchlist.addSourceTitle")}</h3>
         </div>
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_220px_110px_auto]">
-          <Field label="Playlist / Channel URL" hint={kindHint || undefined} className="min-w-0">
+          <Field label={t("watchlist.urlLabel")} hint={kindHint || undefined} className="min-w-0">
             <input
               value={url}
               onChange={(event) => setUrl(event.target.value)}
@@ -325,15 +344,15 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
               className={inputClass}
             />
           </Field>
-          <Field label="Label (optional)" className="min-w-0">
+          <Field label={t("watchlist.labelOptional")} className="min-w-0">
             <input
               value={label}
               onChange={(event) => setLabel(event.target.value)}
-              placeholder="My AI Playlist"
+              placeholder={t("watchlist.labelPlaceholder")}
               className={inputClass}
             />
           </Field>
-          <Field label="Max items" hint="1–100" className="min-w-0">
+          <Field label={t("watchlist.maxItems")} hint="1–100" className="min-w-0">
             <input
               type="number"
               min={1}
@@ -351,25 +370,22 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
               disabled={!url.trim()}
               onClick={() => void addItem()}
             >
-              Add
+              {t("watchlist.add")}
             </Button>
           </div>
         </div>
-        <p className="mt-2 text-[12px] leading-relaxed text-muted">
-          Private or unlisted sources (such as Watch Later) work when a cookies file is configured in
-          Settings → Transcription.
-        </p>
+        <p className="mt-2 text-[12px] leading-relaxed text-muted">{t("watchlist.cookiesNote")}</p>
       </div>
 
       <div className="mt-6">
-        <h3 className="mb-3 text-[13px] font-semibold text-ink">Watched sources</h3>
+        <h3 className="mb-3 text-[13px] font-semibold text-ink">{t("watchlist.watchedSources")}</h3>
         {loadError ? null : loading ? (
-          <p className="text-[13px] text-muted">Loading watchlist…</p>
+          <p className="text-[13px] text-muted">{t("watchlist.loading")}</p>
         ) : items.length === 0 ? (
           <EmptyState
             icon={<Eye className="h-5 w-5" />}
-            title="Nothing watched yet"
-            description="Add a playlist or channel URL above, then run Check to discover new uploads without re-downloading videos you already have."
+            title={t("watchlist.emptyTitle")}
+            description={t("watchlist.emptyDesc")}
           />
         ) : (
           <ul className="space-y-3">
@@ -380,17 +396,26 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="truncate text-[14px] font-semibold text-ink">{item.label}</span>
                       <Badge tone={item.kind === "playlist" ? "accent" : "muted"}>
-                        {item.kind === "playlist" ? "Playlist" : "Channel"}
+                        {item.kind === "playlist"
+                          ? t("watchlist.kindPlaylist")
+                          : t("watchlist.kindChannel")}
                       </Badge>
                       {item.new_videos.length > 0 ? (
-                        <Badge tone="warning">{item.new_videos.length} new</Badge>
+                        <Badge tone="warning">
+                          {t("watchlist.newBadge", { count: item.new_videos.length })}
+                        </Badge>
                       ) : null}
                     </div>
                     <div className="mt-1 truncate font-mono text-[11px] text-muted" title={item.url}>
                       {item.url}
                     </div>
                     <div className="mt-1 text-[12px] text-muted">
-                      Last checked: {formatChecked(item.last_checked_at)} · lists up to {item.max_items} items
+                      {t("watchlist.lastChecked", {
+                        when: item.last_checked_at
+                          ? formatChecked(item.last_checked_at)
+                          : t("watchlist.neverChecked"),
+                        max: item.max_items,
+                      })}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -401,7 +426,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                       disabled={jobActive}
                       onClick={() => void checkOne(item)}
                     >
-                      Check
+                      {t("watchlist.check")}
                     </Button>
                     <Button
                       size="sm"
@@ -410,7 +435,9 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                       busy={busy === `remove:${item.id}`}
                       onClick={() => void removeItem(item)}
                     >
-                      {confirmRemoveId === item.id ? "Confirm remove" : "Remove"}
+                      {confirmRemoveId === item.id
+                        ? t("watchlist.confirmRemove")
+                        : t("watchlist.remove")}
                     </Button>
                   </div>
                 </div>
@@ -418,7 +445,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                   <Toggle
                     checked={item.enabled}
                     onChange={(enabled) => void toggleEnabled(item, enabled)}
-                    label={item.enabled ? "Enabled — included in Check All" : "Disabled — skipped by Check All"}
+                    label={item.enabled ? t("watchlist.enabledOn") : t("watchlist.enabledOff")}
                   />
                 </div>
               </li>
@@ -431,18 +458,18 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
       <div className="mt-8">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-            <ListVideo className="h-4 w-4 text-accent" />
-            New Videos Found
+            <ListVideo className="h-4 w-4 text-accent-text" />
+            {t("watchlist.newVideos")}
             {allNew.length > 0 ? <Badge tone="warning">{allNew.length}</Badge> : null}
           </h3>
           <span className="text-[12px] tabular-nums text-muted" role="status">
-            Selected: {selectedEntries.length} / {maxBatch} max per batch
+            {t("watchlist.selectedStatus", { count: selectedEntries.length, max: maxBatch })}
           </span>
         </div>
 
         {allNew.length === 0 ? (
           <p className="rounded-xl border border-dashed border-subtle px-4 py-6 text-center text-[13px] text-muted">
-            No unseen videos yet. Run Check on a watched source to discover new uploads.
+            {t("watchlist.noUnseen")}
           </p>
         ) : (
           <>
@@ -453,7 +480,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                 return (
                   <li key={key} className="flex items-start gap-3 px-4 py-3">
                     <Checkbox
-                      ariaLabel={`Select ${entry.video.title}`}
+                      ariaLabel={t("watchlist.selectVideoAria", { title: entry.video.title })}
                       checked={checked}
                       disabled={!checked && atCap}
                       onCheckedChange={() => toggleSelection(entry)}
@@ -465,19 +492,19 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                         {entry.video.channel || entry.item.label}
                         {entry.video.duration_sec !== null ? ` · ${formatDuration(entry.video.duration_sec)}` : ""}
                         {entry.video.upload_date ? ` · ${entry.video.upload_date}` : ""}
-                        {` · from ${entry.item.label}`}
+                        {t("watchlist.fromSource", { label: entry.item.label })}
                       </div>
                     </div>
                     <Badge tone={entry.item.kind === "playlist" ? "accent" : "muted"}>
-                      {entry.item.kind === "playlist" ? "Playlist" : "Channel"}
+                      {entry.item.kind === "playlist"
+                        ? t("watchlist.kindPlaylist")
+                        : t("watchlist.kindChannel")}
                     </Badge>
                   </li>
                 );
               })}
             </ul>
-            <p className="mt-2 text-[12px] text-muted">
-              Videos you leave unselected stay in this list for the next run — nothing is skipped silently.
-            </p>
+            <p className="mt-2 text-[12px] text-muted">{t("watchlist.unselectedNote")}</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
@@ -486,7 +513,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                 disabled={selectedEntries.length === 0}
                 onClick={() => void markSeen()}
               >
-                Mark as Seen
+                {t("watchlist.markSeen")}
               </Button>
               <Button
                 size="sm"
@@ -496,10 +523,10 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                 disabled={selectedEntries.length === 0 || jobActive}
                 onClick={() => void downloadSelected()}
               >
-                Download &amp; Summarize Selected
+                {t("watchlist.downloadSelected")}
               </Button>
               {jobActive ? (
-                <span className="text-[12px] text-muted">Finish the active job before starting a download.</span>
+                <span className="text-[12px] text-muted">{t("watchlist.finishActiveJob")}</span>
               ) : null}
             </div>
           </>

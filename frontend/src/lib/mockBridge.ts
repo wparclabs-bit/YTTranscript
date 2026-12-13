@@ -433,7 +433,7 @@ export class MockBridge implements Bridge {
     await delay(80);
     this.recorderStatus.recoverable_sessions = this.recoverableSessions();
     return ok({
-      version: "1.11.0",
+      version: "1.12.0",
       ytdlp_version: this.ytdlpVersion,
       ffmpeg_status: clone(this.ffmpegStatus),
       stt_key_statuses: clone(this.sttKeyStatuses),
@@ -467,6 +467,18 @@ export class MockBridge implements Bridge {
     );
     this.config = merged;
     return ok({ config: clone(this.config) });
+  }
+
+  async setUiLanguage(
+    lang: string,
+  ): Promise<Envelope<{ ui_language: "en" | "id" }> & { ui_language?: "en" | "id" }> {
+    await delay(30);
+    const clean = String(lang ?? "").trim().toLowerCase();
+    if (clean !== "en" && clean !== "id") {
+      return errWithCode("UI language must be 'en' or 'id'", "INVALID_INPUT");
+    }
+    this.config.ui_language = clean;
+    return { ok: true, ui_language: clean, data: { ui_language: clean } };
   }
 
   async inspect_urls(
@@ -1126,7 +1138,7 @@ export class MockBridge implements Bridge {
   ): Promise<Envelope<{ preset: Preset | null; presets: Preset[] }>> {
     await delay(70);
     const preset = this.presets.find((item) => item.id === presetId);
-    if (!preset) return err(`Unknown preset: ${presetId}`);
+    if (!preset) return errWithCode(`Unknown preset: ${presetId}`, "NOT_FOUND");
     preset.system_prompt = systemPrompt;
     if (name) preset.name = name;
     if (fileTag) preset.file_tag = fileTag;
@@ -1138,7 +1150,7 @@ export class MockBridge implements Bridge {
   async reset_preset(presetId: string): Promise<Envelope<{ preset: Preset | null; presets: Preset[] }>> {
     await delay(70);
     const original = PRESETS.find((item) => item.id === presetId);
-    if (!original) return err(`Unknown preset: ${presetId}`);
+    if (!original) return errWithCode(`Unknown preset: ${presetId}`, "NOT_FOUND");
     this.presets = this.presets.map((item) =>
       item.id === presetId ? clone(original) : item,
     );
@@ -1272,7 +1284,7 @@ export class MockBridge implements Bridge {
   ): Promise<
     Envelope<{ ok: boolean; message: string; status_code: number | null; profile_id?: string; model?: string }>
   > {
-    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    if (this.activeJob) return errWithCode(`Another job is active (${this.activeJob})`, "BUSY");
     await delay(700);
     const profile = this.mockProfileById(payload.profile_id);
     const baseUrl = payload.base_url || profile?.base_url || "";
@@ -1308,7 +1320,7 @@ export class MockBridge implements Bridge {
   ): Promise<
     Envelope<{ ok: boolean; models: string[]; message: string; status_code: number | null; profile_id?: string }>
   > {
-    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    if (this.activeJob) return errWithCode(`Another job is active (${this.activeJob})`, "BUSY");
     await delay(700);
     const profile = this.mockProfileById(payload.profile_id);
     const models = ["gpt-4o-mini", "gpt-4o", "o3-mini", "claude-sonnet-4", "llama-3.3-70b"];
@@ -1377,9 +1389,11 @@ export class MockBridge implements Bridge {
     profileId: string,
   ): Promise<Envelope<{ profile_id: string; profiles: AiProfile[]; config: Config }>> {
     await delay(60);
-    if (this.config.ai_profiles.length <= 1) return err("Cannot delete the last Provider Profile");
+    if (this.config.ai_profiles.length <= 1) {
+      return errWithCode("Cannot delete the last Provider Profile", "INVALID_INPUT");
+    }
     if (!this.config.ai_profiles.some((p) => p.id === profileId)) {
-      return err(`Unknown Provider Profile: ${profileId}`);
+      return errWithCode(`Unknown Provider Profile: ${profileId}`, "NOT_FOUND");
     }
     this.config.ai_profiles = this.config.ai_profiles.filter((p) => p.id !== profileId);
     this.config.ai_saved_models = this.config.ai_saved_models.filter((m) => m.profile_id !== profileId);
@@ -1413,7 +1427,7 @@ export class MockBridge implements Bridge {
   > {
     await delay(60);
     const profile = this.config.ai_profiles.find((p) => p.id === profileId);
-    if (!profile) return err(`Unknown Provider Profile: ${profileId}`);
+    if (!profile) return errWithCode(`Unknown Provider Profile: ${profileId}`, "NOT_FOUND");
     if (apiKey.trim()) {
       profile.api_key_status = "configured";
       profile.api_key_hint = this.mockHint(apiKey);
@@ -1442,7 +1456,7 @@ export class MockBridge implements Bridge {
   ): Promise<Envelope<{ config: Config; profile: AiProfile; profiles: AiProfile[] }>> {
     await delay(60);
     const profile = this.config.ai_profiles.find((p) => p.id === profileId);
-    if (!profile) return err(`Unknown Provider Profile: ${profileId}`);
+    if (!profile) return errWithCode(`Unknown Provider Profile: ${profileId}`, "NOT_FOUND");
     this.config.ai_active_profile_id = profileId;
     this.config.ai_active_model = model || profile.default_model;
     this.syncAiMirrors();
@@ -1502,24 +1516,24 @@ export class MockBridge implements Bridge {
       // browser audit default view stays clean.
       return ok({
         status: "update_available",
-        current_version: "1.11.0",
-        latest_version: "1.12.0",
-        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.12.0",
+        current_version: "1.12.0",
+        latest_version: "1.13.0",
+        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.13.0",
         release_notes_excerpt: "Mock release notes: next workflow milestone preview.",
         published_at: "2026-12-11T10:00:00Z",
         checked_at,
-        message: "Update available: v1.12.0",
+        message: "Update available: v1.13.0",
       });
     }
     return ok({
       status: "up_to_date",
-      current_version: "1.11.0",
-      latest_version: "1.11.0",
-      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.11.0",
+      current_version: "1.12.0",
+      latest_version: "1.12.0",
+      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.12.0",
       release_notes_excerpt: "",
       published_at: "2026-12-11T10:00:00Z",
       checked_at,
-      message: "You are up to date (v1.11.0).",
+      message: "You are up to date (v1.12.0).",
     });
   }
 
@@ -1584,7 +1598,7 @@ export class MockBridge implements Bridge {
   async test_notion_connection(
     payload: NotionConnectionPayload = {},
   ): Promise<Envelope<NotionConnectionResult>> {
-    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    if (this.activeJob) return errWithCode(`Another job is active (${this.activeJob})`, "BUSY");
     await delay(320);
     const parentId = (payload.notion_parent_id || payload.parent_id || this.config.notion_parent_id || "").trim();
     const parentType = payload.notion_parent_type || payload.parent_type || this.config.notion_parent_type || "page";
@@ -1948,7 +1962,7 @@ export class MockBridge implements Bridge {
     const model = this.whisperStatus.models.find(
       (candidate) => candidate.id === modelId || candidate.file === modelId,
     );
-    if (!model) return err(`Unknown whisper model: ${modelId}`);
+    if (!model) return errWithCode(`Unknown whisper model: ${modelId}`, "NOT_FOUND");
     this.activeJob = "whisper-local";
     this.cancelled = false;
     const token = ++this.jobToken;
@@ -1988,7 +2002,7 @@ export class MockBridge implements Bridge {
     const model = this.whisperStatus.models.find(
       (candidate) => candidate.id === modelId || candidate.file === modelId,
     );
-    if (!model) return err(`Unknown whisper model: ${modelId}`);
+    if (!model) return errWithCode(`Unknown whisper model: ${modelId}`, "NOT_FOUND");
     if (!model.downloaded) {
       return ok({
         deleted: false,
@@ -2549,12 +2563,23 @@ export class MockBridge implements Bridge {
     }
     const info = this.sttKeyStatuses[provider];
     const ready = info.status === "configured" || info.status === "reusing_ai_profile";
+    if (!ready) {
+      // Real-bridge parity: missing/locked cloud keys are error envelopes.
+      if (info.status === "locked_other_pc") {
+        return errWithCode(
+          `The ${provider} key is locked to another Windows PC/user. Re-enter it in Settings -> Transcription.`,
+          "VAULT_LOCKED",
+        );
+      }
+      return errWithCode(
+        `Missing ${provider} API key. Add it in Settings -> Transcription.`,
+        "PROVIDER_NOT_CONFIGURED",
+      );
+    }
     return ok({
-      ok: ready,
-      message: ready
-        ? `${provider} credentials are valid.`
-        : `Missing ${provider} API key. Add it below first.`,
-      status_code: ready ? 200 : null,
+      ok: true,
+      message: `${provider} credentials are valid.`,
+      status_code: 200,
       provider,
       api_key_status: info.status,
       reused_from_ai: info.reused_from_ai,

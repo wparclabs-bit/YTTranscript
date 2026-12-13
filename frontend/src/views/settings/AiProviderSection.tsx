@@ -21,10 +21,11 @@ import {
 import { getBridge } from "../../lib/bridge";
 import type { AiProfile, AiProviderKind, Config } from "../../lib/types";
 import { Badge, Button, IconButton, Select, Toggle, inputClass } from "../../components/ui";
+import { useI18n } from "../../lib/I18nContext";
+import { formatAiKeyPlaceholder } from "../../lib/i18n";
 import {
   canClearProfileKey,
   fetchModelsPayload,
-  keyPlaceholder,
   mergeAiSnapshot,
   mergeProfileIntoConfig,
   profileSavePayload,
@@ -91,13 +92,23 @@ const PROFILE_TEMPLATES: AiProfile[] = [
   },
 ];
 
-function keyStatusBadge(profile: AiProfile) {
-  if (!profile.requires_key) return <Badge>Local / No Key</Badge>;
+function keyStatusBadge(
+  profile: AiProfile,
+  t: (key: string, vars?: Record<string, string | number | null | undefined>) => string,
+) {
+  if (!profile.requires_key) return <Badge>{t("settingsAi.statusLocalNoKey")}</Badge>;
   if (profile.api_key_status === "configured") {
-    return <Badge tone="success">Configured{profile.api_key_hint ? ` · ${profile.api_key_hint}` : ""}</Badge>;
+    return (
+      <Badge tone="success">
+        {t("settingsAi.statusConfigured")}
+        {profile.api_key_hint ? ` · ${profile.api_key_hint}` : ""}
+      </Badge>
+    );
   }
-  if (profile.api_key_status === "locked_other_pc") return <Badge tone="danger">Locked to another PC</Badge>;
-  return <Badge tone="warning">Missing Key</Badge>;
+  if (profile.api_key_status === "locked_other_pc") {
+    return <Badge tone="danger">{t("settingsAi.statusLocked")}</Badge>;
+  }
+  return <Badge tone="warning">{t("settingsAi.statusMissing")}</Badge>;
 }
 
 const NUMBER_KEYS = [
@@ -130,6 +141,7 @@ export function AiProviderSection({
   onDirtyChange,
 }: AiProviderSectionProps) {
   const bridge = getBridge();
+  const { t, formatError, lang } = useI18n();
   const [seeded] = useState(() => initialProfileSelection(config));
   const [selectedProfileId, setSelectedProfileId] = useState<string>(seeded.selectedProfileId);
   const [profileDraft, setProfileDraft] = useState<AiProfile | null>(seeded.profileDraft);
@@ -220,7 +232,7 @@ export function AiProviderSection({
 
   const testConnection = async () => {
     setBusy("test");
-    setConnection("Testing connection…");
+    setConnection(t("settingsAi.testingConnection"));
     const result = await bridge.test_ai_connection(connectionPayload());
     setBusy(null);
     if (result.ok && result.data) {
@@ -231,7 +243,7 @@ export function AiProviderSection({
         if (boot.ok && boot.data) applyAiConfig(boot.data.config);
       }
     } else {
-      setConnection(`× ${result.error ?? "Connection test failed"}`);
+      setConnection(`× ${formatError(result, t("settingsAi.connectionTestFailed"))}`);
     }
   };
 
@@ -245,7 +257,7 @@ export function AiProviderSection({
       const keyResult = await bridge.set_profile_api_key(selectedProfile.id, keyInput);
       if (!keyResult.ok || !keyResult.data) {
         setBusy(null);
-        const message = keyResult.error ?? "Could not save the API key before fetching models";
+        const message = formatError(keyResult, t("settingsAi.couldNotSaveKeyBeforeFetch"));
         setModelFeedback({ ok: false, message });
         onToast(message);
         return;
@@ -268,12 +280,12 @@ export function AiProviderSection({
     if (result.ok && result.data) {
       setModels(result.data.models);
       const message = result.data.ok
-        ? `${result.data.models.length} models loaded`
-        : result.data.message || "Could not fetch models";
+        ? t("settingsAi.modelsLoaded", { count: result.data.models.length })
+        : result.data.message || t("settingsAi.couldNotFetchModels");
       setModelFeedback({ ok: result.data.ok, message });
       if (!result.data.ok) onToast(message);
     } else {
-      const message = result.error ?? "Could not fetch models";
+      const message = formatError(result, t("settingsAi.couldNotFetchModels"));
       setModelFeedback({ ok: false, message });
       onToast(message);
     }
@@ -287,7 +299,7 @@ export function AiProviderSection({
     );
     if (!saved.ok || !saved.data) {
       setBusy(null);
-      onToast(saved.error ?? "Could not save provider profile");
+      onToast(formatError(saved, t("settingsAi.couldNotSaveProfile")));
       return;
     }
     let nextConfig = saved.data.config;
@@ -305,7 +317,7 @@ export function AiProviderSection({
         setSelectedProfileId(nextProfile.id);
         setProfileDraft({ ...nextProfile });
         setBusy(null);
-        onToast(active.error ?? "Profile saved, but could not set it active");
+        onToast(formatError(active, t("settingsAi.profileSavedButNotActive")));
         return;
       }
       nextConfig = active.data.config;
@@ -320,7 +332,7 @@ export function AiProviderSection({
         : modelInput.trim(),
     );
     setBusy(null);
-    onToast(activate ? "Profile saved and set active" : "Provider profile saved");
+    onToast(activate ? t("settingsAi.profileSavedAndActive") : t("settingsAi.profileSaved"));
   };
 
   const addTemplate = async (template: AiProfile) => {
@@ -342,9 +354,9 @@ export function AiProviderSection({
       setNewProfileOpen(false);
       setModels([]);
       setModelFeedback(null);
-      onToast(`${template.label} profile added`);
+      onToast(t("settingsAi.profileAdded", { label: template.label }));
     } else {
-      onToast(result.error ?? "Could not add provider profile");
+      onToast(formatError(result, t("settingsAi.couldNotAddProfile")));
     }
   };
 
@@ -375,9 +387,9 @@ export function AiProviderSection({
       setDeleteConfirm(false);
       setModels([]);
       setModelFeedback(null);
-      onToast("Provider profile deleted");
+      onToast(t("settingsAi.profileDeleted"));
     } else {
-      onToast(result.error ?? "Could not delete provider profile");
+      onToast(formatError(result, t("settingsAi.couldNotDeleteProfile")));
     }
   };
 
@@ -400,9 +412,9 @@ export function AiProviderSection({
           : current,
       );
       applyAiConfig(result.data.config);
-      onToast("API key saved securely");
+      onToast(t("settingsAi.keySavedSecurely"));
     } else {
-      onToast(result.error ?? "Could not save API key");
+      onToast(formatError(result, t("settingsAi.couldNotSaveKey")));
     }
   };
 
@@ -427,9 +439,9 @@ export function AiProviderSection({
           : current,
       );
       applyAiConfig(result.data.config);
-      onToast("API key cleared");
+      onToast(t("settingsAi.keyCleared"));
     } else {
-      onToast(result.error ?? "Could not clear API key");
+      onToast(formatError(result, t("settingsAi.couldNotClearKey")));
     }
   };
 
@@ -455,9 +467,9 @@ export function AiProviderSection({
       setConnection(null);
       setModels([]);
       setModelFeedback(null);
-      onToast("Active AI provider updated");
+      onToast(t("settingsAi.activeUpdated"));
     } else {
-      onToast(result.error ?? "Could not switch AI provider");
+      onToast(formatError(result, t("settingsAi.couldNotSwitchProvider")));
     }
   };
 
@@ -468,9 +480,9 @@ export function AiProviderSection({
     setBusy(null);
     if (result.ok && result.data) {
       applyAiConfig(result.data.config);
-      onToast(result.data.saved ? "Model pinned" : "Model unpinned");
+      onToast(result.data.saved ? t("settingsAi.modelPinned") : t("settingsAi.modelUnpinned"));
     } else {
-      onToast(result.error ?? "Could not update saved models");
+      onToast(formatError(result, t("settingsAi.couldNotUpdateSavedModels")));
     }
   };
 
@@ -481,7 +493,7 @@ export function AiProviderSection({
     if (result.ok && result.data) {
       applyAiConfig(result.data.config);
     } else {
-      onToast(result.error ?? "Could not remove recent model");
+      onToast(formatError(result, t("settingsAi.couldNotRemoveRecentModel")));
     }
   };
 
@@ -518,7 +530,7 @@ export function AiProviderSection({
         profileSavePayload(profileDraft, modelInput, keyInput),
       );
       if (!savedProfile.ok || !savedProfile.data) {
-        onToast(savedProfile.error ?? "Could not save the provider profile");
+        onToast(formatError(savedProfile, t("settingsAi.couldNotSaveProfile")));
         return null;
       }
       if (keyInput.trim()) {
@@ -542,11 +554,8 @@ export function AiProviderSection({
   return (
               <div className="space-y-4">
                 <div>
-                  <h3 className="text-[14px] font-semibold text-ink">AI provider</h3>
-                  <p className="mt-1 text-[12px] text-muted">
-                    Choose a profile, connect it, pick one model, then save. Provider Profiles hold
-                    non-secret settings; API keys are encrypted locally on Windows (write-only — keys are never shown again).
-                  </p>
+                  <h3 className="text-[14px] font-semibold text-ink">{t("settingsAi.title")}</h3>
+                  <p className="mt-1 text-[12px] text-muted">{t("settingsAi.subtitle")}</p>
                 </div>
 
                 <section className="rounded-xl border border-subtle bg-card p-2.5 shadow-[var(--shadow-card)]">
@@ -575,14 +584,14 @@ export function AiProviderSection({
                           <span className="max-w-[150px] truncate font-medium">{profile.label}</span>
                           {isActive ? (
                             <span className="rounded-full bg-accent px-1.5 py-[1px] font-mono text-[11px] font-semibold tracking-wide text-on-accent">
-                              ACTIVE
+                              {t("settingsAi.activeBadge")}
                             </span>
                           ) : null}
                         </button>
                       );
                     })}
                     {profiles.length === 0 ? (
-                      <span className="px-1 text-[12px] text-muted">No profiles yet.</span>
+                      <span className="px-1 text-[12px] text-muted">{t("settingsAi.noProfiles")}</span>
                     ) : null}
                     <div className="ml-auto">
                       <Button
@@ -593,7 +602,7 @@ export function AiProviderSection({
                         aria-expanded={newProfileOpen}
                         onClick={() => setNewProfileOpen((value) => !value)}
                       >
-                        New
+                        {t("settingsAi.newProfile")}
                       </Button>
                     </div>
                   </div>
@@ -621,11 +630,11 @@ export function AiProviderSection({
                     <section className="rounded-xl border border-subtle bg-card p-4 shadow-[var(--shadow-card)]">
                       <div className="flex items-baseline gap-2">
                         <span className="font-mono text-[11px] text-muted">01</span>
-                        <h4 className="text-[13px] font-semibold text-ink">Connection &amp; Auth</h4>
+                        <h4 className="text-[13px] font-semibold text-ink">{t("settingsAi.sectionConnection")}</h4>
                       </div>
                       <div className="mt-3 grid gap-3 sm:grid-cols-2">
                         <label className="block">
-                          <span className="mb-1 block text-[12px] font-medium text-secondary">Profile Label</span>
+                          <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsAi.profileLabel")}</span>
                           <input
                             className={inputClass}
                             value={profileDraft.label}
@@ -635,23 +644,23 @@ export function AiProviderSection({
                           />
                         </label>
                         <label className="block">
-                          <span className="mb-1 block text-[12px] font-medium text-secondary">Protocol</span>
+                          <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsAi.protocol")}</span>
                           <Select
-                            aria-label="Protocol"
+                            aria-label={t("settingsAi.protocol")}
                             value={profileDraft.kind}
                             onChange={(value) =>
                               setProfileDraft({ ...profileDraft, kind: value as AiProviderKind })
                             }
                             options={[
-                              { value: "openai_compatible", label: "OpenAI-Compatible" },
-                              { value: "anthropic", label: "Anthropic" },
-                              { value: "gemini", label: "Gemini" },
+                              { value: "openai_compatible", label: t("settingsAi.protocolOpenAi") },
+                              { value: "anthropic", label: t("settingsAi.protocolAnthropic") },
+                              { value: "gemini", label: t("settingsAi.protocolGemini") },
                             ]}
                           />
                         </label>
                       </div>
                       <label className="mt-3 block">
-                        <span className="mb-1 block text-[12px] font-medium text-secondary">API Base URL</span>
+                        <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsAi.apiBaseUrl")}</span>
                         <input
                           className={`${inputClass} font-mono`}
                           value={profileDraft.base_url}
@@ -672,8 +681,8 @@ export function AiProviderSection({
                               setKeyInput("");
                             }
                           }}
-                          label="Requires API key"
-                          hint="Off for local servers such as Ollama or LM Studio that need no key."
+                          label={t("settingsAi.requiresKey")}
+                          hint={t("settingsAi.requiresKeyHint")}
                         />
                       </div>
 
@@ -686,15 +695,13 @@ export function AiProviderSection({
                           <div className="mt-3 rounded-lg border border-subtle bg-input p-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-[12px] font-medium text-secondary">
-                                API Key (Write-only encrypted)
+                                {t("settingsAi.apiKeyLabel")}
                               </span>
-                              {keyStatusBadge(selectedProfile ?? profileDraft)}
+                              {keyStatusBadge(selectedProfile ?? profileDraft, t)}
                             </div>
                             {selectedProfile?.api_key_status === "locked_other_pc" ? (
                               <div className="mt-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed text-warning">
-                                This key was encrypted for another Windows PC/user (DPAPI), so it
-                                cannot be read here. Your profile settings are intact — paste the key
-                                again to re-activate it.
+                                {t("settingsAi.lockedNotice")}
                               </div>
                             ) : null}
                             <div className="mt-2 flex items-center gap-2">
@@ -708,7 +715,7 @@ export function AiProviderSection({
                                   setKeyInput(event.target.value);
                                   setKeyClearConfirm(false);
                                 }}
-                                placeholder={keyPlaceholder(selectedProfile)}
+                                placeholder={formatAiKeyPlaceholder(selectedProfile?.api_key_status, lang)}
                               />
                               <Button
                                 size="sm"
@@ -719,7 +726,7 @@ export function AiProviderSection({
                                 icon={<KeyRound className="h-3.5 w-3.5 shrink-0" />}
                                 onClick={() => void saveKey()}
                               >
-                                Save Key
+                                {t("settingsAi.saveKey")}
                               </Button>
                               <Button
                                 size="sm"
@@ -729,19 +736,18 @@ export function AiProviderSection({
                                 disabled={!profileDraft.requires_key || !canClearProfileKey(selectedProfile)}
                                 onClick={() => void clearKey()}
                               >
-                                {keyClearConfirm ? "Confirm clear key" : "Clear"}
+                                {keyClearConfirm ? t("settingsAi.confirmClearKey") : t("common.clear")}
                               </Button>
                             </div>
                             <p className="mt-2 text-[11px] leading-relaxed text-muted">
-                              Encrypted with Windows DPAPI. Saved keys are never shown again — replace
-                              or clear only.
+                              {t("settingsAi.dpapiNote")}
                             </p>
                           </div>
                         </div>
                       </div>
                       {!profileDraft.requires_key ? (
                         <p className="mt-2 text-[11px] text-muted">
-                          Local provider: no API key required.
+                          {t("settingsAi.localNoKeyNote")}
                         </p>
                       ) : null}
                     </section>
@@ -749,7 +755,7 @@ export function AiProviderSection({
                     <section className="rounded-xl border border-subtle bg-card p-4 shadow-[var(--shadow-card)]">
                       <div className="flex items-baseline gap-2">
                         <span className="font-mono text-[11px] text-muted">02</span>
-                        <h4 className="text-[13px] font-semibold text-ink">Model Selection</h4>
+                        <h4 className="text-[13px] font-semibold text-ink">{t("settingsAi.sectionModel")}</h4>
                       </div>
                       <div className="mt-3">
                         <div className="block">
@@ -757,7 +763,7 @@ export function AiProviderSection({
                             htmlFor="yt-model-input"
                             className="mb-1 block text-[12px] font-medium text-secondary"
                           >
-                            Model ID
+                            {t("settingsAi.modelId")}
                           </label>
                           <div className="flex items-center gap-2">
                             <input
@@ -766,7 +772,7 @@ export function AiProviderSection({
                               list="yt-model-list"
                               value={modelInput}
                               onChange={(event) => setModelInput(event.target.value)}
-                              placeholder="Fetch models or type a model ID…"
+                              placeholder={t("settingsAi.modelIdPlaceholder")}
                             />
                             <datalist id="yt-model-list">
                               {models.map((model) => (
@@ -780,7 +786,7 @@ export function AiProviderSection({
                               busy={busy === "models"}
                               onClick={() => void fetchModels()}
                             >
-                              Fetch Models
+                              {t("settingsAi.fetchModels")}
                             </Button>
                           </div>
                         </div>
@@ -795,14 +801,13 @@ export function AiProviderSection({
                               : "text-muted"
                           }`}
                         >
-                          {modelFeedback?.message ??
-                            "Fetch to load the provider catalog, or type a model ID manually."}
+                          {modelFeedback?.message ?? t("settingsAi.fetchHint")}
                         </div>
 
                         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] font-medium text-muted">Pinned &amp; Recent</span>
+                          <span className="text-[11px] font-medium text-muted">{t("settingsAi.pinnedRecent")}</span>
                           {savedRecentRows.length === 0 ? (
-                            <span className="text-[11px] text-muted">None yet</span>
+                            <span className="text-[11px] text-muted">{t("settingsAi.noneYet")}</span>
                           ) : (
                             savedRecentRows.map((row) => {
                               const isActiveModel =
@@ -823,13 +828,13 @@ export function AiProviderSection({
                                     className="inline-flex min-w-0 items-center gap-1 px-2 py-1 text-[11px] text-secondary transition-colors hover:text-ink"
                                   >
                                     {row.pinned ? (
-                                      <Pin className="h-3 w-3 shrink-0 text-accent" />
+                                      <Pin className="h-3 w-3 shrink-0 text-accent-text" />
                                     ) : null}
                                     <span className="max-w-[180px] truncate">{row.label}</span>
                                   </button>
                                   <button
                                     type="button"
-                                    aria-label={`Remove ${row.label}`}
+                                    aria-label={t("settingsAi.removeModel", { label: row.label })}
                                     className="border-l border-subtle px-1.5 py-1 text-muted transition-colors hover:text-danger"
                                     onClick={() =>
                                       row.pinned
@@ -854,8 +859,8 @@ export function AiProviderSection({
                             }
                           >
                             {selectedProfile && isPinned(selectedProfile.id, modelInput)
-                              ? "Unpin current"
-                              : "+ Pin current"}
+                              ? t("settingsAi.unpinCurrent")
+                              : t("settingsAi.pinCurrent")}
                           </Button>
                         </div>
                       </div>
@@ -864,7 +869,7 @@ export function AiProviderSection({
                     <section className="rounded-xl border border-subtle bg-card p-4 shadow-[var(--shadow-card)]">
                       <div className="flex items-baseline gap-2">
                         <span className="font-mono text-[11px] text-muted">03</span>
-                        <h4 className="text-[13px] font-semibold text-ink">Verify &amp; Activate</h4>
+                        <h4 className="text-[13px] font-semibold text-ink">{t("settingsAi.sectionVerify")}</h4>
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-2">
                         <Button
@@ -874,7 +879,7 @@ export function AiProviderSection({
                           busy={busy === "test"}
                           onClick={() => void testConnection()}
                         >
-                          Test Connection
+                          {t("settingsAi.testConnection")}
                         </Button>
                         <Button
                           size="sm"
@@ -882,7 +887,7 @@ export function AiProviderSection({
                           busy={busy === "profile"}
                           onClick={() => void saveProfileDraft(false)}
                         >
-                          Save Profile
+                          {t("settingsAi.saveProfile")}
                         </Button>
                         <Button
                           size="sm"
@@ -890,7 +895,7 @@ export function AiProviderSection({
                           busy={busy === "save-active"}
                           onClick={() => void saveProfileDraft(true)}
                         >
-                          Save &amp; Set Active
+                          {t("settingsAi.saveAndSetActive")}
                         </Button>
                         <Button
                           size="sm"
@@ -901,7 +906,7 @@ export function AiProviderSection({
                           disabled={profiles.length <= 1}
                           onClick={() => void deleteProfile()}
                         >
-                          {deleteConfirm ? "Confirm delete" : "Delete"}
+                          {deleteConfirm ? t("settingsAi.confirmDelete") : t("settingsAi.delete")}
                         </Button>
                       </div>
                       {connection ? (
@@ -924,13 +929,13 @@ export function AiProviderSection({
                     <details className="rounded-xl border border-subtle bg-card px-4 py-3 shadow-[var(--shadow-card)]">
                       <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
                         <span className="font-mono text-[11px] text-muted">04</span>
-                        <span className="text-[13px] font-semibold text-ink">Advanced</span>
-                        <span className="ml-auto text-[11px] text-muted">Chunking &amp; exports</span>
+                        <span className="text-[13px] font-semibold text-ink">{t("settingsAi.sectionAdvanced")}</span>
+                        <span className="ml-auto text-[11px] text-muted">{t("settingsAi.advancedHint")}</span>
                       </summary>
                       <div className="mt-3 grid gap-3 sm:grid-cols-[170px_1fr]">
                         <label className="block">
                           <span className="mb-1 flex items-baseline justify-between text-[12px] font-medium text-secondary">
-                            Chunk Char Limit
+                            {t("settingsAi.chunkCharLimit")}
                             <span className="text-[11px] font-normal text-muted">8,000–120,000</span>
                           </span>
                           <input
@@ -949,8 +954,8 @@ export function AiProviderSection({
                               onChange={(value) =>
                                 setDraft((current) => ({ ...current, ai_export_pdf: value }))
                               }
-                              label="Also export PDF"
-                              hint="Applies to summaries produced from any view."
+                              label={t("settingsAi.exportPdf")}
+                              hint={t("settingsAi.exportPdfHint")}
                             />
                           </div>
                           <div className="rounded-lg border border-subtle bg-input px-3 py-2">
@@ -959,8 +964,8 @@ export function AiProviderSection({
                               onChange={(value) =>
                                 setDraft((current) => ({ ...current, ai_export_html: value }))
                               }
-                              label="Also export HTML"
-                              hint="One self-contained offline reader file next to the summary."
+                              label={t("settingsAi.exportHtml")}
+                              hint={t("settingsAi.exportHtmlHint")}
                             />
                           </div>
                         </div>

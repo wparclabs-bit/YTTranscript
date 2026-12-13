@@ -4,13 +4,29 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.11.0 - Multi-Video Meta-Summary** (`feat/v1.11-meta-summary`) |
-| Previous release | **v1.10.0 - UI/UX Overhaul** (merge `ccfbbbf` on `main`, released 2026-12-13) |
-| Older release | **v1.9.0 - Phase C Live Meeting Audio Recorder** (merge `7d0ad25` on `main`, released 2026-12-13) |
-| Next milestone | **Deferred backlog planning** (see below): preset packs JSON export/import and a full Dual-Language UI (EN/ID) planned for **v1.12.0**; Phase B Slice B2 (NVIDIA NIM Riva gRPC) remains **Deferred** (ADR 0012 §7); Phase C hardware QA sign-off is manual |
-| Test baseline | **907/907** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **108/108** frontend tests (`npm test`); 859 backend / 90 frontend at v1.10.0 -> 907 / 108 at v1.11.0 |
+| Current release | **v1.12.0 - UI Dual-Language EN/ID** (`feat/v1.12-ui-dual-language`) |
+| Previous release | **v1.11.0 - Multi-Video Meta-Summary** (merge `2dd316b` on `main`, released 2026-12-14) |
+| Older release | **v1.10.0 - UI/UX Overhaul** (merge `ccfbbbf` on `main`, released 2026-12-13) |
+| Next milestone | **Deferred backlog planning** (see below): preset packs JSON export/import; Phase B Slice B2 (NVIDIA NIM Riva gRPC) remains **Deferred** (ADR 0012 §7); Phase C hardware QA sign-off is manual |
+| Test baseline | **929/929** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **124/124** frontend tests (`npm test`); 907 backend / 108 frontend at v1.11.0 -> 929 / 124 at v1.12.0 |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser or network dependency for rendering/export; `ffmpeg.exe` is an **optional on-demand audio sidecar** (never bundled in the ZIP) |
-| Tag rule | `v1.10.0`, `v1.9.0`, `v1.8.2`, `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+| Tag rule | `v1.11.0`, `v1.10.0`, `v1.9.0`, `v1.8.2`, `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+
+---
+
+## v1.12.0 - 2026-12-14 (`feat/v1.12-ui-dual-language`)
+
+UI Dual-Language EN/ID in three waves: Wave 1 core (`ui_language` config
+key with strict `en`/`id` validation and atomic persistence, backend
+`set_ui_language`, `I18nContext` with optimistic apply + rollback, Rail and
+Settings switchers); Wave 2A workspace localization (all views, library /
+recorder `error_code` classifiers, localized stage labels); Wave 2B Settings
+localization (all five sections, settings `error_code` classifier, mock
+bridge synced). Interface language is strictly separate from content
+language: preset file tags, system prompts, and summary/transcript output
+language are unchanged. Artifact
+`dist/YTTranscript-v1.12.0-Portable-win64.zip` is built by
+`scripts/package_portable.py` from the PyInstaller output.
 
 ---
 
@@ -437,7 +453,9 @@ only after v1.5.0 ships, and write an ADR before implementation.
   *(Update checker shipped in v1.7.0 Stage 1; **preset packs JSON export/import remain deferred**.)*
 - **NVIDIA NIM Riva gRPC STT (Phase B Slice B2).** *(Remains **Deferred** per ADR 0012 §7.)*
 - **Dual-Language UI (EN/ID).** The v1.11.0 Meta-Summary surface ships with a typed EN/ID
-  dictionary; a full interface language toggle is planned for **v1.12.0**.
+  dictionary; a full interface language toggle ships in **v1.12.0** — persistent
+  `ui_language` config with instant Rail/Settings switchers and full workspace +
+  Settings + Meta-Summary localization, kept strictly separate from content language.
 
 ---
 

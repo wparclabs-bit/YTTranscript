@@ -29,6 +29,11 @@ export default {
         // and let modifiers scale it, e.g. bg-accent-soft/40.
         "accent-soft":
           "rgb(var(--accent-soft-rgb) / calc(<alpha-value> * var(--accent-soft-alpha)))",
+        // Accent *text* steps (Tomato-11 dark / deep Tomato light): solid
+        // Tomato-9 fails AA as text on dark surfaces, so text utilities
+        // use these tokens while bg-accent keeps the solid step.
+        "accent-text": token("accent-text"),
+        "accent-text-hover": token("accent-text-hover"),
         success: token("success"),
         warning: token("warning"),
         danger: token("danger"),

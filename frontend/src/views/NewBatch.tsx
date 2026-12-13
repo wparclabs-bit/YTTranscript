@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { ClipboardPaste, FileText, Play, Trash2, Upload } from "lucide-react";
+import { useI18n } from "../lib/I18nContext";
 import type { Config, Preset } from "../lib/types";
 import { AiModelSwitcher } from "../components/AiModelSwitcher";
 import { Badge, Button, SectionHeading, Select, Toggle } from "../components/ui";
@@ -45,20 +46,21 @@ export function NewBatch({
   onConfigChanged,
   onOpenAiSettings,
 }: NewBatchProps) {
+  const { t } = useI18n();
   const fileRef = useRef<HTMLInputElement>(null);
   const atCap = detected >= 10;
 
   return (
     <div className="mx-auto w-full max-w-[980px] px-8 py-6">
       <SectionHeading
-        title="New Transcript Batch"
-        description="Paste video URLs, Shorts, playlists or channel links. Videos are processed one at a time with original-language captions and automatic pacing between downloads."
+        title={t("batch.title")}
+        description={t("batch.description")}
         action={
           <Badge
             tone={atCap ? "warning" : "muted"}
             className="mt-1 whitespace-nowrap font-mono tabular-nums"
           >
-            Detected: {detected} / 10 max
+            {t("batch.detected", { detected })}
           </Badge>
         }
       />
@@ -73,14 +75,14 @@ export function NewBatch({
         />
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button size="sm" icon={<ClipboardPaste className="h-3.5 w-3.5" />} onClick={onPaste}>
-            Paste Clipboard
+            {t("batch.pasteClipboard")}
           </Button>
           <Button
             size="sm"
             icon={<Upload className="h-3.5 w-3.5" />}
             onClick={() => fileRef.current?.click()}
           >
-            Load .txt
+            {t("batch.loadTxt")}
           </Button>
           <input
             ref={fileRef}
@@ -100,37 +102,39 @@ export function NewBatch({
             icon={<Trash2 className="h-3.5 w-3.5" />}
             onClick={onClear}
           >
-            Clear
+            {t("batch.clear")}
           </Button>
           <span className="ml-auto flex items-center gap-1.5 text-[12px] text-muted">
             <FileText className="h-3.5 w-3.5" />
-            Original-language captions only
+            {t("batch.originalCaptions")}
           </span>
         </div>
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[1.35fr_1fr]">
         <div className="rounded-xl border border-subtle bg-surface p-5">
-          <h3 className="text-[13px] font-semibold text-ink">Pipeline options</h3>
+          <h3 className="text-[13px] font-semibold text-ink">{t("batch.pipelineTitle")}</h3>
           <p className="mt-1 text-[12px] leading-relaxed text-muted">
-            Auto-summarize runs during the automatic pacing between videos, so it adds no extra waiting time.
+            {t("batch.pipelineDesc")}
           </p>
           <div className="mt-4 space-y-4">
             <Toggle
               checked={autoSummarize}
               onChange={onAutoSummarize}
-              label="Auto-Summarize after download"
-              hint="Runs the selected preset during the cooldown between videos."
+              label={t("batch.autoSummarize")}
+              hint={t("batch.autoSummarizeHint")}
             />
             <label className="block">
-              <span className="mb-1.5 block text-[12px] font-medium text-secondary">Preset</span>
+              <span className="mb-1.5 block text-[12px] font-medium text-secondary">{t("studio.preset")}</span>
               <Select
-                aria-label="Preset"
+                aria-label={t("studio.preset")}
                 value={presetId}
                 onChange={onPreset}
                 options={presets.map((preset) => ({
                   value: preset.id,
-                  label: `${preset.name}${preset.customized ? " (customized)" : ""}`,
+                  label: preset.customized
+                    ? t("batch.presetCustomized", { label: preset.name })
+                    : preset.name,
                 }))}
               />
             </label>
@@ -142,35 +146,37 @@ export function NewBatch({
             <Toggle
               checked={exportPdf}
               onChange={onExportPdf}
-              label="Also export PDF"
-              hint="PDF export with diagrams."
+              label={t("batch.alsoExportPdf")}
+              hint={t("batch.alsoExportPdfHint")}
             />
           </div>
         </div>
 
         <div className="flex flex-col justify-between rounded-xl border border-subtle bg-surface p-5">
           <div>
-            <h3 className="text-[13px] font-semibold text-ink">Batch guardrails</h3>
+            <h3 className="text-[13px] font-semibold text-ink">{t("batch.guardrailsTitle")}</h3>
             <ul className="mt-3 space-y-2 text-[12px] leading-relaxed text-secondary">
               <li className="flex items-center justify-between gap-3">
-                <span>Archive skip</span>
+                <span>{t("batch.archiveSkip")}</span>
                 <Badge tone={config.use_archive ? "success" : "muted"}>
-                  {config.use_archive ? "On" : "Off"}
+                  {config.use_archive ? t("batch.on") : t("batch.off")}
                 </Badge>
               </li>
               <li className="flex items-center justify-between gap-3">
-                <span>Cooldown</span>
+                <span>{t("batch.cooldown")}</span>
                 <span className="font-mono text-[11px] text-ink tabular-nums">
                   {config.cooldown_min_sec}–{config.cooldown_max_sec}s
                 </span>
               </li>
               <li className="flex items-center justify-between gap-3">
-                <span>Batch cap</span>
-                <span className="font-mono text-[11px] text-ink tabular-nums">{config.max_batch_size} videos</span>
+                <span>{t("batch.batchCap")}</span>
+                <span className="font-mono text-[11px] text-ink tabular-nums">
+                  {t("batch.videosCount", { count: config.max_batch_size })}
+                </span>
               </li>
               <li className="flex items-center justify-between gap-3">
-                <span>Captions</span>
-                <span className="text-[11px] text-ink">Native only</span>
+                <span>{t("batch.captions")}</span>
+                <span className="text-[11px] text-ink">{t("batch.nativeOnly")}</span>
               </li>
             </ul>
           </div>
@@ -183,13 +189,13 @@ export function NewBatch({
               disabled={busy || !urls.trim()}
               onClick={onStart}
             >
-              {busy ? "A job is running…" : "Start Batch"}
+              {busy ? t("batch.jobRunning") : t("batch.startBatch")}
             </Button>
             <button
               onClick={onConfigure}
-              className="mt-2 w-full text-center text-[12px] text-muted transition-colors hover:text-accent"
+              className="mt-2 w-full text-center text-[12px] text-muted transition-colors hover:text-accent-text"
             >
-              Configure transcription guardrails
+              {t("batch.configureTranscription")}
             </button>
           </div>
         </div>

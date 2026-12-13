@@ -24,9 +24,15 @@ from ai_providers import (
     ProviderCancelled,
     ProviderError,
     ResolvedProviderConfig,
+    TokenUsage,
 )
 from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN, atomic_write_text, normalize_config, resolve_output_dir
-from exporters import build_summary_path, discover_transcripts, sanitize_component
+from exporters import (
+    build_summary_path,
+    discover_transcripts,
+    sanitize_component,
+    yaml_quote,
+)
 from flowchart_spec import (
     FlowchartSpecError,
     decode_flowchart_payload,
@@ -146,6 +152,7 @@ class SummaryResult:
     preset_tag: str
     chunks_used: int = 0
     message: str = ""
+    usage: Optional[TokenUsage] = None
 
 
 # ConnectionTestResult / FetchModelsResult are defined in ai_providers and
@@ -931,7 +938,35 @@ def _emit(callback: Callable[[str], None] | None, message: str, api_key: Any = "
 # Summarization entry points
 # ---------------------------------------------------------------------------
 
-def _summary_markdown(parsed: ParsedTranscript, preset: dict[str, str], body: str) -> str:
+def _usage_frontmatter(usage: Optional[TokenUsage]) -> str:
+    """Leading YAML block for actual provider usage (empty when unreported).
+
+    Every string goes through :func:`exporters.yaml_quote`, so a model id or
+    provider label containing quotes/newlines can never break the document.
+    """
+    if usage is None:
+        return ""
+    lines = [
+        "---",
+        f"ai_provider: {yaml_quote(usage.provider)}",
+        f"ai_model: {yaml_quote(usage.model)}",
+        f"input_tokens: {int(usage.input_tokens)}",
+        f"output_tokens: {int(usage.output_tokens)}",
+        f"total_tokens: {int(usage.total_tokens)}",
+        f"ai_calls: {int(usage.calls)}",
+    ]
+    if usage.partial:
+        lines.append("usage_partial: true")
+    lines.append("---")
+    return "\n".join(lines) + "\n\n"
+
+
+def _summary_markdown(
+    parsed: ParsedTranscript,
+    preset: dict[str, str],
+    body: str,
+    usage: Optional[TokenUsage] = None,
+) -> str:
     header = [
         f"# Summary: {parsed.title}",
         "",
@@ -950,7 +985,7 @@ def _summary_markdown(parsed: ParsedTranscript, preset: dict[str, str], body: st
     if parsed.thumbnail_rel_path:
         header.extend([f"![Thumbnail]({parsed.thumbnail_rel_path})", ""])
     header.extend(["---", "", body.strip(), ""])
-    return "\n".join(header)
+    return _usage_frontmatter(usage) + "\n".join(header)
 
 
 def _summary_target(
@@ -1038,6 +1073,9 @@ def summarize_file(
         and preset_key_used in DIAGRAM_ENABLED_PRESETS
     )
 
+    # Holds the aggregated usage so every ``result(...)`` can carry it.
+    usage_box: list[Optional[TokenUsage]] = [None]
+
     def result(status: str, summary_path: Optional[Path], chunks: int, message: str) -> SummaryResult:
         return SummaryResult(
             status=status,
@@ -1047,6 +1085,7 @@ def summarize_file(
             preset_tag=preset_tag,
             chunks_used=chunks,
             message=_sanitize_error(message, api_key),
+            usage=usage_box[0],
         )
 
     try:
@@ -1087,6 +1126,10 @@ def summarize_file(
     api_key = resolved.api_key
     model = resolved.model
     endpoint: Any = resolved
+    # Actual usage of every provider call in this job (map, reduce, retries and
+    # the visual planner all go through ai_providers.chat_completion).
+    usage_acc = ai_providers.UsageAccumulator(provider=resolved.kind, model=model)
+    usage_token = ai_providers.begin_token_usage(usage_acc)
     try:
         if len(parsed.body_text) <= limit:
             if flowchart_mode:
@@ -1225,6 +1268,10 @@ def summarize_file(
         message = _sanitize_error(f"Summarization failed: {exc}", api_key)
         _emit(log_cb, message, api_key)
         return result("error", None, 0, message)
+    finally:
+        ai_providers.end_token_usage(usage_token)
+
+    usage_box[0] = usage_acc.snapshot()
 
     if _is_cancelled(cancel_event):
         return result("cancelled", None, chunks_used, "Cancelled before writing the summary.")
@@ -1232,7 +1279,7 @@ def summarize_file(
     if flowchart_mode:
         body = _flowchart_mermaid_body(body)
 
-    markdown = _summary_markdown(parsed, preset, body)
+    markdown = _summary_markdown(parsed, preset, body, usage=usage_box[0])
     if not body.strip() or not markdown.strip():
         return result("error", None, chunks_used, "Provider returned no usable summary text.")
     try:

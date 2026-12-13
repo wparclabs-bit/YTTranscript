@@ -118,6 +118,30 @@ MEDIA_STAGE_PREFIXES = (
 )
 
 
+def _token_usage_payload(usages: Any) -> dict[str, Any] | None:
+    """Aggregate ``TokenUsage`` objects or frontmatter dicts into one payload.
+
+    ``None`` when nothing reported real usage, so the bridge never ships a
+    fabricated zero row to the UI.
+    """
+    accumulator = ai_providers.UsageAccumulator()
+    for usage in usages or ():
+        if isinstance(usage, dict):
+            accumulator.merge(ai_providers.TokenUsage(
+                provider=str(usage.get("provider") or ""),
+                model=str(usage.get("model") or ""),
+                input_tokens=int(usage.get("input_tokens") or 0),
+                output_tokens=int(usage.get("output_tokens") or 0),
+                total_tokens=int(usage.get("total_tokens") or 0),
+                calls=int(usage.get("calls") or 0),
+                partial=bool(usage.get("partial")),
+            ))
+        elif usage is not None:
+            accumulator.merge(usage)
+    snapshot = accumulator.snapshot()
+    return snapshot.to_dict() if snapshot is not None else None
+
+
 class UiBridge:
     """JS-facing API object passed to ``webview.create_window(js_api=...)``."""
 
@@ -398,6 +422,7 @@ class UiBridge:
         created_item_ids: list[str] | None = None,
         error_code: str | None = None,
         error: str | None = None,
+        token_usage: dict[str, Any] | None = None,
     ) -> None:
         payload: dict[str, Any] = {
             "job": job,
@@ -423,6 +448,8 @@ class UiBridge:
             payload["error_code"] = error_code
         if error:
             payload["error"] = self._scrub(error)
+        if token_usage:
+            payload["token_usage"] = dict(token_usage)
         self.emit("job_state", payload)
 
     def _result_location(self, produced: Any) -> dict[str, str]:
@@ -1126,6 +1153,7 @@ class UiBridge:
     def _run_download(self, video_ids: list[str], config: dict[str, Any]) -> None:
         counts = {"success": 0, "skipped": 0, "failed": 0, "cancelled": 0}
         produced: list[str] = []
+        auto_usage: list[dict[str, Any]] = []
         cookies = str(config.get("cookies_path") or "")
         total = len(video_ids)
         try:
@@ -1277,6 +1305,10 @@ class UiBridge:
                     def work(saved_path: Path = saved) -> None:
                         def _on_summary(path: Path) -> None:
                             produced.append(str(path))
+                            # Actual usage is persisted in the new frontmatter.
+                            usage = library_index.read_usage_metadata(path)
+                            if usage:
+                                auto_usage.append(usage)
                             # Record the snapshot selection used by this batch.
                             self._record_recent_model(
                                 config.get("ai_active_profile_id"),
@@ -1305,7 +1337,9 @@ class UiBridge:
             created_ids = created_item_ids_for_paths(config, produced) if final == "done" else []
             self._stage("download", final, status=final, total=total,
                         progress=1.0 if final == "done" else 0.0, counts=counts,
-                        created_item_ids=created_ids, **extra)
+                        created_item_ids=created_ids,
+                        token_usage=_token_usage_payload(auto_usage) if final == "done" else None,
+                        **extra)
         except Exception as exc:
             self._log("ERROR", "download", self._scrub(exc))
             self._stage("download", "error", status="error", counts=counts)
@@ -1422,6 +1456,9 @@ class UiBridge:
             )
             results = list(results or [])
             counts = self._summary_counts(results)
+            token_usage = _token_usage_payload(
+                getattr(result, "usage", None) for result in results
+            )
             for index, result in enumerate(results, start=1):
                 summary_path = getattr(result, "summary_path", None)
                 if getattr(result, "status", "") == "success" and summary_path:
@@ -1477,7 +1514,8 @@ class UiBridge:
             created_ids = created_item_ids_for_paths(config, produced) if final == "done" else []
             self._stage("summary", final, status=final, total=len(results),
                         progress=1.0 if final == "done" else 0.0, counts=counts,
-                        created_item_ids=created_ids, **extra)
+                        created_item_ids=created_ids, token_usage=token_usage if final == "done" else None,
+                        **extra)
         except Exception as exc:
             self._log("ERROR", "summary", self._scrub(exc))
             self._stage("summary", "error", status="error", counts=counts)
@@ -1610,6 +1648,7 @@ class UiBridge:
                 progress=1.0, counts=counts,
                 result_path=str(result.get("md_path") or result.get("path") or "") or None,
                 result_item_id=str(result.get("item_id") or result.get("id") or "") or None,
+                token_usage=_token_usage_payload([result.get("usage")]),
             )
             self.emit("library_updated", {"reason": "meta_summary"})
         except meta_summarizer.MetaSummaryError as exc:
@@ -2008,11 +2047,13 @@ class UiBridge:
 
     def read_library_document(self, path: str) -> dict[str, Any]:
         try:
-            text = library_index.read_document(
+            raw_text = library_index.read_document(
                 path,
                 config=self.config,
                 allowed_roots=self._allowed_read_roots,
             )
+            # Frontmatter is metadata (usage, sources), never Studio prose.
+            frontmatter, text = exporters.split_frontmatter(raw_text)
             metadata: dict[str, Any] = {}
             try:
                 parsed = summarizer.parse_transcript_markdown(path)
@@ -2025,6 +2066,7 @@ class UiBridge:
                 }
             except Exception:
                 pass
+            metadata["usage"] = library_index.usage_metadata(frontmatter)
             flowchart_payload = flowchart_spec.is_flowchart_payload(text)
             diagram_count = (
                 len(flowchart_spec.decode_flowchart_payload(text) or []) if flowchart_payload else 0
@@ -3080,7 +3122,12 @@ class UiBridge:
                     extra["result_path"] = str(Path(outcome.transcript_path).resolve())
             self._stage("media", final, status=final, total=1, active_index=1,
                         current_title=title, progress=1.0 if final == "done" else 0.0,
-                        counts=counts, **extra)
+                        counts=counts,
+                        token_usage=_token_usage_payload([
+                            library_index.read_usage_metadata(outcome.summary_path)
+                            if outcome.summary_path else None
+                        ]) if final == "done" else None,
+                        **extra)
         except Exception as exc:
             counts["failed"] = 1
             self._log("ERROR", "media", self._scrub(exc))

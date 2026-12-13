@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from config_manager import atomic_write_text, resolve_output_dir
-from exporters import sanitize_component, yaml_quote
+from exporters import sanitize_component, split_frontmatter, unquote_yaml_scalar, yaml_quote
 from summarizer import parse_transcript_markdown
 
 DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\s+-\s+(.*)$")
@@ -85,25 +85,7 @@ def _detect_source_type(frontmatter_value: Any, hint_path: Path | str | None) ->
 
 
 def _yaml_scalar(raw: str) -> str:
-    text = str(raw or "").strip()
-    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
-        inner = text[1:-1]
-        out: list[str] = []
-        index = 0
-        escapes = {"n": "\n", "r": "\r", "t": "\t"}
-        while index < len(inner):
-            char = inner[index]
-            if char == "\\" and index + 1 < len(inner):
-                nxt = inner[index + 1]
-                out.append(escapes.get(nxt, nxt))
-                index += 2
-                continue
-            out.append(char)
-            index += 1
-        return "".join(out)
-    if len(text) >= 2 and text[0] == "'" and text[-1] == "'":
-        return text[1:-1].replace("''", "'")
-    return text
+    return unquote_yaml_scalar(raw)
 
 
 def _parse_meta_frontmatter(path: Path) -> tuple[dict[str, str], list[dict[str, str]]]:
@@ -850,6 +832,64 @@ def read_document(
     """Read a UTF-8 Markdown/text document inside the library roots."""
     candidate = _validate_path(path, config, allowed_roots)
     return candidate.read_text(encoding="utf-8", errors="replace")
+
+
+#: Frontmatter keys written by v1.13.0 (actual provider-reported usage).
+USAGE_FRONTMATTER_KEYS = (
+    "ai_provider", "ai_model", "input_tokens", "output_tokens",
+    "total_tokens", "ai_calls", "usage_partial",
+)
+
+
+def _usage_count(front: dict[str, Any], key: str) -> int | None:
+    """Parse a non-negative integer field; ``None`` when absent or invalid."""
+    raw = front.get(key)
+    if isinstance(raw, bool) or raw is None:
+        return None
+    if isinstance(raw, int):
+        return raw if raw >= 0 else None
+    text = str(raw).strip()
+    if not text.isdigit():
+        return None
+    return int(text)
+
+
+def usage_metadata(front: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Validate an extracted frontmatter map into the public usage contract.
+
+    Only non-negative integers survive; a document without a complete token
+    triplet yields ``None`` (never a fabricated zero-usage record).
+    """
+    data = dict(front or {})
+    if not data:
+        return None
+    input_tokens = _usage_count(data, "input_tokens")
+    output_tokens = _usage_count(data, "output_tokens")
+    total_tokens = _usage_count(data, "total_tokens")
+    if input_tokens is None or output_tokens is None or total_tokens is None:
+        return None
+    calls = _usage_count(data, "ai_calls")
+    partial = str(data.get("usage_partial") or "").strip().lower() in {"true", "yes", "1"}
+    return {
+        "provider": str(data.get("ai_provider") or "").strip(),
+        "model": str(data.get("ai_model") or "").strip(),
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "total_tokens": total_tokens,
+        "calls": 0 if calls is None else calls,
+        "partial": partial,
+    }
+
+
+def read_usage_metadata(path: Path | str) -> dict[str, Any] | None:
+    """Read the validated usage block of one Markdown document (best effort)."""
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except (OSError, ValueError):
+        return None
+    front, _body = split_frontmatter(text)
+    return usage_metadata(front)
+
 
 
 def file_data_url(

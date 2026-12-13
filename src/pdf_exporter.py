@@ -27,6 +27,7 @@ import requests
 import flowchart_render
 from config_manager import app_root
 from error_log import record_warn
+import exporters
 from exporters import summary_metadata
 from flowchart_spec import FLOWCHART_FENCE_TAG, decode_flowchart_payload, is_flowchart_payload
 
@@ -51,14 +52,15 @@ FLOWCHART_FENCE_RE = re.compile(
 IMAGE_SRC_RE = re.compile(r'(<img\b[^>]*\bsrc=")([^"]+)(")', re.IGNORECASE)
 LIST_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)")
 FRONTMATTER_TITLE_RE = re.compile(r"(?ms)^---\s*\n\s*title:\s*(.+?)\s*\n---\s*$")
-LEADING_FRONTMATTER_RE = re.compile(
-    r"\A\ufeff?---[ \t]*\r?\n.*?^---[ \t]*(?:\r?\n|\Z)", re.MULTILINE | re.DOTALL
-)
 
 
 def _strip_leading_frontmatter(text: str) -> str:
-    """Drop a leading YAML frontmatter block before HTML/PDF rendering."""
-    return LEADING_FRONTMATTER_RE.sub("", str(text or ""), count=1)
+    """Drop a leading YAML frontmatter block before HTML/PDF rendering.
+
+    Delegates to :func:`exporters.strip_leading_frontmatter` so the Studio,
+    HTML export and PDF export all share one definition.
+    """
+    return exporters.strip_leading_frontmatter(text)
 HEADING_RE = re.compile(r"^#{2,4}\s+(.+?)\s*$")
 BOLD_TITLE_RE = re.compile(r"^(?:\*\*(.+?)\*\*|__(.+?)__)$")
 PLAIN_DIAGRAM_TITLE_RE = re.compile(r"^(?:diagram|alur)\b", re.IGNORECASE)
@@ -1212,6 +1214,7 @@ def _export_flowchart_pdf(
     log_cb: Callable[[str], None] | None = None,
 ) -> PdfExportResult:
     """Render a flowchart summary: native header + one vector page per diagram."""
+    text = exporters.strip_leading_frontmatter(text)
     meta = summary_metadata(text, source)
     prose = _flowchart_prose_text(text)
     archive = _font_archive()

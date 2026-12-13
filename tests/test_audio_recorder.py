@@ -419,10 +419,11 @@ class CaptureTests(RecorderTestCase):
         self.assertEqual(on_disk["status"], "recording")
         self.assertEqual(on_disk["segments"], [])  # in-flight segment is not closed yet
         self.assertEqual(on_disk["session_id"], manifest["session_id"])
-        self.assertEqual(
-            [item["session_id"] for item in controller.scan_recoverable_sessions()],
-            [manifest["session_id"]],
-        )
+        # The live session belongs to this controller: never offer it back as
+        # a crash-recovery candidate while it is still being recorded.
+        self.assertEqual(controller.scan_recoverable_sessions(), [])
+        controller.pause_recording()
+        self.assertEqual(controller.scan_recoverable_sessions(), [])
         controller.stop_recording()
 
     def test_segment_rotation_writes_valid_segments_and_atomic_manifest(self):
@@ -726,6 +727,31 @@ class RecoveryAndSessionsTests(RecorderTestCase):
         self.assertAlmostEqual(recovered["segments"][0]["mic"]["duration_sec"], 1.0, places=6)
         params, _s = self.read_wav(done_dir / "mic_000.wav")
         self.assertEqual(params.nframes, 8000)  # untouched completed session still readable
+
+    def test_controller_scan_lists_abandoned_but_not_the_live_session(self):
+        self._write_manifest_only_session("rec_abandoned")
+        self._write_corrupt_wav(self.root / "rec_abandoned", "mic_000.wav")
+        backend = FakeBackend(small_devices(), 20, 21)
+        controller = self.make_controller(backend)
+        self.assertEqual(
+            [item["session_id"] for item in controller.scan_recoverable_sessions()],
+            ["rec_abandoned"],
+        )
+        controller.start_recording(mode="mic_only")
+        self.assertEqual(
+            [item["session_id"] for item in controller.scan_recoverable_sessions()],
+            ["rec_abandoned"],
+        )
+        controller.pause_recording()
+        self.assertEqual(
+            [item["session_id"] for item in controller.scan_recoverable_sessions()],
+            ["rec_abandoned"],
+        )
+        controller.stop_recording()
+        self.assertEqual(
+            [item["session_id"] for item in controller.scan_recoverable_sessions()],
+            ["rec_abandoned"],
+        )
 
     def test_list_and_delete_sessions_with_traversal_guard(self):
         self._write_broken_session("rec_keep")

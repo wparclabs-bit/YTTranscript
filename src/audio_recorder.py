@@ -441,6 +441,36 @@ def scan_recoverable_sessions(recordings_root: Path | str | None = None) -> list
     ]
 
 
+def resolve_session_dir(
+    session_id: str, recordings_root: Path | str | None = None
+) -> Path:
+    """Validated absolute path for one session (no I/O, traversal-safe)."""
+    root = Path(recordings_root) if recordings_root is not None else DEFAULT_RECORDINGS_ROOT
+    return _session_dir(root, session_id)
+
+
+def load_session_manifest(
+    session_id: str, recordings_root: Path | str | None = None
+) -> dict[str, Any] | None:
+    """Read one session manifest (None when absent or unreadable)."""
+    return _load_manifest(resolve_session_dir(session_id, recordings_root))
+
+
+def update_session_manifest(
+    session_id: str,
+    patch: dict[str, Any],
+    recordings_root: Path | str | None = None,
+) -> dict[str, Any] | None:
+    """Merge non-secret metadata into one session manifest atomically."""
+    session_dir = resolve_session_dir(session_id, recordings_root)
+    manifest = _load_manifest(session_dir)
+    if manifest is None:
+        return None
+    manifest.update(dict(patch or {}))
+    _atomic_write_json(session_dir / "manifest.json", manifest)
+    return manifest
+
+
 def recover_session(
     session_id: str, recordings_root: Path | str | None = None
 ) -> dict[str, Any] | None:
@@ -823,7 +853,22 @@ class RecorderController:
         return list_sessions(self._root)
 
     def scan_recoverable_sessions(self) -> list[dict[str, Any]]:
-        return scan_recoverable_sessions(self._root)
+        """Crash candidates on disk, excluding the session this worker owns.
+
+        A live ``recording``/``paused`` session would otherwise be offered for
+        recovery (and could be deleted) while its own streams are still open.
+        """
+        sessions = scan_recoverable_sessions(self._root)
+        snapshot = self.get_status()
+        if snapshot.get("state") not in ("recording", "paused"):
+            return sessions
+        active = str(snapshot.get("session_id") or "")
+        if not active:
+            return sessions
+        return [
+            manifest for manifest in sessions
+            if str(manifest.get("session_id") or "") != active
+        ]
 
     def recover_session(self, session_id: str) -> dict[str, Any] | None:
         return recover_session(session_id, self._root)
@@ -1491,6 +1536,7 @@ __all__ = [
     "DISK_STOP_BYTES", "DISK_WARN_BYTES", "AudioBackend", "AudioDevice",
     "PyAudioWPatchBackend", "RecorderController", "RecorderError",
     "StreamHandle", "compute_level", "delete_session", "list_sessions",
-    "recover_session", "repair_wav_header", "scan_recoverable_sessions",
-    "select_default_loopback", "select_default_mic",
+    "load_session_manifest", "recover_session", "repair_wav_header",
+    "resolve_session_dir", "scan_recoverable_sessions",
+    "select_default_loopback", "select_default_mic", "update_session_manifest",
 ]

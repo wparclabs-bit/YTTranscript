@@ -1,5 +1,68 @@
 # Changelog
 
+## v1.11.0 - 2026-12-14
+
+Minor release: **Multi-Video Meta-Summary** (`feat/v1.11-meta-summary`).
+Synthesize 2-10 library sources (YouTube, meetings, local media) into one
+cited document under `Output/_MetaSummaries/`, with outlier triage instead
+of forced synthesis. Security invariants (single-job lock, DPAPI write-only
+vault, portable storage, path containment) are unchanged.
+
+### Added
+- **Meta-summary engine** (`src/meta_summarizer.py`): five synthesis modes
+  (Master Guide, Comparison Matrix, Actionable Playbook / SOP, Consensus
+  vs. Debate, Study / Q&A Pack) with a deterministic preflight inspector
+  (`empty_or_too_short`, `music_or_lyrics`, `possible_duplicate`,
+  `summary_only` warnings), Direct and 2-Pass Map-Reduce execution, a strict
+  Pass-1 signal-filter prompt (song/lyrics/noise are classified, never
+  metaphorically bridged into the topic), and a synthesis prompt with
+  anti-forced-synthesis outlier triage, duplicate/series citation merging,
+  consensus-vs-conflict separation, and multi-topic fallback handling.
+- **Citation integrity**: bracket citations are sanitized to the valid
+  `[S1]..[SN]` range (invalid refs stripped and counted in frontmatter), any
+  model-written Source Index is removed, and a deterministic Source Index
+  table is appended from the original source metadata.
+- **Library `source_type` + meta documents** (`src/library_index.py`): every
+  scan record carries `source_type` (`youtube` / `meeting` / `local_media` /
+  `meta_summary`, frontmatter first, then path), and `Output/_MetaSummaries/`
+  is indexed in isolation (never matched into YouTube channels) with parsed
+  frontmatter provenance (`mode`, `strategy`, `source_count`, per-source
+  briefs). Rename/delete for meta documents touches only their own
+  Markdown + sibling PDF and rewrites frontmatter title/H1.
+- **Studio UI**: Library multi-select (dark `Checkbox`, 2-10 cap, meta items
+  disabled), the Meta-Summary Studio modal (live preflight with warning
+  badges and one-click "Uncheck flagged (K)", real-time metrics pill, mode /
+  output-language / focus / advanced options, progress + explicit Cancel
+  under the single-job lock), a typed EN/ID dictionary
+  (`frontend/src/lib/metaSummaryI18n.ts`) with localized `error_code`
+  messages, and a batch-completion shortcut that offers a meta-summary over
+  just-finished download/summary items.
+- **Document Studio Meta Mode**: header mode badge + source-count pill and a
+  collapsible "Synthesized from N sources" provenance bar listing each
+  `[SN]` source with its external link; Transcript tab and Re-summarize are
+  hidden for meta documents while Export/Copy/Rename/Delete keep working.
+
+### Changed
+- Batch completion events (`download` / `summary` done) now carry
+  `created_item_ids` (deduplicated, chronological) alongside the existing
+  `result_dir` / `result_path` / `counts`, resolved via a light
+  `scan_library` lookup in `src/orchestration.py`.
+- `export_single_pdf` validates the Markdown path inside the output root
+  (same containment guard as `read_library_document`) before spawning the
+  PDF job.
+
+### Fixed
+- **PDF/viewer frontmatter**: PDF export strips a leading YAML frontmatter
+  block before rendering (mid-document `---` rules are preserved), and the
+  Studio viewer strips it for meta documents, so internal keys such as
+  `source_type: meta_summary` and the `sources:` list no longer render on
+  page 1 / in the document body.
+
+### Verification
+- Backend: **907/907 PASS** (`py -3.12 -m unittest discover -s tests -p "test*.py"`); `py_compile` OK.
+- Frontend: **108/108 PASS** (`npm test`, incl. `themeTokens`, `typographyTokens`, `selectRadix`); `npm run typecheck` and `npm run build` PASS.
+- Portable artifact: `dist/YTTranscript-v1.11.0-Portable-win64.zip` (built by `scripts/package_portable.py` after PyInstaller; audited for zero forbidden payload).
+
 ## v1.10.0 - 2026-12-13
 
 Minor release: **UI/UX Overhaul** (Waves 1-3 on `feat/v1.10-ui-ux-overhaul`).

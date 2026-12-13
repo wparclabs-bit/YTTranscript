@@ -231,5 +231,80 @@ class Wave2AErrorCodeTests(unittest.TestCase):
         self.assertEqual(result["error_code"], "NOT_FOUND")
 
 
+class Wave2BSettingsErrorCodeTests(unittest.TestCase):
+    """Wave 2B: Settings paths surface stable codes (English messages kept)."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        vault_patch = patch.object(
+            secret_vault, "VAULT_PATH", Path(self.temporary.name) / "secrets.dat"
+        )
+        vault_patch.start()
+        self.addCleanup(vault_patch.stop)
+        save_patch = patch.object(
+            ui_bridge, "save_config",
+            side_effect=lambda cfg: config_manager.normalize_config(cfg)[0],
+        )
+        save_patch.start()
+        self.addCleanup(save_patch.stop)
+        prompts_patch = patch.object(
+            ui_bridge.prompt_manager, "PROMPTS_PATH", Path(self.temporary.name) / "prompts.json"
+        )
+        prompts_patch.start()
+        self.addCleanup(prompts_patch.stop)
+        self.bridge = ui_bridge.UiBridge(config=dict(config_manager.DEFAULT_CONFIG))
+
+    def test_save_settings_write_failure_is_write_failed(self):
+        with patch.object(ui_bridge, "save_config", side_effect=OSError("disk full")):
+            result = self.bridge.save_settings({})
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["error_code"], "WRITE_FAILED")
+        self.assertIn("disk full", result["error"])
+
+    def test_unknown_preset_save_and_reset_are_not_found(self):
+        for result in (
+            self.bridge.save_preset("no-such-preset", "prompt"),
+            self.bridge.reset_preset("no-such-preset"),
+        ):
+            self.assertFalse(result["ok"], result)
+            self.assertEqual(result["error_code"], "NOT_FOUND")
+            self.assertIn("Unknown preset", result["error"])
+
+    def test_upsert_profile_locked_vault_is_vault_locked(self):
+        with patch.object(
+            secret_vault, "set_secret",
+            side_effect=Exception("key is locked to another Windows PC/user"),
+        ):
+            result = self.bridge.upsert_ai_profile(
+                {"label": "LockedProf", "transient_api_key": "sk-secret-value"}
+            )
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["error_code"], "VAULT_LOCKED")
+        self.assertNotIn("sk-secret-value", result["error"])
+
+    def test_set_stt_key_locked_vault_is_vault_locked(self):
+        with patch.object(
+            secret_vault, "set_secret",
+            side_effect=Exception("The key is locked to another PC"),
+        ):
+            result = self.bridge.set_stt_api_key("deepgram", "dg-secret-value")
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["error_code"], "VAULT_LOCKED")
+        self.assertNotIn("dg-secret-value", result["error"])
+
+    def test_delete_unknown_whisper_model_is_not_found(self):
+        result = self.bridge.delete_whisper_model("no-such-model")
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["error_code"], "NOT_FOUND")
+        self.assertFalse(self.bridge.job_controller.is_active())
+
+    def test_install_whisper_model_without_id_is_invalid_input(self):
+        result = self.bridge.install_whisper_model("")
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["error_code"], "INVALID_INPUT")
+        self.assertFalse(self.bridge.job_controller.is_active())
+
+
 if __name__ == "__main__":
     unittest.main()

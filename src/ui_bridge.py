@@ -323,6 +323,24 @@ class UiBridge:
             return self._err_code(exc, "PROVIDER_NOT_CONFIGURED")
         return self._err(exc)
 
+    def _settings_err(self, exc: Any) -> dict[str, Any]:
+        """Classify Settings write/vault failures (v1.12.0 Wave 2B).
+
+        Config persistence failures are ``WRITE_FAILED`` (same rule as
+        ``set_ui_language``); ``Unknown ...`` lookups are ``NOT_FOUND`` and
+        value/type validation failures are ``INVALID_INPUT``. Everything
+        else falls through the provider classifier (``VAULT_LOCKED`` /
+        ``NETWORK_ERROR`` / ``PROVIDER_NOT_CONFIGURED``). English messages
+        are preserved verbatim by ``_err_code``.
+        """
+        if isinstance(exc, (PermissionError, OSError)):
+            return self._err_code(exc, "WRITE_FAILED")
+        if str(exc or "").lower().startswith("unknown "):
+            return self._err_code(exc, "NOT_FOUND")
+        if isinstance(exc, (ValueError, TypeError)):
+            return self._err_code(exc, "INVALID_INPUT")
+        return self._classified_err(exc)
+
     def _sanitize_payload(self, value: Any) -> Any:
         if isinstance(value, str):
             return self._scrub(value)
@@ -781,7 +799,7 @@ class UiBridge:
                 self._refresh_secret_cache()
             return self._ok({"config": self._safe_config(saved)})
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
 
     def set_ui_language(self, lang: Any = None, *args: Any, **kwargs: Any) -> dict[str, Any]:
         """Persist only ``ui_language`` (``"en"`` | ``"id"``) for the UI shell.
@@ -888,7 +906,7 @@ class UiBridge:
                 "config": self._safe_config(saved),
             })
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
 
     def delete_ai_profile(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         try:
@@ -924,7 +942,7 @@ class UiBridge:
                 "config": self._safe_config(saved),
             })
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
 
     def set_profile_api_key(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         try:
@@ -965,7 +983,7 @@ class UiBridge:
                 "config": safe,
             })
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
 
     def clear_profile_api_key(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         payload = self._payload_from(args, kwargs)
@@ -1000,7 +1018,7 @@ class UiBridge:
                 "profiles": safe.get("ai_profiles") or [],
             })
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
 
     def toggle_saved_model(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         try:
@@ -1021,7 +1039,7 @@ class UiBridge:
                 "config": safe,
             })
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
 
     def remove_recent_model(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         try:
@@ -1038,7 +1056,7 @@ class UiBridge:
                 "config": safe,
             })
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
 
     # -- URL inspection & downloads -----------------------------------------
     def inspect_urls(self, text: str) -> dict[str, Any]:
@@ -1964,7 +1982,7 @@ class UiBridge:
             preset = next((item for item in presets if item["id"] == preset_id), None)
             return self._ok({"preset": preset, "presets": presets})
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
 
     def reset_preset(self, preset_id: str) -> dict[str, Any]:
         try:
@@ -1972,14 +1990,14 @@ class UiBridge:
             preset = next((item for item in presets if item["id"] == preset_id), None)
             return self._ok({"preset": preset, "presets": presets})
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
 
     def reset_all_presets(self) -> dict[str, Any]:
         try:
             presets = prompt_manager.reset_all_presets()
             return self._ok({"presets": presets})
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
 
     # -- library -------------------------------------------------------------
     def get_library(self, query: str = "", channel: str = "") -> dict[str, Any]:
@@ -2200,7 +2218,7 @@ class UiBridge:
                 "config": self._safe_config(),
             })
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
 
     def clear_notion_token(self) -> dict[str, Any]:
         try:
@@ -2214,7 +2232,7 @@ class UiBridge:
                 "config": self._safe_config(),
             })
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
 
     # -- Cloud STT settings (v1.8.0 Stage 2, ADR 0011) -----------------------
     # Keys are write-only DPAPI entries under ``stt:<provider>``. The bridge
@@ -2256,7 +2274,7 @@ class UiBridge:
             self._refresh_secret_cache()
             return self._ok(self._stt_status_payload(provider))
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
 
     def clear_stt_api_key(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         provider = str(
@@ -2317,7 +2335,7 @@ class UiBridge:
                 "reused_from_ai": reused,
             })
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
 
     def test_notion_connection(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         if self.job_controller.is_active():
@@ -2352,7 +2370,7 @@ class UiBridge:
                 "parent_type": result.parent_type,
             })
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
 
     def pick_obsidian_vault_dir(self) -> dict[str, Any]:
         try:
@@ -2363,6 +2381,8 @@ class UiBridge:
                 self._allowed_read_roots.add(resolved)
                 return self._ok({"path": str(resolved)})
             return self._ok({"path": None})
+        except PermissionError as exc:
+            return self._err_code(exc, "PATH_DENIED")
         except Exception as exc:
             return self._err(exc)
 
@@ -2646,6 +2666,8 @@ class UiBridge:
 
     def install_whisper_model(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         model_id = self._bridge_text_arg(args, kwargs, "model_id", "model", "id")
+        if not model_id:
+            return self._err_code("Whisper model is required", "INVALID_INPUT")
         if not self.job_controller.try_acquire("update"):
             return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
         self._cancel_event.clear()
@@ -2700,7 +2722,7 @@ class UiBridge:
                 "whisper_status": whisper_local.whisper_status_payload(self.config),
             })
         except Exception as exc:
-            return self._err(exc)
+            return self._settings_err(exc)
         finally:
             self.job_controller.release("update")
 

@@ -306,13 +306,13 @@ export function LivePipeline({
       ) : null}
 
       <div className="mt-6 rounded-xl border border-subtle bg-surface p-5">
-        <div className="flex items-center">
+        <div className="flex items-start">
           {stages.map((stage, index) => {
             const complete = index < current;
             const active = !finished && index === current;
             const stepWorking = working && active;
             return (
-              <div key={stage.key} className="flex flex-1 items-center last:flex-none">
+              <div key={stage.key} className="flex flex-1 items-start last:flex-none">
                 <div className="flex min-w-0 flex-col items-center gap-2">
                   <div className="relative h-8 w-8 shrink-0">
                     <WorkingOrbitRing active={stepWorking} size={32} />
@@ -337,7 +337,7 @@ export function LivePipeline({
                   </span>
                 </div>
                 {index < stages.length - 1 ? (
-                  <div className="mx-2 mb-5 h-px flex-1 bg-border-subtle">
+                  <div className="mx-2 mt-4 h-px flex-1 bg-border-subtle">
                     <div
                       className="h-px bg-accent transition-[width] duration-300"
                       style={{ width: complete ? "100%" : "0%" }}

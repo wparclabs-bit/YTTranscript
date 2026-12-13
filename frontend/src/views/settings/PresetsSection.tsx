@@ -21,6 +21,7 @@ import {
 import { getBridge } from "../../lib/bridge";
 import type { Preset } from "../../lib/types";
 import { Badge, Button, inputClass } from "../../components/ui";
+import { useI18n } from "../../lib/I18nContext";
 
 type PresetsSectionProps = {
   presets: Preset[];
@@ -30,6 +31,7 @@ type PresetsSectionProps = {
 
 export function PresetsSection({ presets, onPresetsChanged, onToast }: PresetsSectionProps) {
   const bridge = getBridge();
+  const { t, formatError } = useI18n();
   const [presetId, setPresetId] = useState(presets[0]?.id ?? "exhaustive");
   const [promptText, setPromptText] = useState(presets[0]?.system_prompt ?? "");
   const [presetName, setPresetName] = useState(presets[0]?.name ?? "");
@@ -60,9 +62,9 @@ export function PresetsSection({ presets, onPresetsChanged, onToast }: PresetsSe
     setBusy(null);
     if (result.ok && result.data) {
       onPresetsChanged(result.data.presets);
-      onToast("Prompt saved");
+      onToast(t("manual.promptSaved"));
     } else {
-      onToast(result.error ?? "Could not save the prompt");
+      onToast(formatError(result, t("manual.promptSaveFailed")));
     }
   };
 
@@ -76,9 +78,9 @@ export function PresetsSection({ presets, onPresetsChanged, onToast }: PresetsSe
         setPresetName(restored.name);
         setPresetTag(restored.file_tag);
       }
-      onToast("Prompt reset to default");
+      onToast(t("manual.promptReset"));
     } else {
-      onToast(result.error ?? "Could not reset the prompt");
+      onToast(formatError(result, t("manual.promptResetFailed")));
     }
   };
 
@@ -86,9 +88,9 @@ export function PresetsSection({ presets, onPresetsChanged, onToast }: PresetsSe
     const result = await bridge.reset_all_presets();
     if (result.ok && result.data) {
       onPresetsChanged(result.data.presets);
-      onToast("All prompts reset to defaults");
+      onToast(t("settingsPresets.allReset"));
     } else {
-      onToast(result.error ?? "Could not reset presets");
+      onToast(formatError(result, t("settingsPresets.couldNotResetAll")));
     }
   };
 
@@ -96,11 +98,11 @@ export function PresetsSection({ presets, onPresetsChanged, onToast }: PresetsSe
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h3 className="text-[14px] font-semibold text-ink">Prompt presets</h3>
-                    <p className="mt-1 text-[12px] text-muted">Five built-ins; edits are preserved across upgrades.</p>
+                    <h3 className="text-[14px] font-semibold text-ink">{t("settingsPresets.title")}</h3>
+                    <p className="mt-1 text-[12px] text-muted">{t("settingsPresets.subtitle")}</p>
                   </div>
                   <Button size="sm" variant="ghost" onClick={resetAll}>
-                    Reset All
+                    {t("settingsPresets.resetAll")}
                   </Button>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -115,13 +117,13 @@ export function PresetsSection({ presets, onPresetsChanged, onToast }: PresetsSe
                       }`}
                     >
                       <span className="truncate">{preset.name}</span>
-                      {preset.customized ? <Badge tone="warning">Custom</Badge> : null}
+                      {preset.customized ? <Badge tone="warning">{t("settingsPresets.customBadge")}</Badge> : null}
                     </button>
                   ))}
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <label className="block">
-                    <span className="mb-1 block text-[12px] font-medium text-secondary">Preset name</span>
+                    <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsPresets.presetName")}</span>
                     <input
                       className={inputClass}
                       value={presetName}
@@ -129,15 +131,17 @@ export function PresetsSection({ presets, onPresetsChanged, onToast }: PresetsSe
                     />
                   </label>
                   <label className="block">
-                    <span className="mb-1 block text-[12px] font-medium text-secondary">File tag</span>
+                    <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsPresets.fileTag")}</span>
                     <input
                       className={`${inputClass} font-mono`}
                       value={presetTag}
                       onChange={(event) => setPresetTag(event.target.value)}
                     />
+                    <span className="mt-1 block text-[11px] text-muted">{t("settingsPresets.fileTagHint")}</span>
                   </label>
                 </div>
                 <textarea
+                  aria-label={t("settingsPresets.systemPrompt")}
                   value={promptText}
                   onChange={(event) => setPromptText(event.target.value)}
                   className="h-[128px] w-full resize-none rounded-lg border border-subtle bg-input px-3 py-2 font-mono text-[12px] leading-relaxed text-ink focus:border-accent focus:outline-none xl:h-[220px]"
@@ -145,13 +149,13 @@ export function PresetsSection({ presets, onPresetsChanged, onToast }: PresetsSe
                 />
                 <div className="flex items-center gap-2">
                   <Button size="sm" busy={busy === "prompt"} onClick={savePrompt}>
-                    Save Prompt
+                    {t("manual.savePrompt")}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={resetPrompt}>
-                    Reset Default
+                    {t("manual.resetDefault")}
                   </Button>
                   <span className="ml-auto text-[11px] text-muted">
-                    {presetDirty ? "Unsaved prompt edits" : "Saved"}
+                    {presetDirty ? t("settingsPresets.unsavedEdits") : t("settingsPresets.saved")}
                   </span>
                 </div>
               </div>

@@ -21,6 +21,7 @@ import {
 import { getBridge } from "../../lib/bridge";
 import type { Config, NotionParentType } from "../../lib/types";
 import { Badge, Button, Select, Toggle, inputClass } from "../../components/ui";
+import { useI18n } from "../../lib/I18nContext";
 
 type ExportsSectionProps = {
   draft: Config;
@@ -31,6 +32,7 @@ type ExportsSectionProps = {
 
 export function ExportsSection({ draft, setDraft, applyConfig, onToast }: ExportsSectionProps) {
   const bridge = getBridge();
+  const { t, formatError } = useI18n();
   const [notionTokenInput, setNotionTokenInput] = useState("");
   const [enteringNotionToken, setEnteringNotionToken] = useState(false);
   const [notionClearConfirm, setNotionClearConfirm] = useState(false);
@@ -42,7 +44,7 @@ export function ExportsSection({ draft, setDraft, applyConfig, onToast }: Export
     if (result.ok && result.data?.path) {
       setDraft((current) => ({ ...current, obsidian_vault_dir: result.data?.path ?? "" }));
     } else if (!result.ok) {
-      onToast(result.error ?? "Could not pick a vault folder");
+      onToast(formatError(result, t("settingsExports.couldNotPickVault")));
     }
   };
 
@@ -65,9 +67,9 @@ export function ExportsSection({ draft, setDraft, applyConfig, onToast }: Export
       applyConfig(result.data.config);
       // Keep any not-yet-saved Exports edits in the draft (token already saved).
       setDraft((current) => ({ ...current, ...preserved }));
-      onToast("Notion token saved securely");
+      onToast(t("settingsExports.tokenSaved"));
     } else {
-      onToast(result.error ?? "Could not save Notion token");
+      onToast(formatError(result, t("settingsExports.couldNotSaveToken")));
     }
   };
 
@@ -91,15 +93,15 @@ export function ExportsSection({ draft, setDraft, applyConfig, onToast }: Export
       };
       applyConfig(result.data.config);
       setDraft((current) => ({ ...current, ...preserved }));
-      onToast("Notion token cleared");
+      onToast(t("settingsExports.tokenCleared"));
     } else {
-      onToast(result.error ?? "Could not clear Notion token");
+      onToast(formatError(result, t("settingsExports.couldNotClearToken")));
     }
   };
 
   const testNotionConnection = async () => {
     setBusy("notion-test");
-    setNotionConnection("Testing Notion connection…");
+    setNotionConnection(t("settingsExports.testingConnection"));
     const result = await bridge.test_notion_connection({
       notion_parent_id: draft.notion_parent_id,
       notion_parent_type: draft.notion_parent_type,
@@ -109,30 +111,28 @@ export function ExportsSection({ draft, setDraft, applyConfig, onToast }: Export
     if (result.ok && result.data) {
       setNotionConnection(`${result.data.ok ? "✓" : "×"} ${result.data.message}`);
     } else {
-      setNotionConnection(`× ${result.error ?? "Notion connection test failed"}`);
+      setNotionConnection(`× ${formatError(result, t("settingsExports.notionConnectionFailed"))}`);
     }
   };
 
   return (
               <div className="space-y-4">
                 <div>
-                  <h3 className="text-[14px] font-semibold text-ink">Exports</h3>
-                  <p className="mt-1 text-[12px] text-muted">
-                    Send finished summaries to Obsidian or Notion. Export settings save with
-                    Save Settings; the Notion token saves immediately and securely on its own.
-                  </p>
+                  <h3 className="text-[14px] font-semibold text-ink">{t("settingsExports.title")}</h3>
+                  <p className="mt-1 text-[12px] text-muted">{t("settingsExports.subtitle")}</p>
                 </div>
 
                 <div className="space-y-3 rounded-lg border border-subtle bg-input p-3">
                   <div>
-                    <div className="text-[12px] font-medium text-secondary">Obsidian Vault</div>
+                    <div className="text-[12px] font-medium text-secondary">{t("settingsExports.obsidianVault")}</div>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-                      One Markdown note per summary with YAML frontmatter; referenced images are
-                      copied into the subfolder&apos;s <span className="font-mono">assets</span> folder.
+                      {t("settingsExports.obsidianDescStart")}{" "}
+                      <span className="font-mono">{t("settingsExports.obsidianDescAssets")}</span>{" "}
+                      {t("settingsExports.obsidianDescEnd")}
                     </p>
                   </div>
                   <label className="block">
-                    <span className="mb-1 block text-[12px] font-medium text-secondary">Vault folder</span>
+                    <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsExports.vaultFolder")}</span>
                     <div className="flex gap-2">
                       <input
                         className={`${inputClass} font-mono`}
@@ -140,22 +140,22 @@ export function ExportsSection({ draft, setDraft, applyConfig, onToast }: Export
                         onChange={(event) =>
                           setDraft((current) => ({ ...current, obsidian_vault_dir: event.target.value }))
                         }
-                        placeholder="Pick your Obsidian vault folder"
+                        placeholder={t("settingsExports.vaultPlaceholder")}
                       />
                       <Button size="sm" className="whitespace-nowrap" onClick={() => void browseObsidianVault()}>
-                        Browse
+                        {t("common.browse")}
                       </Button>
                     </div>
                   </label>
                   <label className="block">
-                    <span className="mb-1 block text-[12px] font-medium text-secondary">Subfolder inside the vault</span>
+                    <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsExports.subfolder")}</span>
                     <input
                       className={`${inputClass} font-mono max-w-[260px]`}
                       value={draft.obsidian_subfolder}
                       onChange={(event) =>
                         setDraft((current) => ({ ...current, obsidian_subfolder: event.target.value }))
                       }
-                      placeholder="YTTranscript"
+                      placeholder={t("settingsExports.subfolderPlaceholder")}
                     />
                   </label>
                   <Toggle
@@ -163,35 +163,32 @@ export function ExportsSection({ draft, setDraft, applyConfig, onToast }: Export
                     onChange={(value) =>
                       setDraft((current) => ({ ...current, obsidian_auto_export: value }))
                     }
-                    label="Auto-export summaries to Obsidian"
-                    hint="Runs after each successful summary; a vault problem warns without failing the summary."
+                    label={t("settingsExports.obsidianAuto")}
+                    hint={t("settingsExports.obsidianAutoHint")}
                   />
                 </div>
 
                 <div className="space-y-3 rounded-lg border border-subtle bg-input p-3">
                   <div>
-                    <div className="text-[12px] font-medium text-secondary">Notion</div>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-                      Creates a page under a shared parent Page or Database. Give the integration
-                      access to that parent in Notion first.
-                    </p>
+                    <div className="text-[12px] font-medium text-secondary">{t("settingsExports.notion")}</div>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-muted">{t("settingsExports.notionDesc")}</p>
                   </div>
                   <div className="grid grid-cols-[1fr_170px] gap-3">
                     <label className="block">
-                      <span className="mb-1 block text-[12px] font-medium text-secondary">Parent ID</span>
+                      <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsExports.parentId")}</span>
                       <input
                         className={`${inputClass} font-mono`}
                         value={draft.notion_parent_id}
                         onChange={(event) =>
                           setDraft((current) => ({ ...current, notion_parent_id: event.target.value }))
                         }
-                        placeholder="Page or Database ID (or paste its URL)"
+                        placeholder={t("settingsExports.parentIdPlaceholder")}
                       />
                     </label>
                     <label className="block">
-                      <span className="mb-1 block text-[12px] font-medium text-secondary">Parent type</span>
+                      <span className="mb-1 block text-[12px] font-medium text-secondary">{t("settingsExports.parentType")}</span>
                       <Select
-                        aria-label="Parent type"
+                        aria-label={t("settingsExports.parentType")}
                         value={draft.notion_parent_type}
                         onChange={(value) =>
                           setDraft((current) => ({
@@ -200,19 +197,18 @@ export function ExportsSection({ draft, setDraft, applyConfig, onToast }: Export
                           }))
                         }
                         options={[
-                          { value: "page", label: "Page" },
-                          { value: "database", label: "Database" },
+                          { value: "page", label: t("settingsExports.parentPage") },
+                          { value: "database", label: t("settingsExports.parentDatabase") },
                         ]}
                       />
                     </label>
                   </div>
 
                   <div className="space-y-2">
-                    <span className="block text-[12px] font-medium text-secondary">Integration Token</span>
+                    <span className="block text-[12px] font-medium text-secondary">{t("settingsExports.integrationToken")}</span>
                     {draft.notion_token_status === "locked_other_pc" ? (
                       <div className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] leading-relaxed text-warning">
-                        This token was encrypted for another Windows PC/user (DPAPI), so it cannot
-                        be read here. Paste it again to re-activate it.
+                        {t("settingsExports.lockedNotice")}
                       </div>
                     ) : null}
                     {enteringNotionToken || draft.notion_token_status !== "configured" ? (
@@ -223,7 +219,7 @@ export function ExportsSection({ draft, setDraft, applyConfig, onToast }: Export
                           autoComplete="off"
                           value={notionTokenInput}
                           onChange={(event) => setNotionTokenInput(event.target.value)}
-                          placeholder="Paste Notion integration token…"
+                          placeholder={t("settingsExports.tokenPlaceholder")}
                         />
                         <Button
                           size="sm"
@@ -232,7 +228,7 @@ export function ExportsSection({ draft, setDraft, applyConfig, onToast }: Export
                           icon={<KeyRound className="h-3.5 w-3.5" />}
                           onClick={() => void saveNotionToken()}
                         >
-                          Save Token
+                          {t("settingsExports.saveToken")}
                         </Button>
                         {enteringNotionToken && draft.notion_token_status === "configured" ? (
                           <Button
@@ -243,17 +239,17 @@ export function ExportsSection({ draft, setDraft, applyConfig, onToast }: Export
                               setNotionTokenInput("");
                             }}
                           >
-                            Cancel
+                            {t("common.cancel")}
                           </Button>
                         ) : null}
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge tone="success">
-                          Configured{draft.notion_token_hint ? ` · ${draft.notion_token_hint}` : ""}
+                          {t("settingsExports.configuredBadge")}{draft.notion_token_hint ? ` · ${draft.notion_token_hint}` : ""}
                         </Badge>
                         <Button size="sm" variant="ghost" onClick={() => setEnteringNotionToken(true)}>
-                          Replace
+                          {t("settingsExports.replace")}
                         </Button>
                         <Button
                           size="sm"
@@ -261,19 +257,16 @@ export function ExportsSection({ draft, setDraft, applyConfig, onToast }: Export
                           busy={busy === "notion-token"}
                           onClick={() => void clearNotionToken()}
                         >
-                          {notionClearConfirm ? "Confirm clear token" : "Clear"}
+                          {notionClearConfirm ? t("settingsExports.confirmClearToken") : t("common.clear")}
                         </Button>
                       </div>
                     )}
-                    <p className="text-[11px] text-muted">
-                      Stored only in the encrypted DPAPI vault — never in config.json and never
-                      shown again. Replace or Clear only.
-                    </p>
+                    <p className="text-[11px] text-muted">{t("settingsExports.tokenNote")}</p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
                     <Button size="sm" busy={busy === "notion-test"} onClick={() => void testNotionConnection()}>
-                      Test Connection
+                      {t("settingsExports.testConnection")}
                     </Button>
                     {notionConnection ? (
                       <span role="status" aria-live="polite">
@@ -286,8 +279,8 @@ export function ExportsSection({ draft, setDraft, applyConfig, onToast }: Export
                     onChange={(value) =>
                       setDraft((current) => ({ ...current, notion_auto_export: value }))
                     }
-                    label="Auto-export summaries to Notion"
-                    hint="Runs after each successful summary; an offline or rate-limited export warns without failing the summary."
+                    label={t("settingsExports.notionAuto")}
+                    hint={t("settingsExports.notionAutoHint")}
                   />
                 </div>
               </div>

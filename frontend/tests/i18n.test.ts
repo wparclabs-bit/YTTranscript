@@ -10,8 +10,14 @@ import assert from "node:assert/strict";
 
 import {
   DICTIONARIES,
+  formatAiKeyPlaceholder,
   formatBridgeError,
   formatStageLabel,
+  formatSttProviderSubtitle,
+  formatWhisperModelBlurb,
+  formatWhisperReadinessLabel,
+  formatWhisperVariantBlurb,
+  formatWhisperVariantWarning,
   localizeWhisperMissingReason,
   normalizeUiLanguage,
   t,
@@ -170,4 +176,74 @@ test("formatBridgeError prefers the localized error_code, then error, then fallb
   assert.ok(writeFailedId.includes("menyimpan pengaturan bahasa"), writeFailedId);
   assert.notEqual(writeFailedEn, writeFailedId);
   assert.ok(formatBridgeError({}, "id").length > 0, "generic localized fallback");
+});
+
+test("Wave 2B Settings strings exist in EN and ID with distinct ID copy", () => {
+  for (const key of [
+    "settingsModal.title",
+    "settingsModal.saveSettings",
+    "settingsModal.unsaved",
+    "settingsAi.title",
+    "settingsAi.statusMissing",
+    "settingsAi.saveAndSetActive",
+    "settingsStt.title",
+    "settingsStt.diarize",
+    "settingsPresets.title",
+    "settingsPresets.fileTag",
+    "settingsExports.title",
+    "settingsExports.parentIdPlaceholder",
+  ]) {
+    const en = t(key, "en");
+    const id = t(key, "id");
+    assert.notEqual(en, key, `${key} missing in EN`);
+    assert.notEqual(id, key, `${key} missing in ID`);
+    assert.ok(en.trim().length > 0 && id.trim().length > 0, key);
+  }
+  assert.equal(t("settingsModal.title", "en"), "Settings");
+  assert.equal(t("settingsModal.title", "id"), "Pengaturan");
+});
+
+test("formatAiKeyPlaceholder maps vault status at the presentation layer", () => {
+  assert.equal(formatAiKeyPlaceholder("configured", "en"), "Key saved - paste a new key to replace");
+  assert.equal(formatAiKeyPlaceholder("locked_other_pc", "en"), "Key locked to another PC - paste it again");
+  assert.equal(formatAiKeyPlaceholder("missing", "en"), "Paste API key.");
+  assert.equal(formatAiKeyPlaceholder(null, "en"), "Paste API key.");
+  const idConfigured = formatAiKeyPlaceholder("configured", "id");
+  const idLocked = formatAiKeyPlaceholder("locked_other_pc", "id");
+  const idEmpty = formatAiKeyPlaceholder("missing", "id");
+  assert.ok(idConfigured.length > 0 && idConfigured !== "Key saved - paste a new key to replace");
+  assert.ok(idLocked.length > 0 && idLocked !== "Key locked to another PC - paste it again");
+  assert.ok(idEmpty.length > 0 && idEmpty !== "Paste API key.");
+});
+
+test("Whisper presentation helpers keep EN catalog copy and localize ID", () => {
+  // EN must stay byte-identical to the settingsWhisperLocal catalog contract.
+  assert.equal(
+    formatWhisperVariantBlurb("blas", "en"),
+    "Recommended CPU runtime — fast matrix math, no GPU needed.",
+  );
+  assert.equal(formatWhisperVariantBlurb("cuda12", "en"), "GPU-accelerated; requires an NVIDIA driver with CUDA 12.4+.");
+  assert.equal(
+    formatWhisperVariantWarning("cuda12", "en"),
+    "Large download (~702 MB). Only install with a CUDA 12.4+ NVIDIA driver.",
+  );
+  assert.equal(formatWhisperVariantWarning("blas", "en"), null);
+  assert.equal(formatWhisperVariantWarning("cpu", "id"), null);
+  assert.equal(
+    formatWhisperModelBlurb("small", "en"),
+    "Balanced speed and accuracy — recommended default.",
+  );
+  assert.equal(formatWhisperModelBlurb("no-such-model", "en"), null);
+  assert.equal(formatWhisperReadinessLabel("binary", "en"), "Runtime");
+  assert.equal(formatWhisperReadinessLabel("ffmpeg", "en"), "FFmpeg");
+  assert.ok(formatWhisperVariantBlurb("blas", "id") !== formatWhisperVariantBlurb("blas", "en"));
+  assert.ok(formatWhisperModelBlurb("small", "id") !== formatWhisperModelBlurb("small", "en"));
+  assert.ok(formatWhisperReadinessLabel("model", "id").length > 0);
+});
+
+test("formatSttProviderSubtitle localizes helper copy, keeps brands in presentation", () => {
+  assert.ok(formatSttProviderSubtitle("gemini", "en").includes("Files API"));
+  assert.ok(formatSttProviderSubtitle("whisper_local", "en").includes("no API key"));
+  assert.ok(formatSttProviderSubtitle("gemini", "id") !== formatSttProviderSubtitle("gemini", "en"));
+  assert.equal(formatSttProviderSubtitle("unknown-provider", "en"), null);
 });

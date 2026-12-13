@@ -48,6 +48,7 @@ import {
   formatRecorderDuration,
   formatRecorderSize,
   formatSessionStarted,
+  handoffSelectedSessionId,
   isRecorderActiveState,
   levelMeterPercent,
   levelPeakPercent,
@@ -234,7 +235,7 @@ export function LiveRecorderPanel({
   const [discardArm, setDiscardArm] = useState<string | null>(null);
   const [deleteArm, setDeleteArm] = useState<string | null>(null);
 
-  const refreshSessions = useCallback(async () => {
+  const refreshSessions = useCallback(async (): Promise<RecordingSessionSummary[]> => {
     const [sessionResult, statusResult] = await Promise.all([
       bridge.list_recording_sessions(),
       bridge.get_recorder_status(),
@@ -245,7 +246,7 @@ export function LiveRecorderPanel({
       setLevels(fresh.levels);
       onRecorderStatus(fresh);
     }
-    if (!sessionResult.ok || !sessionResult.data) return;
+    if (!sessionResult.ok || !sessionResult.data) return [];
     const merged = mergeRecordingSessions(
       sessionResult.data.sessions,
       fresh?.recoverable_sessions ?? [],
@@ -257,6 +258,7 @@ export function LiveRecorderPanel({
     const partition = partitionRecordingSessions(merged, activeSessionId);
     setSelectedId((current) => selectSessionId(partition.local, current));
     onRecoverableChange?.(partition.recoverable.length);
+    return partition.local;
   }, [bridge, onRecorderStatus, onRecoverableChange]);
 
   const loadDevices = useCallback(async () => {
@@ -507,18 +509,22 @@ export function LiveRecorderPanel({
     setStatus(result.data);
     setLevels(result.data.levels);
     onRecorderStatus(result.data);
-    if (result.data.session_id) {
-      setSelectedId(result.data.session_id);
+    const stoppedId = result.data.session_id;
+    if (stoppedId) {
+      // Immediate handoff: select now, then confirm against the refreshed
+      // local list so the Review & Transcribe panel shows this session.
+      setSelectedId(stoppedId);
       setTitleTouched(false);
     }
-    await refreshSessions();
-    const saved = sessions.find(
-      (session) => session.session_id === result.data?.session_id,
-    );
+    const localSessions = await refreshSessions();
+    if (stoppedId) {
+      setSelectedId(handoffSelectedSessionId(localSessions, stoppedId, selectedId));
+    }
+    const saved = localSessions.find((session) => session.session_id === stoppedId);
     onToast(
       saved
         ? `Recording saved locally · ${formatRecorderDuration(saved.active_duration_sec)}`
-        : "Recording saved locally. Select it below to transcribe.",
+        : "Recording saved locally — ready to transcribe when you are.",
     );
   };
 
@@ -658,20 +664,29 @@ export function LiveRecorderPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-subtle bg-input px-4 py-3">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
-          <ShieldCheck className="h-4 w-4" />
-        </span>
-        <p className="min-w-0 flex-1 text-[12px] leading-relaxed text-secondary">
-          <span className="font-medium text-ink">Local-only capture</span> — nothing is
-          uploaded until you click Transcribe. Audio is written to{" "}
-          <span className="font-mono text-[11px]">data/recordings/</span> on this PC.
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-subtle pb-3">
+        <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] leading-snug text-secondary">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-accent" />
+          <span>
+            <span className="font-medium text-ink">100% local</span> — recordings stay on
+            this PC; nothing is uploaded until you click Transcribe.
+          </span>
         </p>
-        <span className="flex items-center gap-1.5">
-          <Badge tone="muted" className="capitalize">
-            {isLocalWhisper ? "Local Whisper (Offline)" : sttProvider}
-          </Badge>
-          <Badge tone={sttBadge.tone}>{sttBadge.label}</Badge>
+        <span
+          className={`inline-flex items-center gap-1.5 text-[11.5px] ${
+            sttBadge.tone === "success"
+              ? "text-muted"
+              : sttBadge.tone === "warning"
+                ? "text-warning"
+                : "text-danger"
+          }`}
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-current" />
+          {isLocalWhisper
+            ? sttReady
+              ? "Local Whisper ready (offline)"
+              : "Local Whisper not ready"
+            : sttBadge.label}
         </span>
       </div>
 
@@ -709,11 +724,12 @@ export function LiveRecorderPanel({
                         <span>{formatRecorderSize(session.size_bytes)}</span>
                         <span>·</span>
                         <span>{sessionModeLabel(session.mode)}</span>
-                        {sessionSignalBadges(session).map((signal) => (
-                          <Badge key={signal} tone="muted" className="px-1.5 py-0">
-                            {signal}
-                          </Badge>
-                        ))}
+                        {sessionSignalBadges(session).length > 0 ? (
+                          <>
+                            <span>·</span>
+                            <span>{sessionSignalBadges(session).join(" + ")}</span>
+                          </>
+                        ) : null}
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -741,8 +757,11 @@ export function LiveRecorderPanel({
         </section>
       ) : null}
 
-      {liveState ? (
-        <section className="panel-enter rounded-xl border border-subtle bg-surface p-5">
+      {/* Capture (left) + contextual handoff panel (right): after Stop, the
+          just-stopped session is auto-selected beside the capture stage. */}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        {liveState ? (
+        <section className="panel-enter rounded-xl border border-subtle bg-surface p-5 lg:col-start-1">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -751,7 +770,7 @@ export function LiveRecorderPanel({
                 {status.state === "testing" ? (
                   <Badge tone="muted">No files written</Badge>
                 ) : (
-                  <Badge tone="accent">
+                  <Badge tone="muted">
                     {status.segments > 0
                       ? `${status.segments} segment${status.segments === 1 ? "" : "s"} saved`
                       : "First segment open"}
@@ -880,7 +899,7 @@ export function LiveRecorderPanel({
           ) : null}
         </section>
       ) : (
-        <section className="panel-enter rounded-xl border border-subtle bg-surface p-5">
+        <section className="panel-enter rounded-xl border border-subtle bg-surface p-5 lg:col-start-1">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 className="text-[13px] font-semibold text-ink">Capture setup</h3>
@@ -1061,16 +1080,16 @@ export function LiveRecorderPanel({
       )}
 
       {status.state === "stopped" && status.session_id ? (
-        <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-[11.5px] text-success">
+        <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-[11.5px] text-success lg:col-start-1">
           <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-          Recording saved locally. Select it below to transcribe when you are ready.
+          Recording saved locally — review it in the transcription panel when you are ready.
         </div>
       ) : null}
 
       {transcribing && job ? (
         <section
           aria-label="Transcription progress"
-          className="rounded-xl border border-accent/30 bg-accent-soft/40 p-4"
+          className="rounded-xl border border-accent/30 bg-surface p-4 lg:col-start-1"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
@@ -1101,8 +1120,8 @@ export function LiveRecorderPanel({
         </section>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[1.05fr_1fr]">
-        <section className="rounded-xl border border-subtle bg-surface p-5">
+      <div className="grid gap-4 lg:contents">
+        <section className="rounded-xl border border-subtle bg-surface p-5 lg:col-start-1">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h3 className="text-[13px] font-semibold text-ink">Local recordings</h3>
@@ -1122,7 +1141,7 @@ export function LiveRecorderPanel({
 
           {partition.local.length === 0 ? (
             <div className="mt-4 flex flex-col items-center justify-center rounded-lg border border-dashed border-subtle bg-input/50 px-4 py-8 text-center">
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-accent-soft text-accent">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-input text-secondary">
                 <AudioLines className="h-4 w-4" />
               </span>
               <div className="mt-2 text-[12.5px] font-medium text-ink">
@@ -1149,19 +1168,11 @@ export function LiveRecorderPanel({
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge tone="muted" className="px-1.5 py-0">
-                            {sessionModeLabel(session.mode)}
-                          </Badge>
-                          {sessionSignalBadges(session).map((signal) => (
-                            <Badge key={signal} tone="muted" className="px-1.5 py-0">
-                              {signal}
-                            </Badge>
-                          ))}
+                        {badge.label !== "Recorded" ? (
                           <Badge tone={badge.tone} className="px-1.5 py-0">
                             {badge.label}
                           </Badge>
-                        </div>
+                        ) : null}
                         <div className="mt-1 truncate text-[12.5px] font-medium text-ink">
                           {formatSessionStarted(session.started_at)}
                         </div>
@@ -1170,6 +1181,14 @@ export function LiveRecorderPanel({
                           {formatRecorderDuration(session.active_duration_sec)}
                           <span>·</span>
                           {formatRecorderSize(session.size_bytes)}
+                          <span>·</span>
+                          <span>{sessionModeLabel(session.mode)}</span>
+                          {sessionSignalBadges(session).length > 0 ? (
+                            <>
+                              <span>·</span>
+                              <span>{sessionSignalBadges(session).join(" + ")}</span>
+                            </>
+                          ) : null}
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
@@ -1211,7 +1230,7 @@ export function LiveRecorderPanel({
           )}
         </section>
 
-        <section className="min-w-0 rounded-xl border border-subtle bg-surface p-5">
+        <section className="min-w-0 rounded-xl border border-subtle bg-surface p-5 lg:col-start-2 lg:row-start-1">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h3 className="text-[13px] font-semibold text-ink">
@@ -1224,30 +1243,27 @@ export function LiveRecorderPanel({
                 details before sending audio to the provider.
               </p>
             </div>
-            <Badge tone={sttBadge.tone}>{sttBadge.label}</Badge>
+            {sttBadge.tone !== "success" ? (
+              <Badge tone={sttBadge.tone}>{sttBadge.label}</Badge>
+            ) : null}
           </div>
 
           {selectedSession ? (
             <>
               <div className="mt-4 rounded-lg border border-subtle bg-input px-3 py-3">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge tone="muted">{sessionModeLabel(selectedSession.mode)}</Badge>
-                  {sessionSignalBadges(selectedSession).map((signal) => (
-                    <Badge key={signal} tone="muted" className="px-1.5 py-0">
-                      {signal}
-                    </Badge>
-                  ))}
-                  <Badge tone={sessionStatusBadge(selectedSession).tone}>
-                    {sessionStatusBadge(selectedSession).label}
-                  </Badge>
-                </div>
-                <div className="mt-1.5 truncate text-[12.5px] font-medium text-ink">
+                <div className="truncate text-[12.5px] font-medium text-ink">
                   {formatSessionStarted(selectedSession.started_at)}
                 </div>
                 <div className="mt-0.5 font-mono text-[10.5px] text-muted">
                   {formatRecorderDuration(selectedSession.active_duration_sec)} ·{" "}
                   {formatRecorderSize(selectedSession.size_bytes)} ·{" "}
-                  {selectedSession.segments} seg
+                  {selectedSession.segments} seg · {sessionModeLabel(selectedSession.mode)}
+                  {sessionSignalBadges(selectedSession).length > 0
+                    ? ` · ${sessionSignalBadges(selectedSession).join(" + ")}`
+                    : ""}
+                  {sessionStatusBadge(selectedSession).label !== "Recorded"
+                    ? ` · ${sessionStatusBadge(selectedSession).label}`
+                    : ""}
                 </div>
                 {selectedSession.transcribed_at ? (
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-success/30 bg-success/10 px-2 py-1.5 text-[11px] text-success">
@@ -1390,19 +1406,20 @@ export function LiveRecorderPanel({
             </>
           ) : (
             <div className="mt-4 flex flex-col items-center justify-center rounded-lg border border-dashed border-subtle bg-input/50 px-4 py-9 text-center">
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-accent-soft text-accent">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-input text-secondary">
                 <Mic className="h-4 w-4" />
               </span>
               <div className="mt-2 text-[12.5px] font-medium text-ink">
                 Select a local recording
               </div>
               <p className="mt-1 max-w-[250px] text-[11.5px] leading-relaxed text-muted">
-                Choose a session on the left to set the meeting title, participants and
-                summary preset.
+                Stop a recording and it appears here automatically, ready for the
+                meeting title, participants and summary preset.
               </p>
             </div>
           )}
         </section>
+      </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">

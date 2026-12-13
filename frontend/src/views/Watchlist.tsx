@@ -280,7 +280,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
     <div className="mx-auto w-full max-w-[980px] px-8 py-8">
       <SectionHeading
         title="Watchlist"
-        description="Watch playlists and channels, then check for new uploads. Checking only reads metadata — downloading still runs through the normal batch pipeline with archive skip and anti-429 cooldowns."
+        description="Watch playlists and channels, then check for new uploads. Checking only reads metadata — downloading still runs through the normal batch pipeline, skipping videos you already have, with automatic pacing between downloads."
         action={
           <Button
             variant={primaryAction === "check" ? "primary" : "secondary"}

@@ -1,17 +1,28 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Clipboard,
   ExternalLink,
   FileDown,
   FileText,
   FolderSearch,
+  Pencil,
   RefreshCw,
   Sparkles,
+  Trash2,
   Wand2,
 } from "lucide-react";
 import { getBridge } from "../lib/bridge";
+import { validateRenameTitle } from "../lib/libraryState";
 import type { JobState, LibraryItem, Preset } from "../lib/types";
-import { Badge, Button, EmptyState, IconButton, Select, Toggle } from "../components/ui";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  IconButton,
+  Select,
+  Toggle,
+  inputClass,
+} from "../components/ui";
 import { MarkdownView } from "../components/MarkdownView";
 
 type Theme = "dark" | "light";
@@ -22,7 +33,7 @@ type DocumentStudioProps = {
   theme: Theme;
   job: JobState | null;
   onJobStarted: () => void;
-  onLibraryChanged: () => void;
+  onLibraryChanged: (preferredId?: string) => void;
   onToast: (message: string) => void;
 };
 
@@ -48,6 +59,10 @@ export function DocumentStudio({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [notionPageUrl, setNotionPageUrl] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [deleteArm, setDeleteArm] = useState(false);
 
   const flowchartMatch = markdown?.match(/```yt-flowchart-json[ \t]*\r?\n([\s\S]*?)```/);
   const isFlowchart = tab === "summary" && Boolean(flowchartMatch);
@@ -56,6 +71,10 @@ export function DocumentStudio({
   useEffect(() => {
     setTab(item?.summaries.length ? "summary" : "transcript");
     setSummaryIndex(0);
+    setRenaming(false);
+    setRenameDraft(item?.title ?? "");
+    setRenameError(null);
+    setDeleteArm(false);
   }, [item?.id, item?.summaries.length]);
 
   const selectedSummary = item?.summaries[summaryIndex] ?? null;
@@ -131,6 +150,56 @@ export function DocumentStudio({
     if (!docPath) return;
     const result = await bridge.reveal_in_explorer(docPath);
     if (!result.ok) onToast(result.error ?? "Could not reveal the file");
+  };
+
+  const startRename = () => {
+    setRenameDraft(item.title);
+    setRenameError(null);
+    setDeleteArm(false);
+    setRenaming(true);
+  };
+
+  const cancelRename = () => {
+    setRenaming(false);
+    setRenameDraft(item.title);
+    setRenameError(null);
+  };
+
+  const saveRename = async (event?: FormEvent) => {
+    event?.preventDefault();
+    const validation = validateRenameTitle(renameDraft);
+    if (!validation.ok) {
+      setRenameError(validation.reason);
+      return;
+    }
+    if (validation.title === item.title) {
+      cancelRename();
+      return;
+    }
+    setBusyAction("rename");
+    const result = await bridge.rename_library_item(item.id, validation.title);
+    setBusyAction(null);
+    if (result.ok && result.data) {
+      setRenaming(false);
+      setRenameError(null);
+      onLibraryChanged(result.data.item.id);
+      onToast(`Renamed to "${validation.title}"`);
+    } else {
+      setRenameError(result.error ?? "Could not rename this item");
+    }
+  };
+
+  const confirmDelete = async () => {
+    setBusyAction("delete");
+    const result = await bridge.delete_library_item(item.id);
+    setBusyAction(null);
+    if (result.ok) {
+      setDeleteArm(false);
+      onToast(`Deleted "${item.title}"`);
+      onLibraryChanged();
+    } else {
+      onToast(result.error ?? "Could not delete this item");
+    }
   };
 
   const exportPdf = async () => {
@@ -308,9 +377,59 @@ export function DocumentStudio({
         <div className="mx-auto w-full max-w-[900px]">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <h1 className="font-serif text-[26px] font-semibold leading-tight tracking-[-0.01em] text-ink">
-                {item.title}
-              </h1>
+              {renaming ? (
+                <form onSubmit={(event) => void saveRename(event)} className="flex flex-wrap items-center gap-2">
+                  <input
+                    autoFocus
+                    value={renameDraft}
+                    onChange={(event) => {
+                      setRenameDraft(event.target.value);
+                      if (renameError) setRenameError(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        cancelRename();
+                      }
+                    }}
+                    aria-label="New title"
+                    aria-invalid={renameError ? true : undefined}
+                    className={`${inputClass} max-w-[420px]`}
+                    disabled={busyAction === "rename"}
+                  />
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    busy={busyAction === "rename"}
+                  >
+                    Save
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={cancelRename}
+                    disabled={busyAction === "rename"}
+                  >
+                    Cancel
+                  </Button>
+                  {renameError ? (
+                    <p role="alert" className="w-full text-[11.5px] text-danger">
+                      {renameError}
+                    </p>
+                  ) : null}
+                </form>
+              ) : (
+                <div className="flex items-start gap-1.5">
+                  <h1 className="font-serif text-[26px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+                    {item.title}
+                  </h1>
+                  <IconButton label="Rename item" onClick={startRename} className="mt-1 shrink-0">
+                    <Pencil className="h-3.5 w-3.5" />
+                  </IconButton>
+                </div>
+              )}
               <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
                 <span>{item.channel}</span>
                 <span className="text-border-strong">·</span>
@@ -417,8 +536,52 @@ export function DocumentStudio({
               <IconButton label="Show in Folder" onClick={showInFolder} disabled={!docPath}>
                 <FolderSearch className="h-4 w-4" />
               </IconButton>
+              <Button
+                size="sm"
+                variant="danger"
+                icon={<Trash2 className="h-3.5 w-3.5" />}
+                disabled={deleteArm || busyAction === "delete"}
+                onClick={() => {
+                  setRenaming(false);
+                  setDeleteArm(true);
+                }}
+              >
+                Delete
+              </Button>
             </div>
           </div>
+
+          {deleteArm ? (
+            <div
+              role="group"
+              aria-label="Confirm delete"
+              className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2.5"
+            >
+              <p className="min-w-0 flex-1 text-[12px] leading-relaxed text-ink">
+                <span className="font-medium">Delete this item?</span>{" "}
+                <span className="text-secondary">
+                  “{item.title}” — its transcript, summaries and PDF will be permanently
+                  removed.
+                </span>
+              </p>
+              <Button
+                size="sm"
+                variant="danger"
+                busy={busyAction === "delete"}
+                onClick={() => void confirmDelete()}
+              >
+                Confirm Delete
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busyAction === "delete"}
+                onClick={() => setDeleteArm(false)}
+              >
+                Cancel
+              </Button>
+            </div>
+          ) : null}
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex rounded-lg border border-subtle bg-input p-0.5">

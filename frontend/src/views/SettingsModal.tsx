@@ -1221,7 +1221,7 @@ export function SettingsModal({
                   <h3 className="text-[14px] font-semibold text-ink">AI provider</h3>
                   <p className="mt-1 text-[12px] text-muted">
                     Choose a profile, connect it, pick one model, then save. Provider Profiles hold
-                    non-secret settings; API keys are encrypted with Windows DPAPI and are write-only.
+                    non-secret settings; API keys are encrypted locally on Windows (write-only — keys are never shown again).
                   </p>
                 </div>
 

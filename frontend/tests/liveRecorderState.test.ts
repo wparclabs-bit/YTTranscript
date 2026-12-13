@@ -13,6 +13,7 @@ import {
   formatRecorderDuration,
   formatRecorderSize,
   formatSessionStarted,
+  handoffSelectedSessionId,
   levelDbfs,
   levelMeterPercent,
   levelPeakPercent,
@@ -552,6 +553,20 @@ test("recorder event helpers keep status fields and avoid disk work", () => {
   assert.equal(parsed.levels.system?.dbfs, -18);
   assert.equal(parsed.recoverable_sessions.length, 0);
   assert.equal(parsed.backend_available, true);
+});
+
+test("post-stop handoff selects the just-stopped session immediately", () => {
+  const older = makeSession({ session_id: "rec_old", started_at: "2026-12-10T09:00:00+00:00" });
+  const stopped = makeSession({ session_id: "rec_new", started_at: "2026-12-12T09:00:00+00:00" });
+  const local = [stopped, older];
+  // The handoff panel must land on the session the user just stopped, even
+  // when a different session was selected before recording started.
+  assert.equal(handoffSelectedSessionId(local, "rec_new", "rec_old"), "rec_new");
+  // If the stopped id is not in the local list (still finalizing), keep the
+  // current selection when it exists, else fall back to the newest local.
+  assert.equal(handoffSelectedSessionId(local, "rec_gone", "rec_old"), "rec_old");
+  assert.equal(handoffSelectedSessionId(local, null, "rec_gone"), "rec_new");
+  assert.equal(handoffSelectedSessionId([], "rec_new", "rec_old"), null);
 });
 
 test("session date/title helpers have stable fallbacks", () => {

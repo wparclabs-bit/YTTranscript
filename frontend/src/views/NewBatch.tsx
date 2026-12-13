@@ -52,7 +52,7 @@ export function NewBatch({
     <div className="mx-auto w-full max-w-[980px] px-8 py-6">
       <SectionHeading
         title="New Transcript Batch"
-        description="Paste video URLs, Shorts, playlists or channel links. Videos are processed sequentially with native-language captions and a randomized cooldown."
+        description="Paste video URLs, Shorts, playlists or channel links. Videos are processed one at a time with original-language captions and automatic pacing between downloads."
         action={
           <Badge
             tone={atCap ? "warning" : "muted"}
@@ -113,7 +113,7 @@ export function NewBatch({
         <div className="rounded-xl border border-subtle bg-surface p-5">
           <h3 className="text-[13px] font-semibold text-ink">Pipeline options</h3>
           <p className="mt-1 text-[12px] leading-relaxed text-muted">
-            Auto-summarize runs inside the existing anti-429 cooldown window, so it adds no extra waiting time.
+            Auto-summarize runs during the automatic pacing between videos, so it adds no extra waiting time.
           </p>
           <div className="mt-4 space-y-4">
             <Toggle
@@ -146,7 +146,7 @@ export function NewBatch({
               checked={exportPdf}
               onChange={onExportPdf}
               label="Also export PDF"
-              hint="Pure-Python PyMuPDF export with PNG Mermaid cards."
+              hint="PDF export with diagrams."
             />
           </div>
         </div>

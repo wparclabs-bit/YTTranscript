@@ -367,7 +367,7 @@ export function LivePipeline({
         <div className="flex items-center justify-between gap-2 border-b border-subtle px-4 py-2.5">
           <button onClick={onToggleLogs} className="flex items-center gap-2 text-[12.5px] font-medium text-ink">
             {logsExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-            Technical Activity Log
+            Activity Log
             {!logsExpanded && unread > 0 ? <Badge tone="accent">{unread} new</Badge> : null}
             <span className="text-[11px] font-normal text-muted">({logs.length} lines)</span>
           </button>

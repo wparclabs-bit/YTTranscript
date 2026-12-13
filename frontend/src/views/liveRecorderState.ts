@@ -418,6 +418,26 @@ export function sessionSignalBadges(session: RecordingSessionSummary): string[] 
   return labels;
 }
 
+/**
+ * Selection for the handoff panel right after Stop Recording: the
+ * just-stopped session wins whenever it is present in the local list, so
+ * the Review & Transcribe form is already filled in without scrolling.
+ * Falls back to the previous selection, then the newest local session.
+ */
+export function handoffSelectedSessionId(
+  localSessions: RecordingSessionSummary[],
+  stoppedSessionId: string | null | undefined,
+  currentId: string | null | undefined,
+): string | null {
+  if (
+    stoppedSessionId &&
+    localSessions.some((session) => session.session_id === stoppedSessionId)
+  ) {
+    return stoppedSessionId;
+  }
+  return selectSessionId(localSessions, currentId);
+}
+
 export type RecorderPrimaryAction = "start" | "stop" | "test" | "transcribe";
 
 /**

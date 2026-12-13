@@ -119,6 +119,10 @@ class RealBridge implements Bridge {
   reset_preset(presetId: string) { return this.call("reset_preset", presetId); }
   reset_all_presets() { return this.call("reset_all_presets"); }
   get_library(query = "", channel = "") { return this.call("get_library", query, channel); }
+  rename_library_item(itemId: string, newTitle: string) {
+    return this.call("rename_library_item", itemId, newTitle);
+  }
+  delete_library_item(itemId: string) { return this.call("delete_library_item", itemId); }
   read_library_document(path: string) { return this.call("read_library_document", path); }
   get_thumbnail_data_url(path: string) { return this.call("get_thumbnail_data_url", path); }
   test_ai_connection(payload: Record<string, unknown>) {

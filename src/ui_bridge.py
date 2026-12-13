@@ -1792,6 +1792,22 @@ class UiBridge:
         except Exception as exc:
             return self._err(exc)
 
+    def rename_library_item(self, item_id: str, new_title: str) -> dict[str, Any]:
+        try:
+            item = library_index.rename_library_item(self.config, item_id, new_title)
+            self.emit("library_updated", {"reason": "rename"})
+            return self._ok({"item": item})
+        except Exception as exc:
+            return self._err(exc)
+
+    def delete_library_item(self, item_id: str) -> dict[str, Any]:
+        try:
+            result = library_index.delete_library_item(self.config, item_id)
+            self.emit("library_updated", {"reason": "delete"})
+            return self._ok(result)
+        except Exception as exc:
+            return self._err(exc)
+
     def get_thumbnail_data_url(self, path: str) -> dict[str, Any]:
         try:
             data_url = library_index.thumbnail_data_url(

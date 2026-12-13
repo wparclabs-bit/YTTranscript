@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from config_manager import resolve_output_dir
+from exporters import sanitize_component, yaml_quote
 from summarizer import parse_transcript_markdown
 
 DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\s+-\s+(.*)$")
@@ -241,6 +242,248 @@ def scan_library(config: dict[str, Any], query: str = "", channel: str = "") -> 
         item["summaries"].sort(key=lambda summary: summary["mtime"], reverse=True)
     filtered.sort(key=lambda item: (item["updated_at"], item["title"].lower()), reverse=True)
     return {"items": filtered, "channels": channels, "count": len(filtered)}
+
+
+MAX_LIBRARY_TITLE_LENGTH = 200
+
+
+def validate_library_title(title: Any) -> str:
+    """Return a trimmed library title or raise ``ValueError``."""
+    text = str(title or "").strip()
+    if not text:
+        raise ValueError("Title cannot be empty.")
+    if any(ord(char) < 32 or ord(char) == 127 for char in text):
+        raise ValueError("Title cannot contain control characters.")
+    if "/" in text or "\\" in text:
+        raise ValueError("Title cannot contain path separators.")
+    if len(text) > MAX_LIBRARY_TITLE_LENGTH:
+        raise ValueError(f"Title is too long (max {MAX_LIBRARY_TITLE_LENGTH} characters).")
+    return text
+
+
+def _output_root(config: dict[str, Any]) -> Path:
+    return resolve_output_dir(config).resolve()
+
+
+def _assert_inside_output(path: Path, root: Path) -> Path:
+    candidate = Path(path).resolve()
+    if candidate == root or root not in candidate.parents:
+        raise PermissionError(f"Path is outside the library output folder: {candidate}")
+    return candidate
+
+
+def _norm_key(path: Path) -> str:
+    return str(Path(path).resolve()).casefold()
+
+
+def _resolve_library_item(config: dict[str, Any], item_id: Any) -> dict[str, Any]:
+    """Resolve a library item by id, or by an exact in-library file path.
+
+    Path-shaped identifiers are only ever matched against files the scan
+    already lists inside the resolved output root; anything outside raises
+    ``PermissionError`` before any filesystem mutation is considered.
+    """
+    wanted = str(item_id or "").strip()
+    if not wanted:
+        raise FileNotFoundError("Library item not found: ")
+    items = scan_library(config)["items"]
+    for item in items:
+        if str(item.get("id")) == wanted:
+            return item
+    raw = Path(wanted)
+    if raw.is_absolute() or "/" in wanted or "\\" in wanted:
+        root = _output_root(config)
+        _assert_inside_output(raw, root)
+        candidate = _norm_key(raw)
+        for item in items:
+            paths = [item.get("transcript_path")]
+            paths += [summary.get("md_path") for summary in item.get("summaries", [])]
+            if any(path and _norm_key(Path(path)) == candidate for path in paths):
+                return item
+        raise FileNotFoundError(f"Library item not found: {wanted}")
+    raise FileNotFoundError(f"Library item not found: {wanted}")
+
+
+def _item_files(item: dict[str, Any]) -> list[Path]:
+    files: list[Path] = []
+    seen: set[str] = set()
+
+    def add(value: Any) -> None:
+        if not value:
+            return
+        key = _norm_key(Path(value))
+        if key not in seen:
+            seen.add(key)
+            files.append(Path(value))
+
+    add(item.get("transcript_path"))
+    for summary in item.get("summaries", []):
+        add(summary.get("md_path"))
+        add(summary.get("pdf_path"))
+    add(item.get("thumbnail_path"))
+    return files
+
+
+def _rewrite_transcript_title(text: str, new_title: str) -> str:
+    """Update the frontmatter ``title:`` and/or first H1 (parser precedence)."""
+    lines = text.splitlines()
+    start = 0
+    has_frontmatter = bool(lines) and lines[0].strip() == "---"
+    if has_frontmatter:
+        for index in range(1, len(lines)):
+            if lines[index].strip() == "---":
+                for inner in range(1, index):
+                    if lines[inner].startswith("title:"):
+                        lines[inner] = f"title: {yaml_quote(new_title)}"
+                        break
+                start = index + 1
+                break
+    for index in range(start, len(lines)):
+        if lines[index].startswith("# "):
+            lines[index] = f"# {new_title}"
+            break
+    return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
+
+
+def _renamed_summary_stem(md_path: Path, old_title: str, safe_title: str) -> str:
+    stem = md_path.stem
+    # Media-event layout: `<Transcript Title>_<preset>` inside a
+    # `_meetings`/`_localmedia` event folder (see `_attach_summaries`).
+    group_dir = md_path.parent.parent
+    if group_dir.name in EVENT_ROOT_NAMES and _media_preset_from_stem(stem, old_title) is not None:
+        preset = _media_preset_from_stem(stem, old_title) or ""
+        return f"{safe_title}_{preset}" if preset else safe_title
+    date, _base, tag = _split_summary_stem(stem)
+    renamed = f"{date} - {safe_title}" if date else safe_title
+    if tag:
+        renamed += f" [{tag}]"
+    return renamed
+
+
+def _find_renamed_item(config: dict[str, Any], updated: dict[str, Any]) -> dict[str, Any]:
+    items = scan_library(config)["items"]
+    wanted_paths = {
+        _norm_key(Path(value))
+        for value in [updated.get("transcript_path")]
+        + [summary.get("md_path") for summary in updated.get("summaries", [])]
+        if value
+    }
+    for item in items:
+        paths = [item.get("transcript_path")]
+        paths += [summary.get("md_path") for summary in item.get("summaries", [])]
+        if any(path and _norm_key(Path(path)) in wanted_paths for path in paths):
+            return item
+    for item in items:
+        if str(item.get("id")) == str(updated.get("id")):
+            return item
+    raise RuntimeError("Renamed library item could not be found after the rename.")
+
+
+def rename_library_item(config: dict[str, Any], item_id: Any, new_title: Any) -> dict[str, Any]:
+    """Rename a library item: transcript/summary files + transcript title.
+
+    Summary linkage in the scan is filename-derived (``(title, date)``), so
+    every artifact file is renamed consistently and the transcript's
+    frontmatter/H1 title is rewritten. All collision and containment checks
+    run before any mutation.
+    """
+    title = validate_library_title(new_title)
+    root = _output_root(config)
+    item = _resolve_library_item(config, item_id)
+    old_title = str(item.get("title") or "").strip()
+    safe_title = sanitize_component(title, fallback="Untitled")
+
+    operations: list[tuple[Path, Path]] = []
+
+    def plan(src_value: Any, new_stem: str) -> Path:
+        src = _assert_inside_output(Path(src_value), root)
+        dst = _assert_inside_output(src.parent / f"{new_stem}{src.suffix}", root)
+        if _norm_key(dst) != _norm_key(src):
+            operations.append((src, dst))
+        return dst
+
+    new_transcript: Path | None = None
+    transcript_path = item.get("transcript_path")
+    if transcript_path:
+        stem = Path(transcript_path).stem
+        date_match = DATE_PREFIX_RE.match(stem)
+        new_stem = f"{date_match.group(1)} - {safe_title}" if date_match else safe_title
+        new_transcript = plan(transcript_path, new_stem)
+
+    updated_summaries: list[dict[str, Any]] = []
+    for summary in item.get("summaries", []):
+        md_path = Path(summary["md_path"])
+        new_stem = _renamed_summary_stem(md_path, old_title, safe_title)
+        new_md = plan(summary["md_path"], new_stem)
+        new_pdf = None
+        if summary.get("pdf_path"):
+            new_pdf = plan(summary["pdf_path"], new_stem)
+        updated_summaries.append(
+            {
+                "md_path": str(new_md),
+                "pdf_path": str(new_pdf) if new_pdf is not None else None,
+            }
+        )
+
+    # Pre-flight: sources exist, destinations are free and unambiguous.
+    seen_dsts: set[str] = set()
+    for src, dst in operations:
+        if not src.is_file():
+            raise FileNotFoundError(str(src))
+        dst_key = _norm_key(dst)
+        if dst_key in seen_dsts:
+            raise FileExistsError(f"A library file with that name already exists: {dst.name}")
+        if dst.exists():
+            raise FileExistsError(f"A library file with that name already exists: {dst.name}")
+        seen_dsts.add(dst_key)
+
+    if transcript_path:
+        src = _assert_inside_output(Path(transcript_path), root)
+        text = src.read_text(encoding="utf-8", errors="replace")
+        rewritten = _rewrite_transcript_title(text, title)
+        if rewritten != text:
+            src.write_text(rewritten, encoding="utf-8")
+
+    moved: list[tuple[Path, Path]] = []
+    try:
+        for src, dst in operations:
+            src.rename(dst)
+            moved.append((src, dst))
+    except OSError:
+        for src, dst in reversed(moved):
+            try:
+                dst.rename(src)
+            except OSError:
+                pass
+        raise
+
+    updated = dict(item)
+    if new_transcript is not None:
+        updated["transcript_path"] = str(new_transcript)
+    updated["title"] = title
+    updated["summaries"] = [
+        {**summary, **renamed}
+        for summary, renamed in zip(item.get("summaries", []), updated_summaries)
+    ]
+    return _find_renamed_item(config, updated)
+
+
+def delete_library_item(config: dict[str, Any], item_id: Any) -> dict[str, Any]:
+    """Delete only the resolved item's own files inside the output root."""
+    root = _output_root(config)
+    item = _resolve_library_item(config, item_id)
+    files = [_assert_inside_output(path, root) for path in _item_files(item)]
+    removed = 0
+    for path in files:
+        if path.is_file():
+            path.unlink()
+            removed += 1
+    return {
+        "deleted": True,
+        "item_id": item.get("id"),
+        "title": item.get("title"),
+        "removed_files": removed,
+    }
 
 
 def _allowed_roots(config: dict[str, Any] | None, allowed_roots: Iterable[Path | str] | None) -> list[Path]:

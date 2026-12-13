@@ -4,6 +4,7 @@ import { Rail } from "./components/Rail";
 import { Button, IconButton, Toast } from "./components/ui";
 import { getBridge } from "./lib/bridge";
 import { mergeBootstrapStatus } from "./lib/bootstrapStatus";
+import { resolveSelectionAfterLibraryChange } from "./lib/libraryState";
 import {
   TOAST_DURATION_MS,
   completionPrimaryAction,
@@ -114,16 +115,18 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), TOAST_DURATION_MS);
   }, []);
 
-  const loadLibrary = useCallback(async () => {
-    const result = await bridge.get_library(queryRef.current, channelRef.current);
-    if (!result.ok || !result.data) return;
-    setLibrary(result.data.items);
-    setChannels(result.data.channels);
-    setSelectedId((current) => {
-      if (current && result.data?.items.some((item) => item.id === current)) return current;
-      return result.data?.items[0]?.id ?? null;
-    });
-  }, [bridge]);
+  const loadLibrary = useCallback(
+    async (preferredId?: string) => {
+      const result = await bridge.get_library(queryRef.current, channelRef.current);
+      if (!result.ok || !result.data) return;
+      setLibrary(result.data.items);
+      setChannels(result.data.channels);
+      setSelectedId((current) =>
+        resolveSelectionAfterLibraryChange(result.data?.items ?? [], current, preferredId),
+      );
+    },
+    [bridge],
+  );
 
   useEffect(() => {
     let cancelled = false;

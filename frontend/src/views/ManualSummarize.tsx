@@ -237,11 +237,11 @@ export function ManualSummarize({
                 checked={exportPdf}
                 onChange={setExportPdf}
                 label="Also export PDF"
-                hint="One-click PyMuPDF export with Mermaid cards."
+                hint="PDF export with diagrams."
               />
             </div>
             <div className="mt-4 rounded-lg border border-subtle bg-input px-3 py-2 text-[11.5px] leading-relaxed text-muted">
-              Language is always preserved from the transcript. Map-Reduce runs automatically for long files; failures are isolated to
+              Language is always preserved from the transcript. Long transcripts are automatically summarized in sections; failures are isolated to
               one warning per file.
             </div>
           </div>

@@ -12,6 +12,7 @@ import type {
   RecorderStatus,
   RecordingSessionsResponse,
   ShutdownRecorderResult,
+  StartMetaSummaryPayload,
   StartRecordingPayload,
   SttProvider,
   TranscribeRecordingPayload,
@@ -79,6 +80,8 @@ class RealBridge implements Bridge {
     );
   }
   export_single_pdf(mdPath: string) { return this.call("export_single_pdf", mdPath); }
+  inspectMetaSources(itemIds: string[]) { return this.call("inspect_meta_sources", itemIds); }
+  startMetaSummary(payload: StartMetaSummaryPayload) { return this.call("start_meta_summary", payload); }
   export_markdown_to_html(mdPath: string, theme: "light" | "dark" = "light") {
     return this.call("export_markdown_to_html", mdPath, theme);
   }

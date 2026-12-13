@@ -32,15 +32,22 @@ function normalizePath(value: string | null | undefined): string {
 }
 
 /**
- * Pick the newest library document produced by a finished job. Items whose
- * transcript lives under `job.result_dir` win; otherwise the newest item is
- * used. Returns null when the library is empty.
+ * Pick the library document produced by a finished job. A direct
+ * `job.result_item_id` lookup wins first (meta-summaries have an empty
+ * transcript_path, so directory matching can never find them); otherwise
+ * the newest item under `job.result_dir`; otherwise the newest item.
+ * Returns null when the library is empty.
  */
 export function latestCompletionItem(
   library: LibraryItem[],
   job: JobState | null | undefined,
 ): LibraryItem | null {
   if (library.length === 0) return null;
+  const directId = job?.result_item_id?.trim();
+  if (directId) {
+    const direct = library.find((item) => item.id === directId);
+    if (direct) return direct;
+  }
   const byNewest = [...library].sort((a, b) => b.updated_at - a.updated_at);
   const dir = normalizePath(job?.result_dir);
   if (dir) {

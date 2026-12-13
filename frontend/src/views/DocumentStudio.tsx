@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
+  ChevronDown,
   Clipboard,
   ExternalLink,
   FileDown,
@@ -13,6 +14,8 @@ import {
 } from "lucide-react";
 import { getBridge } from "../lib/bridge";
 import { validateRenameTitle } from "../lib/libraryState";
+import { getMetaSummaryStrings, strategyLabel } from "../lib/metaSummaryI18n";
+import { stripLeadingYamlFrontmatter } from "../lib/metaSummaryState";
 import type { JobState, LibraryItem, Preset } from "../lib/types";
 import {
   Badge,
@@ -63,6 +66,7 @@ export function DocumentStudio({
   const [renameDraft, setRenameDraft] = useState("");
   const [renameError, setRenameError] = useState<string | null>(null);
   const [deleteArm, setDeleteArm] = useState(false);
+  const [provenanceOpen, setProvenanceOpen] = useState(true);
 
   const flowchartMatch = markdown?.match(/```yt-flowchart-json[ \t]*\r?\n([\s\S]*?)```/);
   const isFlowchart = tab === "summary" && Boolean(flowchartMatch);
@@ -75,6 +79,7 @@ export function DocumentStudio({
     setRenameDraft(item?.title ?? "");
     setRenameError(null);
     setDeleteArm(false);
+    setProvenanceOpen(true);
   }, [item?.id, item?.summaries.length]);
 
   const selectedSummary = item?.summaries[summaryIndex] ?? null;
@@ -124,6 +129,11 @@ export function DocumentStudio({
   }
 
   const canSummarize = Boolean(item.transcript_path);
+  const isMeta = item.source_type === "meta_summary";
+  const metaStrings = getMetaSummaryStrings(
+    item.meta?.output_language === "id" ? "id" : "en",
+  );
+  const metaSourceCount = item.meta?.source_count ?? item.meta?.sources?.length ?? 0;
   const pdfPath = selectedSummary?.pdf_path ?? null;
   const pdfRunning = job?.job === "summary" && job.stage === "exporting_pdf";
   const htmlRunning = job?.job === "summary" && job.stage === "exporting_html";
@@ -452,6 +462,16 @@ export function DocumentStudio({
                   </>
                 ) : null}
                 {pdfPath ? <Badge tone="warning">PDF ready</Badge> : null}
+                {isMeta && item.meta?.mode_label ? (
+                  <Badge tone="accent" className="px-1.5 py-0">
+                    {item.meta.mode_label}
+                  </Badge>
+                ) : null}
+                {isMeta && item.meta ? (
+                  <span className="inline-flex items-center rounded-full border border-subtle bg-input px-2 py-0.5 font-mono text-[11px] tabular-nums text-secondary">
+                    {metaSourceCount} {metaStrings.sourcesWord}
+                  </span>
+                ) : null}
                 {notionPageUrl ? (
                   <>
                     <span className="text-border-strong">·</span>
@@ -472,17 +492,19 @@ export function DocumentStudio({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                size="sm"
-                icon={<Wand2 className="h-3.5 w-3.5" />}
-                disabled={!canSummarize}
-                onClick={() => {
-                  setRsPreset(presets[0]?.id ?? "exhaustive");
-                  setResummarizeOpen((open) => !open);
-                }}
-              >
-                Re-summarize
-              </Button>
+              {!isMeta ? (
+                <Button
+                  size="sm"
+                  icon={<Wand2 className="h-3.5 w-3.5" />}
+                  disabled={!canSummarize}
+                  onClick={() => {
+                    setRsPreset(presets[0]?.id ?? "exhaustive");
+                    setResummarizeOpen((open) => !open);
+                  }}
+                >
+                  Re-summarize
+                </Button>
+              ) : null}
               <div className="relative">
                 <Button
                   size="sm"
@@ -598,19 +620,21 @@ export function DocumentStudio({
               >
                 Summary
               </button>
-              <button
-                type="button"
-                role="tab"
-                id="doc-tab-transcript"
-                aria-selected={tab === "transcript"}
-                aria-controls="doc-panel"
-                onClick={() => setTab("transcript")}
-                className={`rounded-md px-3 py-1 text-[12px] font-medium transition-colors duration-150 ${
-                  tab === "transcript" ? "bg-surface text-ink shadow-sm" : "text-secondary hover:text-ink"
-                }`}
-              >
-                Transcript
-              </button>
+              {!isMeta ? (
+                <button
+                  type="button"
+                  role="tab"
+                  id="doc-tab-transcript"
+                  aria-selected={tab === "transcript"}
+                  aria-controls="doc-panel"
+                  onClick={() => setTab("transcript")}
+                  className={`rounded-md px-3 py-1 text-[12px] font-medium transition-colors duration-150 ${
+                    tab === "transcript" ? "bg-surface text-ink shadow-sm" : "text-secondary hover:text-ink"
+                  }`}
+                >
+                  Transcript
+                </button>
+              ) : null}
             </div>
             {tab === "summary" && item.summaries.length > 1 ? (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -672,6 +696,101 @@ export function DocumentStudio({
         className="min-h-0 flex-1 overflow-y-auto"
       >
         <div className="mx-auto w-full max-w-[740px] px-8 py-7">
+          {isMeta && item.meta ? (
+            <section
+              aria-label={metaStrings.provenanceTitle}
+              className="mb-5 overflow-hidden rounded-xl border border-subtle bg-surface"
+            >
+              <button
+                type="button"
+                aria-expanded={provenanceOpen}
+                onClick={() => setProvenanceOpen((value) => !value)}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-hover"
+              >
+                <span className="text-[13px] font-semibold text-ink">
+                  {metaStrings.synthesizedFrom(metaSourceCount)}
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-muted transition-transform duration-150 ${provenanceOpen ? "rotate-180" : ""}`}
+                />
+              </button>
+              {provenanceOpen ? (
+              <div className="border-t border-subtle px-4 py-3">
+              <dl className="grid gap-2 text-[12px] sm:grid-cols-2">
+                <div>
+                  <dt className="text-muted">{metaStrings.modeLabel}</dt>
+                  <dd className="mt-0.5 font-medium text-ink">
+                    {item.meta.mode_label || item.meta.mode || "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted">{metaStrings.strategy}</dt>
+                  <dd className="mt-0.5 font-medium text-ink">
+                    {item.meta.strategy ? strategyLabel(metaStrings, item.meta.strategy) : "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted">{metaStrings.outputLanguage}</dt>
+                  <dd className="mt-0.5 font-medium text-ink">
+                    {item.meta.output_language === "id" ? "Indonesia" : "English"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted">{metaStrings.sourceCount}</dt>
+                  <dd className="mt-0.5 font-mono font-medium tabular-nums text-ink">
+                    {item.meta.source_count ?? item.meta.sources?.length ?? 0}
+                  </dd>
+                </div>
+                {item.meta.focus_topic ? (
+                  <div className="sm:col-span-2">
+                    <dt className="text-muted">{metaStrings.focusTopic}</dt>
+                    <dd className="mt-0.5 text-ink">{item.meta.focus_topic}</dd>
+                  </div>
+                ) : null}
+              </dl>
+              {item.meta.sources?.length ? (
+                <ol className="mt-3 space-y-1.5 border-t border-subtle pt-3">
+                  {item.meta.sources.map((source) => (
+                    <li key={`${source.ref}-${source.id}`} className="flex items-start gap-2">
+                      <span className="mt-0.5 shrink-0 font-mono text-[11px] font-medium tabular-nums text-accent">
+                        [{source.ref}]
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-baseline gap-1.5">
+                          <span className="truncate text-[12px] font-medium text-ink" title={source.title}>
+                            {source.title}
+                          </span>
+                          <span className="shrink-0 text-[12px] text-muted">—</span>
+                          <span className="truncate text-[12px] text-muted">{source.channel}</span>
+                        </span>
+                        <span className="block truncate text-[11px] text-muted">
+                          <span className="font-mono tabular-nums">{source.date}</span> · {source.source_type}
+                        </span>
+                      </span>
+                      {source.url ? (
+                        <a
+                          href={source.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(event) => {
+                            event.preventDefault();
+                            if (/^https?:\/\//i.test(source.url)) {
+                              void bridge.open_external_url(source.url);
+                            }
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-accent transition-colors hover:text-accent-hover"
+                        >
+                          Open <ExternalLink className="h-3 w-3" />
+                        </a>
+                      ) : null}
+                    </li>
+                  ))}
+                </ol>
+              ) : null}
+              </div>
+              ) : null}
+            </section>
+          ) : null}
           {tab === "summary" && item.summaries.length === 0 ? (
             <div className="rounded-xl border border-accent/30 bg-accent-soft px-5 py-4">
               <div className="flex items-start gap-3">
@@ -710,7 +829,7 @@ export function DocumentStudio({
               {error}
             </div>
           ) : markdown ? (
-            <MarkdownView markdown={markdown} theme={theme} />
+            <MarkdownView markdown={isMeta ? stripLeadingYamlFrontmatter(markdown) : markdown} theme={theme} />
           ) : (
             <EmptyState
               icon={<FileText className="h-5 w-5" />}

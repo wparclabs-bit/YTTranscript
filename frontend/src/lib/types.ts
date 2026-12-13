@@ -455,6 +455,25 @@ export type LibrarySummary = {
   mtime: number;
 };
 
+export type MetaSourceType = "youtube" | "meeting" | "local_media" | "meta_summary";
+
+export type MetaSummaryModeId =
+  | "master_guide"
+  | "comparison_matrix"
+  | "actionable_playbook"
+  | "consensus_debate"
+  | "study_qa";
+
+export type MetaSourceBrief = {
+  ref: string;
+  id: string;
+  title: string;
+  channel: string;
+  date: string;
+  source_type: string;
+  url: string;
+};
+
 export type LibraryItem = {
   id: string;
   title: string;
@@ -466,6 +485,16 @@ export type LibraryItem = {
   thumbnail_path: string | null;
   summaries: LibrarySummary[];
   updated_at: number;
+  source_type?: MetaSourceType;
+  meta?: {
+    mode?: string;
+    mode_label?: string;
+    focus_topic?: string;
+    output_language?: string;
+    strategy?: string;
+    source_count?: number;
+    sources?: MetaSourceBrief[];
+  };
 };
 
 export type Bootstrap = {
@@ -562,6 +591,10 @@ export type JobState = {
   counts: JobCounts;
   result_dir?: string;
   result_path?: string;
+  result_item_id?: string;
+  created_item_ids?: string[];
+  error_code?: string;
+  error?: string;
   ytdlp_version?: string;
   message?: string;
   /** Phase B: refreshed whisper status riding the done job_state event. */
@@ -584,6 +617,56 @@ export type Envelope<T = unknown> = {
   ok: boolean;
   data?: T;
   error?: string;
+  error_code?: string;
+};
+
+export type MetaPreflightWarning = {
+  code: string;
+  severity: string;
+  detail: string;
+  duplicate_of?: string;
+};
+
+export type MetaPreflightSource = {
+  source_ref: string;
+  ref?: string;
+  id: string;
+  item_id: string;
+  title: string;
+  channel: string;
+  date: string;
+  url: string;
+  video_id?: string;
+  source_type: string;
+  transcript_path?: string | null;
+  content_origin?: string;
+  word_count: number;
+  char_count: number;
+  est_tokens: number;
+  detected_language: string;
+  warnings: MetaPreflightWarning[];
+  recommended_selected: boolean;
+  duplicate_of?: string | null;
+};
+
+export type MetaPreflightResult = {
+  sources: MetaPreflightSource[];
+  total_chars: number;
+  total_est_tokens: number;
+  char_limit: number;
+  strategy: string;
+  flagged_count: number;
+  usable_count: number;
+  recommended_output_language: string;
+};
+
+export type StartMetaSummaryPayload = {
+  item_ids: string[];
+  mode?: string;
+  focus_topic?: string;
+  output_language?: string;
+  custom_instructions?: string;
+  title?: string;
 };
 
 export type LibraryResponse = {
@@ -678,6 +761,10 @@ export type Bridge = {
     exportPdf?: boolean,
   ): Promise<Envelope<{ started: boolean; total: number }>>;
   export_single_pdf(mdPath: string): Promise<Envelope<{ pdf_path: string }>>;
+  inspectMetaSources(itemIds: string[]): Promise<Envelope<MetaPreflightResult>>;
+  startMetaSummary(
+    payload: StartMetaSummaryPayload,
+  ): Promise<Envelope<{ started: boolean; total: number }>>;
   export_markdown_to_html(
     mdPath: string,
     theme?: "light" | "dark",

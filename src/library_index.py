@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import Any, Iterable
 
-from config_manager import resolve_output_dir
+from config_manager import atomic_write_text, resolve_output_dir
 from exporters import sanitize_component, yaml_quote
 from summarizer import parse_transcript_markdown
 
@@ -22,6 +22,29 @@ TAG_SUFFIX_RE = re.compile(r"^(?P<title>.+?)\s*\[(?P<tag>[^\]]+)\]\s*$")
 # v1.8.0 Stage 3: each meeting/local-media event is its own document group
 # (Transcript/ + Summary/ + assets/), exactly like a channel folder.
 EVENT_ROOT_NAMES = {"_meetings", "_localmedia"}
+# v1.11 Wave 1: meta-summaries live in an isolated folder, never a channel.
+META_SUMMARIES_DIR_NAME = "_MetaSummaries"
+META_CHANNEL_NAME = "Meta-Summaries"
+VALID_SOURCE_TYPES = {"youtube", "meeting", "local_media", "meta_summary"}
+META_ID_RE = re.compile(r"meta-[A-Za-z0-9_-]+")
+META_MODE_LABELS = {
+    "master_guide": "Master Guide",
+    "comparison_matrix": "Comparison Matrix",
+    "actionable_playbook": "Actionable Playbook / SOP",
+    "consensus_debate": "Consensus vs. Debate",
+    "study_qa": "Study / Q&A Pack",
+}
+META_MODE_LABEL_BY_TAG = {
+    "Master Guide": "Master Guide",
+    "Comparison Matrix": "Comparison Matrix",
+    "Actionable Playbook": "Actionable Playbook / SOP",
+    "Actionable Playbook / SOP": "Actionable Playbook / SOP",
+    "Consensus vs Debate": "Consensus vs. Debate",
+    "Consensus vs. Debate": "Consensus vs. Debate",
+    "Study QA": "Study / Q&A Pack",
+    "Study / Q&A Pack": "Study / Q&A Pack",
+    "Study Q&A Pack": "Study / Q&A Pack",
+}
 
 MIME_BY_SUFFIX = {
     ".jpg": "image/jpeg",
@@ -46,6 +69,88 @@ def _mtime(path: Path | None) -> float:
         return 0.0
 
 
+def _detect_source_type(frontmatter_value: Any, hint_path: Path | str | None) -> str:
+    """Frontmatter ``source_type:`` wins, then path segments, else youtube."""
+    normalized = str(frontmatter_value or "").strip().strip("\"'").lower()
+    if normalized in VALID_SOURCE_TYPES:
+        return normalized
+    parts = {part.casefold() for part in Path(hint_path).parts} if hint_path else set()
+    if "_metasummaries" in parts:
+        return "meta_summary"
+    if "_meetings" in parts:
+        return "meeting"
+    if "_localmedia" in parts:
+        return "local_media"
+    return "youtube"
+
+
+def _yaml_scalar(raw: str) -> str:
+    text = str(raw or "").strip()
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        inner = text[1:-1]
+        out: list[str] = []
+        index = 0
+        escapes = {"n": "\n", "r": "\r", "t": "\t"}
+        while index < len(inner):
+            char = inner[index]
+            if char == "\\" and index + 1 < len(inner):
+                nxt = inner[index + 1]
+                out.append(escapes.get(nxt, nxt))
+                index += 2
+                continue
+            out.append(char)
+            index += 1
+        return "".join(out)
+    if len(text) >= 2 and text[0] == "'" and text[-1] == "'":
+        return text[1:-1].replace("''", "'")
+    return text
+
+
+def _parse_meta_frontmatter(path: Path) -> tuple[dict[str, str], list[dict[str, str]]]:
+    """Parse flat keys plus the nested ``sources:`` list of a meta document."""
+    try:
+        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return {}, []
+    if not lines or lines[0].strip() != "---":
+        return {}, []
+    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+    if end is None:
+        return {}, []
+    flat: dict[str, str] = {}
+    sources: list[dict[str, str]] = []
+    current: dict[str, str] | None = None
+    in_sources = False
+    for line in lines[1:end]:
+        stripped = line.strip()
+        if stripped.startswith("- ") or stripped == "-":
+            if in_sources:
+                current = {}
+                sources.append(current)
+                rest = stripped[1:].strip()
+                if rest:
+                    key, sep, value = rest.partition(":")
+                    if sep:
+                        current[key.strip()] = _yaml_scalar(value)
+                continue
+        if line and not line[0].isspace():
+            current = None
+            key, sep, value = line.partition(":")
+            if not sep:
+                in_sources = False
+                continue
+            key = key.strip()
+            in_sources = key == "sources"
+            if key != "sources":
+                flat[key] = _yaml_scalar(value)
+            continue
+        if in_sources and current is not None and stripped:
+            key, sep, value = stripped.partition(":")
+            if sep:
+                current[key.strip()] = _yaml_scalar(value)
+    return flat, sources
+
+
 def _split_summary_stem(stem: str) -> tuple[str, str, str]:
     """Return ``(date, base_title, preset_tag)`` for a summary filename."""
     date = ""
@@ -61,6 +166,7 @@ def _split_summary_stem(stem: str) -> tuple[str, str, str]:
 
 
 def _transcript_record(path: Path, channel_dir: Path) -> dict[str, Any]:
+    frontmatter_source_type = ""
     try:
         parsed = parse_transcript_markdown(path)
         title = parsed.title
@@ -68,6 +174,7 @@ def _transcript_record(path: Path, channel_dir: Path) -> dict[str, Any]:
         url = parsed.video_url
         video_id = parsed.video_id
         channel = parsed.channel
+        frontmatter_source_type = getattr(parsed, "source_type", "") or ""
     except Exception:
         stem = path.stem
         date_match = DATE_PREFIX_RE.match(stem)
@@ -93,7 +200,89 @@ def _transcript_record(path: Path, channel_dir: Path) -> dict[str, Any]:
         "thumbnail_path": str(thumbnail.resolve()) if thumbnail else None,
         "summaries": [],
         "updated_at": _mtime(path),
+        "source_type": _detect_source_type(frontmatter_source_type, channel_dir),
         "_channel_dir": str(channel_dir),
+    }
+
+
+def _meta_summary_record(path: Path) -> dict[str, Any]:
+    resolved = path.resolve()
+    flat, raw_sources = _parse_meta_frontmatter(path)
+    stem_for_split = path.stem
+    copy_match = re.search(r"\s*\(\d+\)\s*$", stem_for_split)
+    if copy_match and "[" in stem_for_split[: copy_match.start()]:
+        stem_for_split = stem_for_split[: copy_match.start()].rstrip()
+    date_from_name, base_title, tag = _split_summary_stem(stem_for_split)
+    # Strip a trailing collision suffix "(2)" from the base title if present.
+    copy_match = re.search(r"\s*\(\d+\)\s*$", base_title)
+    if copy_match:
+        base_title = base_title[: copy_match.start()].strip()
+    title = flat.get("title", "").strip() or base_title or path.stem
+    date = flat.get("date", "").strip() or flat.get("published", "").strip() or date_from_name
+    meta_id = flat.get("meta_id", "").strip()
+    item_id = meta_id if META_ID_RE.fullmatch(meta_id or "") else "meta-" + hashlib.sha1(str(resolved).encode("utf-8")).hexdigest()[:16]
+    mode = flat.get("mode", "").strip()
+    file_tag = tag.strip()
+    mode_label = (
+        flat.get("mode_label", "").strip()
+        or META_MODE_LABELS.get(mode, "")
+        or META_MODE_LABEL_BY_TAG.get(file_tag, "")
+        or file_tag
+        or "Meta Summary"
+    )
+    pdf_path = path.with_suffix(".pdf")
+    pdf_resolved = str(pdf_path.resolve()) if pdf_path.is_file() else None
+    summary = {
+        "preset_tag": mode_label,
+        "md_path": str(resolved),
+        "pdf_path": pdf_resolved,
+        "mtime": _mtime(path),
+        "updated_at": max(_mtime(path), _mtime(pdf_path if pdf_path.is_file() else None)),
+    }
+
+    def _as_int(value: str) -> Any:
+        try:
+            return int(str(value).strip())
+        except (TypeError, ValueError):
+            return value
+
+    sources: list[dict[str, str]] = []
+    for entry in raw_sources:
+        sources.append(
+            {
+                "ref": str(entry.get("ref", "")).strip(),
+                "id": str(entry.get("id", "")).strip(),
+                "title": str(entry.get("title", "")).strip(),
+                "channel": str(entry.get("channel", "")).strip(),
+                "date": str(entry.get("date", "")).strip(),
+                "source_type": str(entry.get("source_type", "")).strip(),
+                "url": str(entry.get("url", "")).strip(),
+            }
+        )
+    meta = {
+        "mode": mode,
+        "mode_label": mode_label,
+        "focus_topic": flat.get("focus_topic", "").strip(),
+        "output_language": flat.get("output_language", "").strip(),
+        "strategy": flat.get("strategy", "").strip(),
+        "source_count": _as_int(flat.get("source_count", "")) if flat.get("source_count", "") != "" else len(sources),
+        "invalid_citations_stripped": _as_int(flat.get("invalid_citations_stripped", "")) if flat.get("invalid_citations_stripped", "") != "" else 0,
+        "sources": sources,
+    }
+    return {
+        "id": item_id,
+        "title": title,
+        "channel": META_CHANNEL_NAME,
+        "date": date,
+        "url": "",
+        "video_id": "",
+        "transcript_path": "",
+        "thumbnail_path": "",
+        "summaries": [summary],
+        "updated_at": summary["updated_at"],
+        "source_type": "meta_summary",
+        "meta": meta,
+        "_channel_dir": str(path.parent),
     }
 
 
@@ -124,6 +313,12 @@ def _summary_record(channel_dir: Path, md_path: Path) -> dict[str, Any]:
 def _summary_only_record(
     channel_dir: Path, summary: dict[str, Any], fallback_title: str
 ) -> dict[str, Any]:
+    frontmatter_source_type = ""
+    try:
+        frontmatter_source_type = getattr(parse_transcript_markdown(Path(summary["md_path"])), "source_type", "") or ""
+    except Exception:
+        flat, _sources = _parse_meta_frontmatter(Path(summary["md_path"]))
+        frontmatter_source_type = flat.get("source_type", "")
     return {
         "id": _path_id(Path(summary["md_path"])),
         "title": summary["title"] or fallback_title,
@@ -135,6 +330,7 @@ def _summary_only_record(
         "thumbnail_path": None,
         "summaries": [summary],
         "updated_at": summary["updated_at"],
+        "source_type": _detect_source_type(frontmatter_source_type, channel_dir),
         "_channel_dir": str(channel_dir),
     }
 
@@ -186,6 +382,8 @@ def _document_groups(root: Path) -> list[tuple[Path, bool]]:
     for entry in sorted(root.iterdir(), key=lambda item: item.name.lower()):
         if not entry.is_dir():
             continue
+        if entry.name.lower() == META_SUMMARIES_DIR_NAME.lower():
+            continue  # isolated: indexed separately in scan_library
         if entry.name.lower() in EVENT_ROOT_NAMES:
             for child in sorted(entry.iterdir(), key=lambda item: item.name.lower()):
                 if child.is_dir():
@@ -222,6 +420,11 @@ def scan_library(config: dict[str, Any], query: str = "", channel: str = "") -> 
             ]
             records = _attach_summaries(records, group_dir, media=is_media)
             items.extend(records)
+        meta_dir = root / META_SUMMARIES_DIR_NAME
+        if meta_dir.is_dir():
+            for md_path in sorted(meta_dir.glob("*.md")):
+                if md_path.is_file():
+                    items.append(_meta_summary_record(md_path))
 
     channels = sorted({item["channel"] for item in items}, key=str.lower)
     needle = str(query or "").strip().lower()
@@ -360,6 +563,27 @@ def _renamed_summary_stem(md_path: Path, old_title: str, safe_title: str) -> str
     return renamed
 
 
+def _renamed_meta_summary_stem(md_path: Path, safe_title: str) -> str:
+    stem = md_path.stem
+    copy_suffix = ""
+    copy_match = re.search(r"\s*\((\d+)\)\s*$", stem)
+    working = stem
+    if copy_match and "[" in stem[: copy_match.start()]:
+        copy_suffix = f" ({copy_match.group(1)})"
+        working = stem[: copy_match.start()].rstrip()
+    date, _base, tag = _split_summary_stem(working)
+    renamed = f"{date} - {safe_title}" if date else safe_title
+    if tag:
+        renamed += f" [{tag}]"
+    renamed += copy_suffix
+    return renamed
+
+
+def _is_in_meta_summaries(path: Path, root: Path) -> bool:
+    meta_dir = (root / META_SUMMARIES_DIR_NAME).resolve()
+    return _norm_key(Path(path).resolve().parent) == _norm_key(meta_dir)
+
+
 def _find_renamed_item(config: dict[str, Any], updated: dict[str, Any]) -> dict[str, Any]:
     items = scan_library(config)["items"]
     wanted_paths = {
@@ -379,6 +603,85 @@ def _find_renamed_item(config: dict[str, Any], updated: dict[str, Any]) -> dict[
     raise RuntimeError("Renamed library item could not be found after the rename.")
 
 
+def _rename_meta_summary_item(
+    config: dict[str, Any], root: Path, item: dict[str, Any], title: str
+) -> dict[str, Any]:
+    safe_title = sanitize_component(title, fallback="Untitled")
+    operations: list[tuple[Path, Path]] = []
+    updated_summaries: list[dict[str, Any]] = []
+    md_sources: list[Path] = []
+
+    def plan_meta(src_value: Any, new_stem: str) -> Path:
+        src = _assert_inside_output(Path(src_value), root)
+        if not _is_in_meta_summaries(src, root):
+            raise PermissionError(f"Meta-summary file is outside _MetaSummaries: {src}")
+        dst = _assert_inside_output(src.parent / f"{new_stem}{src.suffix}", root)
+        if not _is_in_meta_summaries(dst, root):
+            raise PermissionError(f"Meta-summary destination is outside _MetaSummaries: {dst}")
+        if _norm_key(dst) != _norm_key(src):
+            operations.append((src, dst))
+        return dst
+
+    for summary in item.get("summaries", []):
+        md_path = Path(summary["md_path"])
+        new_stem = _renamed_meta_summary_stem(md_path, safe_title)
+        new_md = plan_meta(summary["md_path"], new_stem)
+        md_sources.append(_assert_inside_output(md_path, root))
+        new_pdf = None
+        pdf_value = summary.get("pdf_path")
+        if not pdf_value:
+            sibling = md_path.with_suffix(".pdf")
+            if sibling.is_file():
+                pdf_value = str(sibling)
+        if pdf_value:
+            new_pdf = plan_meta(pdf_value, new_stem)
+        updated_summaries.append(
+            {
+                "md_path": str(new_md),
+                "pdf_path": str(new_pdf) if new_pdf is not None else None,
+            }
+        )
+
+    seen_dsts: set[str] = set()
+    for src, dst in operations:
+        if not src.is_file():
+            raise FileNotFoundError(str(src))
+        dst_key = _norm_key(dst)
+        if dst_key in seen_dsts:
+            raise FileExistsError(f"A library file with that name already exists: {dst.name}")
+        if dst.exists():
+            raise FileExistsError(f"A library file with that name already exists: {dst.name}")
+        seen_dsts.add(dst_key)
+
+    for src in md_sources:
+        text = src.read_text(encoding="utf-8", errors="replace")
+        rewritten = _rewrite_transcript_title(text, title)
+        if rewritten != text:
+            atomic_write_text(src, rewritten)
+
+    moved: list[tuple[Path, Path]] = []
+    try:
+        for src, dst in operations:
+            src.rename(dst)
+            moved.append((src, dst))
+    except OSError:
+        for src, dst in reversed(moved):
+            try:
+                dst.rename(src)
+            except OSError:
+                pass
+        raise
+
+    updated = dict(item)
+    updated["title"] = title
+    updated["transcript_path"] = ""
+    updated["summaries"] = [
+        {**summary, **renamed}
+        for summary, renamed in zip(item.get("summaries", []), updated_summaries)
+    ]
+    return _find_renamed_item(config, updated)
+
+
 def rename_library_item(config: dict[str, Any], item_id: Any, new_title: Any) -> dict[str, Any]:
     """Rename a library item: transcript/summary files + transcript title.
 
@@ -390,6 +693,8 @@ def rename_library_item(config: dict[str, Any], item_id: Any, new_title: Any) ->
     title = validate_library_title(new_title)
     root = _output_root(config)
     item = _resolve_library_item(config, item_id)
+    if item.get("source_type") == "meta_summary":
+        return _rename_meta_summary_item(config, root, item, title)
     old_title = str(item.get("title") or "").strip()
     safe_title = sanitize_component(title, fallback="Untitled")
 
@@ -442,7 +747,7 @@ def rename_library_item(config: dict[str, Any], item_id: Any, new_title: Any) ->
         text = src.read_text(encoding="utf-8", errors="replace")
         rewritten = _rewrite_transcript_title(text, title)
         if rewritten != text:
-            src.write_text(rewritten, encoding="utf-8")
+            atomic_write_text(src, rewritten)
 
     moved: list[tuple[Path, Path]] = []
     try:
@@ -472,7 +777,32 @@ def delete_library_item(config: dict[str, Any], item_id: Any) -> dict[str, Any]:
     """Delete only the resolved item's own files inside the output root."""
     root = _output_root(config)
     item = _resolve_library_item(config, item_id)
-    files = [_assert_inside_output(path, root) for path in _item_files(item)]
+    if item.get("source_type") == "meta_summary":
+        meta_files: list[Path] = []
+        seen: set[str] = set()
+
+        def add_meta(value: Any) -> None:
+            if not value:
+                return
+            candidate = _assert_inside_output(Path(value), root)
+            if not _is_in_meta_summaries(candidate, root):
+                raise PermissionError(f"Meta-summary file is outside _MetaSummaries: {candidate}")
+            key = _norm_key(candidate)
+            if key not in seen:
+                seen.add(key)
+                meta_files.append(candidate)
+
+        for summary in item.get("summaries", []):
+            add_meta(summary.get("md_path"))
+            add_meta(summary.get("pdf_path"))
+            md_value = summary.get("md_path")
+            if md_value:
+                add_meta(str(Path(md_value).with_suffix(".pdf")))
+        files = meta_files
+    else:
+        # A source item's own files never include _MetaSummaries documents:
+        # scan isolation means they are not attached to source records.
+        files = [_assert_inside_output(path, root) for path in _item_files(item)]
     removed = 0
     for path in files:
         if path.is_file():

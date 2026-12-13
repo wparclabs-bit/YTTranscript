@@ -77,6 +77,21 @@ test("completion banner opens the newest document under the job result dir", () 
   assert.equal(latestCompletionItem(library, null)?.id, "other");
 });
 
+test("completion item prefers result_item_id over the result_dir match", () => {
+  const dir = "D:\\Output\\ChanA";
+  const library = [
+    item("newer-in-dir", `${dir}\\Transcript\\newer.md`, 99),
+    item("meta-abc", "", 10),
+  ];
+  const metaJob = { ...job(dir), job: "meta_summary", result_item_id: "meta-abc" };
+  assert.equal(latestCompletionItem(library, metaJob)?.id, "meta-abc");
+  // Unknown result_item_id falls back to the result_dir/newest logic.
+  assert.equal(
+    latestCompletionItem(library, { ...metaJob, result_item_id: "gone" })?.id,
+    "newer-in-dir",
+  );
+});
+
 test("completion primary action prefers the document and falls back to folder", () => {
   assert.equal(completionPrimaryAction(true), "document");
   assert.equal(completionPrimaryAction(false), "folder");

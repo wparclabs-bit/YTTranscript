@@ -16,6 +16,7 @@ import {
   Rss,
   Search,
   Settings,
+  Sparkles,
   Sun,
   Wand2,
 } from "lucide-react";
@@ -32,8 +33,12 @@ import type {
   RecorderStatus,
   ViewId,
 } from "../lib/types";
+import { getMetaSummaryStrings } from "../lib/metaSummaryI18n";
+import { META_MAX_SELECTION } from "../lib/metaSummaryState";
 import { formatRecorderDuration } from "../views/liveRecorderState";
-import { Badge, IconButton, Select } from "./ui";
+import { Badge, Checkbox, IconButton, Select } from "./ui";
+
+const metaStrings = getMetaSummaryStrings("en");
 
 type Theme = "dark" | "light";
 
@@ -70,6 +75,12 @@ type RailProps = {
   onOpenSettings: () => void;
   onThumbnailRequest: (path: string) => void;
   onToast: (message: string) => void;
+  metaSelectMode?: boolean;
+  metaSelectedIds?: string[];
+  onToggleMetaSelectMode?: () => void;
+  onToggleMetaItem?: (item: LibraryItem) => void;
+  onClearMetaSelection?: () => void;
+  onSynthesizeMeta?: () => void;
 };
 
 function initials(channel: string): string {
@@ -89,6 +100,11 @@ function ArtifactBadges({ item }: { item: LibraryItem }) {
       {item.transcript_path ? <Badge className="px-1.5 py-0">TXT</Badge> : null}
       {hasSummary ? <Badge className="px-1.5 py-0" tone="accent">MD</Badge> : null}
       {hasPdf ? <Badge className="px-1.5 py-0" tone="warning">PDF</Badge> : null}
+      {item.source_type === "meta_summary" ? (
+        <Badge className="px-1.5 py-0" tone="accent">
+          {metaStrings.metaBadge}
+        </Badge>
+      ) : null}
     </span>
   );
 }
@@ -153,7 +169,7 @@ function RailNav({
       {active ? (
         <span
           aria-hidden
-          className="absolute left-0 top-1/2 h-5 w-[2px] -translate-y-1/2 rounded-full bg-accent"
+          className="absolute left-0 top-1/2 h-5 w-[2px] -translate-y-1/2 rounded-full bg-[var(--accent)]"
         />
       ) : null}
       <span className={active ? "text-accent" : "text-current"}>{icon}</span>
@@ -165,7 +181,7 @@ function RailNav({
               status.tone === "warning"
                 ? "bg-warning"
                 : status.tone === "accent"
-                  ? "bg-accent"
+                  ? "bg-[var(--accent)]"
                   : "bg-danger"
             } ${status.dot ? "recorder-pulse-dot" : ""}`}
           />
@@ -179,7 +195,7 @@ function RailNav({
         <span className="min-w-0 flex-1 truncate text-left">{label}</span>
       )}
       {!collapsed && badge ? (
-        <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-accent px-1.5 py-[1px] text-[11px] font-semibold leading-[14px] tabular-nums text-on-accent">
+        <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-[var(--accent)] px-1.5 py-[1px] text-[11px] font-semibold leading-[14px] tabular-nums text-on-accent">
           {badge}
         </span>
       ) : null}
@@ -212,6 +228,10 @@ function LibraryRow({
   onSelect,
   onRequestThumbnail,
   onQuickExport,
+  metaSelectMode = false,
+  metaChecked = false,
+  metaDisabled = false,
+  onToggleMeta,
 }: {
   item: LibraryItem;
   selected: boolean;
@@ -219,6 +239,10 @@ function LibraryRow({
   onSelect: () => void;
   onRequestThumbnail: (path: string) => void;
   onQuickExport: (item: LibraryItem, kind: "pdf" | "html") => void;
+  metaSelectMode?: boolean;
+  metaChecked?: boolean;
+  metaDisabled?: boolean;
+  onToggleMeta?: (item: LibraryItem) => void;
 }) {
   const thumbRef = useRef<HTMLDivElement>(null);
   const requested = useRef(false);
@@ -247,13 +271,27 @@ function LibraryRow({
 
   return (
     <li className="group relative">
-      <button
-        onClick={onSelect}
-        title={item.title}
-        className={`flex w-full gap-2.5 rounded-lg p-2 text-left transition-colors duration-150 ${
-          selected ? "bg-accent-soft" : "hover:bg-hover"
-        }`}
-      >
+      <div className="flex items-start gap-1">
+        {metaSelectMode ? (
+          <span
+            className="mt-2 shrink-0"
+            title={item.source_type === "meta_summary" ? metaStrings.metaDisabledHint : item.title}
+          >
+            <Checkbox
+              checked={metaChecked}
+              disabled={metaDisabled}
+              ariaLabel={item.title}
+              onCheckedChange={() => onToggleMeta?.(item)}
+            />
+          </span>
+        ) : null}
+        <button
+          onClick={onSelect}
+          title={item.title}
+          className={`flex min-w-0 flex-1 gap-2.5 rounded-lg p-2 text-left transition-colors duration-150 ${
+            selected ? "bg-accent-soft" : "hover:bg-hover"
+          }`}
+        >
         <div
           ref={thumbRef}
           className="relative h-[42px] w-[74px] shrink-0 overflow-hidden rounded-md border border-subtle bg-input"
@@ -282,7 +320,8 @@ function LibraryRow({
             <ArtifactBadges item={item} />
           </div>
         </div>
-      </button>
+        </button>
+      </div>
       <div className="pointer-events-none absolute right-2 top-2 flex gap-1 rounded-lg bg-surface/90 opacity-0 shadow-sm backdrop-blur transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
         <button
           type="button"
@@ -342,6 +381,12 @@ export function Rail({
   onOpenSettings,
   onThumbnailRequest,
   onToast,
+  metaSelectMode = false,
+  metaSelectedIds = [],
+  onToggleMetaSelectMode,
+  onToggleMetaItem,
+  onClearMetaSelection,
+  onSynthesizeMeta,
 }: RailProps) {
   const activeJob = job && ["running", "paused", "cancelling"].includes(job.status);
   const status = recorderInline(recorderStatus);
@@ -461,7 +506,21 @@ export function Rail({
             <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">
               Library
             </span>
-            <Badge className="px-1.5 py-0 font-mono tabular-nums">{library.length}</Badge>
+            <span className="flex items-center gap-1.5">
+              <Badge className="px-1.5 py-0 font-mono tabular-nums">{library.length}</Badge>
+              <button
+                type="button"
+                aria-pressed={metaSelectMode}
+                onClick={onToggleMetaSelectMode}
+                className={`inline-flex h-7 items-center rounded-lg border px-2 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${
+                  metaSelectMode
+                    ? "border-accent/50 bg-card text-accent"
+                    : "border-subtle bg-transparent text-secondary hover:bg-hover hover:text-ink"
+                }`}
+              >
+                {metaStrings.select}
+              </button>
+            </span>
           </div>
           <div className="flex items-center gap-2 px-2 pb-2">
             <div className="relative min-w-0 flex-1">
@@ -512,11 +571,47 @@ export function Rail({
                     onSelect={() => onSelect(item)}
                     onRequestThumbnail={onThumbnailRequest}
                     onQuickExport={(entry, kind) => void quickExport(entry, kind)}
+                    metaSelectMode={metaSelectMode}
+                    metaChecked={metaSelectedIds.includes(item.id)}
+                    metaDisabled={
+                      item.source_type === "meta_summary" ||
+                      (!metaSelectedIds.includes(item.id) &&
+                        metaSelectedIds.length >= META_MAX_SELECTION)
+                    }
+                    onToggleMeta={onToggleMetaItem}
                   />
                 ))}
               </ul>
             )}
           </div>
+          {metaSelectMode ? (
+            <div className="sticky bottom-0 border-t border-subtle bg-rail px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[12px] tabular-nums text-secondary">
+                  {metaStrings.selectedCount(metaSelectedIds.length, META_MAX_SELECTION)}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={metaSelectedIds.length === 0}
+                    onClick={onClearMetaSelection}
+                    className="inline-flex h-8 items-center rounded-lg px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {metaStrings.clear}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={metaSelectedIds.length < 2}
+                    onClick={onSynthesizeMeta}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-accent/50 bg-surface-elevated px-3 text-[12px] font-semibold text-accent transition-colors duration-150 hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {metaStrings.synthesize}
+                  </button>
+                </span>
+              </div>
+            </div>
+          ) : null}
         </div>
       ) : (
         <div className="flex-1" />
@@ -539,7 +634,7 @@ export function Rail({
                 ) : (
                   <PlayCircle className="h-4 w-4" />
                 )}
-                <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent" />
+                <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
               </span>
             ) : (
               <>
@@ -561,7 +656,7 @@ export function Rail({
                 </div>
                 <div className="mt-2 h-1 overflow-hidden rounded-full bg-black/15">
                   <div
-                    className="h-full rounded-full bg-accent transition-[width] duration-300"
+                    className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-300"
                     style={{ width: `${Math.round((job?.progress ?? 0) * 100)}%` }}
                   />
                 </div>

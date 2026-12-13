@@ -51,6 +51,14 @@ FLOWCHART_FENCE_RE = re.compile(
 IMAGE_SRC_RE = re.compile(r'(<img\b[^>]*\bsrc=")([^"]+)(")', re.IGNORECASE)
 LIST_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)")
 FRONTMATTER_TITLE_RE = re.compile(r"(?ms)^---\s*\n\s*title:\s*(.+?)\s*\n---\s*$")
+LEADING_FRONTMATTER_RE = re.compile(
+    r"\A\ufeff?---[ \t]*\r?\n.*?^---[ \t]*(?:\r?\n|\Z)", re.MULTILINE | re.DOTALL
+)
+
+
+def _strip_leading_frontmatter(text: str) -> str:
+    """Drop a leading YAML frontmatter block before HTML/PDF rendering."""
+    return LEADING_FRONTMATTER_RE.sub("", str(text or ""), count=1)
 HEADING_RE = re.compile(r"^#{2,4}\s+(.+?)\s*$")
 BOLD_TITLE_RE = re.compile(r"^(?:\*\*(.+?)\*\*|__(.+?)__)$")
 PLAIN_DIAGRAM_TITLE_RE = re.compile(r"^(?:diagram|alur)\b", re.IGNORECASE)
@@ -1292,7 +1300,7 @@ def export_markdown_to_pdf(
         if repair_fn is not None:
             fetcher = lambda src: fetch_mermaid_png(src, repair_fn=repair_fn)
         html, slots = build_html_document(
-            text,
+            _strip_leading_frontmatter(text),
             source,
             archive,
             fetcher=fetcher,

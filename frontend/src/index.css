@@ -60,6 +60,8 @@
   --bg-rail-rgb: 20 19 18;
   --bg-surface: #22201e;
   --bg-surface-rgb: 34 32 30;
+  --bg-surface-elevated: #282522;
+  --bg-surface-elevated-rgb: 40 37 34;
   --bg-card: #262320;
   --bg-card-rgb: 38 35 32;
   --bg-input: #1b1917;
@@ -68,6 +70,8 @@
   --bg-hover-rgb: 43 40 37;
   --border-subtle: rgba(255, 248, 238, 0.08);
   --border-strong: rgba(255, 248, 238, 0.16);
+  --border-strong-rgb: 255 248 238;
+  --border-strong-alpha: 0.16;
   --text-primary: #f3efea;
   --text-primary-rgb: 243 239 234;
   --text-secondary: #aba398;
@@ -108,6 +112,8 @@
   --bg-rail-rgb: 243 241 234;
   --bg-surface: #ffffff;
   --bg-surface-rgb: 255 255 255;
+  --bg-surface-elevated: #fefcf8;
+  --bg-surface-elevated-rgb: 254 252 248;
   --bg-card: #fbfaf6;
   --bg-card-rgb: 251 250 246;
   --bg-input: #f7f5ee;
@@ -116,6 +122,8 @@
   --bg-hover-rgb: 236 233 223;
   --border-subtle: rgba(28, 25, 23, 0.09);
   --border-strong: rgba(28, 25, 23, 0.16);
+  --border-strong-rgb: 28 25 23;
+  --border-strong-alpha: 0.16;
   --text-primary: #1f1d1a;
   --text-primary-rgb: 31 29 26;
   --text-secondary: #645e55;

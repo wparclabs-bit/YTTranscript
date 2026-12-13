@@ -4,13 +4,28 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.10.0 - UI/UX Overhaul** (merge of `feat/v1.10-ui-ux-overhaul` to `main`) |
-| Previous release | **v1.9.0 - Phase C Live Meeting Audio Recorder** (merge `7d0ad25` on `main`, released 2026-12-13) |
-| Older release | **v1.8.2 - Phase B Local Offline whisper.cpp STT** (annotated tag `v1.8.2`, main `acbaadf`, released 2026-12-12) |
-| Next milestone | **Deferred backlog planning** (see below): multi-video meta-summary, preset packs JSON export/import; Phase B Slice B2 (NVIDIA NIM Riva gRPC) remains **Deferred** (ADR 0012 §7); Phase C hardware QA sign-off is manual |
-| Test baseline | **859/859** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **90/90** frontend tests (`npm test`); 849 backend / 52 frontend at v1.9.0 -> 859 / 90 at v1.10.0 |
+| Current release | **v1.11.0 - Multi-Video Meta-Summary** (`feat/v1.11-meta-summary`) |
+| Previous release | **v1.10.0 - UI/UX Overhaul** (merge `ccfbbbf` on `main`, released 2026-12-13) |
+| Older release | **v1.9.0 - Phase C Live Meeting Audio Recorder** (merge `7d0ad25` on `main`, released 2026-12-13) |
+| Next milestone | **Deferred backlog planning** (see below): preset packs JSON export/import and a full Dual-Language UI (EN/ID) planned for **v1.12.0**; Phase B Slice B2 (NVIDIA NIM Riva gRPC) remains **Deferred** (ADR 0012 §7); Phase C hardware QA sign-off is manual |
+| Test baseline | **907/907** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **108/108** frontend tests (`npm test`); 859 backend / 90 frontend at v1.10.0 -> 907 / 108 at v1.11.0 |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser or network dependency for rendering/export; `ffmpeg.exe` is an **optional on-demand audio sidecar** (never bundled in the ZIP) |
-| Tag rule | `v1.8.2`, `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+| Tag rule | `v1.10.0`, `v1.9.0`, `v1.8.2`, `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+
+---
+
+## v1.11.0 - 2026-12-14 (`feat/v1.11-meta-summary`)
+
+Multi-Video Meta-Summary in three waves: backend `source_type` library
+indexing with isolated `Output/_MetaSummaries/` documents and the
+`meta_summarizer` engine (5 modes, preflight outlier/music/duplicate/short
+warnings, Direct and 2-Pass Map-Reduce, citation sanitization plus a
+deterministic Source Index); bridge API + PDF/viewer frontmatter strip +
+batch `created_item_ids`; and the Meta-Summary Studio (Library
+multi-select, batch-completion shortcut, Document Studio provenance,
+typed EN/ID dictionary). Artifact
+`dist/YTTranscript-v1.11.0-Portable-win64.zip` is built by
+`scripts/package_portable.py` from the PyInstaller output.
 
 ---
 
@@ -409,6 +424,8 @@ only after v1.5.0 ships, and write an ADR before implementation.
   ffmpeg sidecar and voice preprocessor landed in Stage 1.)*
 - **Multi-video meta-summary.** Select 2–10 library items or a playlist and synthesise one
   comparison or master guide with per-source citations under `Output/<Channel or Meta>/Summary/`.
+  *(Shipped in **v1.11.0** — documents land in the isolated `Output/_MetaSummaries/` with
+  outlier triage, preflight warnings, and a deterministic Source Index.)*
 - **Obsidian / Notion export.** Vault-ready folder with frontmatter and backlinks; Notion pages via
   a user-supplied integration token stored only in portable config. Preview before writing.
   *(Shipped in v1.7.0 Stage 2 — see ADR 0010; token goes to the DPAPI vault, not config.)*
@@ -417,7 +434,10 @@ only after v1.5.0 ships, and write an ADR before implementation.
   *(Shipped in v1.7.0 Stage 3 — ADR 0010 uses `data/watchlist.json`, gitignored and ZIP-excluded.)*
 - **In-app update checker + preset packs.** GitHub Releases check with release notes (never
   auto-install), and JSON preset-pack export/import with schema version and merge strategies.
-  *(Update checker shipped in v1.7.0 Stage 1; preset packs remain deferred.)*
+  *(Update checker shipped in v1.7.0 Stage 1; **preset packs JSON export/import remain deferred**.)*
+- **NVIDIA NIM Riva gRPC STT (Phase B Slice B2).** *(Remains **Deferred** per ADR 0012 §7.)*
+- **Dual-Language UI (EN/ID).** The v1.11.0 Meta-Summary surface ships with a typed EN/ID
+  dictionary; a full interface language toggle is planned for **v1.12.0**.
 
 ---
 

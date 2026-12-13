@@ -86,6 +86,52 @@ def scrub(message: Any, config: dict[str, Any]) -> str:
     return _sanitize_secret(message, "", extra_secrets=secrets)
 
 
+def created_item_ids_for_paths(config: dict[str, Any], produced_paths: Any) -> list[str]:
+    """Resolve produced file paths to library item ids (deduped, in order).
+
+    A light ``scan_library`` lookup maps every transcript/summary/thumbnail
+    path of each item to its id, so a batch can report which library items
+    it created or updated without re-deriving ids from filenames.
+    """
+    paths = [path for path in (produced_paths or ()) if path]
+    if not paths:
+        return []
+    try:
+        import library_index
+
+        items = library_index.scan_library(dict(config or {}))["items"]
+    except Exception:
+        return []
+
+    def norm(value: Any) -> str:
+        try:
+            return str(Path(value).resolve()).casefold()
+        except (OSError, ValueError):
+            return str(value).casefold()
+
+    by_path: dict[str, str] = {}
+    for item in items:
+        item_id = str(item.get("id") or "")
+        if not item_id:
+            continue
+        candidates: list[Any] = [item.get("transcript_path"), item.get("thumbnail_path")]
+        for summary in item.get("summaries", []) or []:
+            candidates.append(summary.get("md_path"))
+            candidates.append(summary.get("pdf_path"))
+        for candidate in candidates:
+            if candidate:
+                by_path.setdefault(norm(candidate), item_id)
+
+    created: list[str] = []
+    seen: set[str] = set()
+    for path in paths:
+        item_id = by_path.get(norm(path))
+        if item_id and item_id not in seen:
+            seen.add(item_id)
+            created.append(item_id)
+    return created
+
+
 def _export_outcome(result: Any, fallback: str) -> tuple[bool, str]:
     if isinstance(result, dict):
         return bool(result.get("ok")), str(result.get("message") or fallback)

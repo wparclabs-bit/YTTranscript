@@ -43,6 +43,9 @@ import type {
   MediaFileInfo,
   MediaJobPayload,
   MediaJobResult,
+  MetaPreflightResult,
+  MetaPreflightSource,
+  StartMetaSummaryPayload,
   NotionConnectionPayload,
   NotionConnectionResult,
   NotionExportResult,
@@ -92,6 +95,78 @@ function ok<T>(data: T): Envelope<T> {
 
 function err<T = never>(message: string): Envelope<T> {
   return { ok: false, error: message };
+}
+
+function errWithCode(message: string, code: string): Envelope<never> {
+  return { ok: false, error: message, error_code: code };
+}
+
+const MOCK_META_FILE_TAGS: Record<string, string> = {
+  master_guide: "Master Guide",
+  comparison_matrix: "Comparison Matrix",
+  actionable_playbook: "Actionable Playbook",
+  consensus_debate: "Consensus vs Debate",
+  study_qa: "Study QA",
+};
+
+function mockBodyText(raw: string): string {
+  const withoutFrontmatter = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+  return withoutFrontmatter
+    .split(/\r?\n/)
+    .filter((line) => !line.startsWith("# ") && !line.startsWith("!["))
+    .join("\n")
+    .trim();
+}
+
+const MOCK_ID_STOPWORDS = new Set([
+  "dan", "yang", "adalah", "untuk", "dengan", "ini", "itu", "tidak", "dari", "pada",
+  "kami", "kita", "mereka", "juga", "akan", "dapat", "cara", "bagaimana",
+]);
+const MOCK_EN_STOPWORDS = new Set([
+  "the", "and", "is", "are", "to", "of", "for", "with", "this", "that", "you", "we", "they", "will", "can",
+]);
+
+function mockDetectedLanguage(body: string): string {
+  const tokens = body.toLowerCase().match(/\w+/g) ?? [];
+  const idCount = tokens.filter((token) => MOCK_ID_STOPWORDS.has(token)).length;
+  const enCount = tokens.filter((token) => MOCK_EN_STOPWORDS.has(token)).length;
+  return idCount > enCount && idCount >= 3 ? "id" : "en";
+}
+
+const MOCK_MUSIC_MARKERS = ["[music]", "[musik]", "[applause]", "[lyrics]", "♪", "♫"];
+const MOCK_MUSIC_INDICATORS = [
+  "official music video", "official audio", "lyrics", "lirik", "karaoke", "music video", "vevo", "- topic",
+];
+
+function mockIsMusic(title: string, channel: string, body: string, wordCount: number): boolean {
+  const lines = body.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const lower = body.toLowerCase();
+  if (lines.length) {
+    const musicLines = lines.filter((line) =>
+      MOCK_MUSIC_MARKERS.some((marker) => line.toLowerCase().includes(marker)),
+    ).length;
+    if (musicLines / lines.length >= 0.12) return true;
+  }
+  if (wordCount) {
+    const musicWords = MOCK_MUSIC_MARKERS.reduce((sum, marker) => sum + lower.split(marker).length - 1, 0);
+    if (musicWords / wordCount >= 0.12) return true;
+  }
+  const haystack = `${title} ${channel}`.toLowerCase();
+  if (!MOCK_MUSIC_INDICATORS.some((indicator) => haystack.includes(indicator))) return false;
+  if (["♪", "♫", "[music]", "[musik]"].some((marker) => lower.includes(marker))) return true;
+  if (lines.length) {
+    const uniqueRatio = new Set(lines.map((line) => line.toLowerCase())).size / lines.length;
+    if (uniqueRatio <= 0.65 && wordCount / lines.length <= 10) return true;
+  }
+  return false;
+}
+
+function mockShingles(body: string): Set<string> {
+  const words = body.toLowerCase().match(/\w+/g) ?? [];
+  if (words.length < 3) return new Set(words.length ? [words.join(" ")] : []);
+  const out = new Set<string>();
+  for (let i = 0; i + 2 < words.length; i += 1) out.add(words.slice(i, i + 3).join(" "));
+  return out;
 }
 
 const MOCK_FLOWCHART_THEME = {
@@ -170,6 +245,7 @@ export class MockBridge implements Bridge {
   private watchlist: WatchItem[] = clone(DEFAULT_WATCHLIST);
   private documents: Record<string, string> = { ...DOCUMENTS };
   private archiveCount = 18;
+  private metaCounter = 0;
   private activeJob: string | null = null;
   private cancelled = false;
   private paused = false;
@@ -357,7 +433,7 @@ export class MockBridge implements Bridge {
     await delay(80);
     this.recorderStatus.recoverable_sessions = this.recoverableSessions();
     return ok({
-      version: "1.10.0",
+      version: "1.11.0",
       ytdlp_version: this.ytdlpVersion,
       ffmpeg_status: clone(this.ffmpegStatus),
       stt_key_statuses: clone(this.sttKeyStatuses),
@@ -475,6 +551,10 @@ export class MockBridge implements Bridge {
                 total === 1
                   ? "D:\\WingAI\\Projects\\YT-Transcript\\Output\\Ekspor Indonesia\\Transcript\\2026-12-02 - Panduan Ekspor.md"
                   : undefined,
+              created_item_ids: this.items
+                .filter((item) => item.source_type !== "meta_summary")
+                .slice(0, total)
+                .map((item) => item.id),
             }
           : {}),
       });
@@ -536,7 +616,7 @@ export class MockBridge implements Bridge {
     const total = Math.max(1, paths.length);
     const preset = this.presets.find((item) => item.id === presetId) ?? this.presets[0];
     this.log("AI", "summary", `Starting ${preset.name} for ${total} file(s)${customPromptText ? " with unsaved prompt edits" : ""}.`);
-    void this.runSummary(token, total, preset, exportPdf, overwrite);
+    void this.runSummary(token, total, preset, exportPdf, overwrite, paths);
     return ok({ started: true, total });
   }
 
@@ -546,6 +626,7 @@ export class MockBridge implements Bridge {
     preset: Preset,
     exportPdf: boolean,
     overwrite: boolean,
+    paths: string[] = [],
   ): Promise<void> {
     const steps: Array<[string, string, number]> = [
       ["resolving", "Discover files", 0.08],
@@ -582,6 +663,16 @@ export class MockBridge implements Bridge {
                 total === 1
                   ? "D:\\WingAI\\Projects\\YT-Transcript\\Output\\Ekspor Indonesia\\Summary\\2026-12-02 - Panduan Ekspor.md"
                   : undefined,
+              created_item_ids: (() => {
+                const byPath = paths
+                  .map((path) => this.items.find((item) => item.transcript_path === path)?.id)
+                  .filter((id): id is string => Boolean(id));
+                const fallback = this.items
+                  .filter((item) => item.source_type !== "meta_summary")
+                  .slice(0, total)
+                  .map((item) => item.id);
+                return [...new Set(byPath.length ? byPath : fallback)];
+              })(),
             }
           : {}),
       });
@@ -591,6 +682,303 @@ export class MockBridge implements Bridge {
     }
     if (overwrite) this.log("OK", "summary", "Existing summaries overwritten for this batch.");
     this.emit("library_updated", { reason: "summary" });
+    this.activeJob = null;
+  }
+
+  private buildMockPreflight(
+    itemIds: string[],
+  ): { ok: true; result: MetaPreflightResult } | { ok: false; error: string; error_code: string } {
+    const fail = (error: string, error_code: string) => ({ ok: false as const, error, error_code });
+    if (itemIds.length < 2) return fail("Select at least 2 sources to synthesize.", "META_TOO_FEW_SOURCES");
+    if (itemIds.length > 10) return fail("Select at most 10 sources to synthesize.", "META_TOO_MANY_SOURCES");
+    if (new Set(itemIds).size !== itemIds.length) {
+      return fail("Each source can only be selected once.", "META_TOO_MANY_DUPLICATES");
+    }
+    const sources: MetaPreflightSource[] = [];
+    const bodies: string[] = [];
+    for (let index = 0; index < itemIds.length; index += 1) {
+      const item = this.items.find((entry) => entry.id === itemIds[index]);
+      if (!item) return fail(`Source not found: ${itemIds[index]}`, "META_SOURCE_NOT_FOUND");
+      if (item.source_type === "meta_summary") {
+        return fail("A meta-summary cannot be used as a meta-summary source.", "META_INVALID_SOURCE_TYPE");
+      }
+      let body = "";
+      let contentOrigin = "transcript";
+      const transcriptDoc = item.transcript_path ? this.documents[item.transcript_path] : undefined;
+      if (transcriptDoc) {
+        body = mockBodyText(transcriptDoc);
+      } else if (item.summaries[0]) {
+        body = mockBodyText(this.documents[item.summaries[0].md_path] ?? "");
+        contentOrigin = "summary_only";
+      }
+      bodies.push(body);
+      const wordCount = body.split(/\s+/).filter(Boolean).length;
+      const warnings: MetaPreflightSource["warnings"] = [];
+      if (wordCount < 20) {
+        warnings.push({ code: "empty_or_too_short", severity: "error", detail: `Word count ${wordCount} is below 20.` });
+      } else if (wordCount < 50) {
+        warnings.push({ code: "empty_or_too_short", severity: "warning", detail: `Word count ${wordCount} is between 20 and 49.` });
+      }
+      if (mockIsMusic(item.title, item.channel, body, wordCount)) {
+        warnings.push({ code: "music_or_lyrics", severity: "warning", detail: "Source looks like music/lyrics." });
+      }
+      if (contentOrigin === "summary_only") {
+        warnings.push({ code: "summary_only", severity: "info", detail: "Transcript unavailable; using summary fallback." });
+      }
+      sources.push({
+        source_ref: `S${index + 1}`,
+        ref: `S${index + 1}`,
+        id: item.id,
+        item_id: item.id,
+        title: item.title,
+        channel: item.channel,
+        date: item.date,
+        url: item.url,
+        video_id: item.video_id,
+        source_type: item.source_type ?? "youtube",
+        transcript_path: item.transcript_path,
+        content_origin: contentOrigin,
+        word_count: wordCount,
+        char_count: body.length,
+        est_tokens: Math.ceil(body.length / 4),
+        detected_language: mockDetectedLanguage(body),
+        warnings,
+        recommended_selected: true,
+        duplicate_of: null,
+      });
+    }
+    const shingles = bodies.map(mockShingles);
+    for (let i = 0; i < sources.length; i += 1) {
+      for (let j = i + 1; j < sources.length; j += 1) {
+        const sameVideo = Boolean(sources[i].video_id) && sources[i].video_id === sources[j].video_id;
+        const union = new Set([...shingles[i], ...shingles[j]]);
+        const similarity = union.size
+          ? [...shingles[i]].filter((gram) => shingles[j].has(gram)).length / union.size
+          : 0;
+        if (!sameVideo && similarity < 0.75) continue;
+        for (const [left, right] of [[i, j], [j, i]] as const) {
+          const otherId = sources[right].id;
+          if (!sources[left].duplicate_of) sources[left].duplicate_of = otherId;
+          sources[left].warnings.push({
+            code: "possible_duplicate",
+            severity: "warning",
+            detail: `Possible duplicate of ${otherId}.`,
+            duplicate_of: otherId,
+          });
+        }
+      }
+    }
+    for (const source of sources) {
+      source.recommended_selected = !source.warnings.some(
+        (warning) =>
+          (warning.code === "empty_or_too_short" && warning.severity === "error") ||
+          warning.code === "music_or_lyrics",
+      );
+    }
+    const totalChars = sources.reduce((sum, source) => sum + source.char_count, 0);
+    const charLimit = this.config.ai_chunk_char_limit || 30000;
+    const usable = sources.filter((source) => source.word_count >= 20);
+    const idUsable = usable.filter((source) => source.detected_language === "id").length;
+    return {
+      ok: true,
+      result: {
+        sources,
+        total_chars: totalChars,
+        total_est_tokens: sources.reduce((sum, source) => sum + source.est_tokens, 0),
+        char_limit: charLimit,
+        strategy: totalChars <= charLimit ? "direct" : "map_reduce",
+        flagged_count: sources.filter((source) => source.warnings.length > 0).length,
+        usable_count: usable.length,
+        recommended_output_language: usable.length && idUsable * 2 > usable.length ? "id" : "en",
+      },
+    };
+  }
+
+  async inspectMetaSources(itemIds: string[]): Promise<Envelope<MetaPreflightResult>> {
+    await delay(220);
+    const built = this.buildMockPreflight(itemIds ?? []);
+    if (!built.ok) return errWithCode(built.error, built.error_code);
+    return ok(built.result);
+  }
+
+  async startMetaSummary(
+    payload: StartMetaSummaryPayload,
+  ): Promise<Envelope<{ started: boolean; total: number }>> {
+    if (this.activeJob) return err(`Another job is active (${this.activeJob})`);
+    const itemIds = payload?.item_ids ?? [];
+    if (itemIds.length < 2) return errWithCode("Select at least 2 sources to synthesize.", "META_TOO_FEW_SOURCES");
+    if (itemIds.length > 10) return errWithCode("Select at most 10 sources to synthesize.", "META_TOO_MANY_SOURCES");
+    const mode = payload?.mode ?? "master_guide";
+    if (!(mode in MOCK_META_FILE_TAGS)) return errWithCode(`Unknown meta-summary mode: ${mode}`, "META_INVALID_MODE");
+    const built = this.buildMockPreflight(itemIds);
+    if (!built.ok) return errWithCode(built.error, built.error_code);
+    if (built.result.usable_count === 0) {
+      return errWithCode("None of the selected sources has usable content yet.", "META_NO_USABLE_CONTENT");
+    }
+    this.activeJob = "meta_summary";
+    this.cancelled = false;
+    this.paused = false;
+    const token = ++this.jobToken;
+    void this.runMetaSummary(token, payload, built.result);
+    return ok({ started: true, total: itemIds.length });
+  }
+
+  private async runMetaSummary(
+    token: number,
+    payload: StartMetaSummaryPayload,
+    preflight: MetaPreflightResult,
+  ): Promise<void> {
+    const total = payload.item_ids.length;
+    const failCancelled = () => {
+      this.jobState({
+        job: "meta_summary", status: "cancelled", stage: "cancelled", stage_label: "Cancelled",
+        total, counts: { success: 0, skipped: 0, failed: 0, cancelled: 1 },
+      });
+      this.log("WARN", "meta_summary", "Meta-summary cancelled; no file was written.");
+      this.activeJob = null;
+    };
+    this.jobState({
+      job: "meta_summary", status: "running", stage: "preparing", stage_label: "Preparing",
+      total, active_index: 0, progress: 0,
+      counts: { success: 0, skipped: 0, failed: 0, cancelled: 0 },
+    });
+    for (let index = 0; index < total; index += 1) {
+      if (token !== this.jobToken) return;
+      if (this.cancelled) return failCancelled();
+      this.jobState({
+        job: "meta_summary", status: "running", stage: "analyzing_source", stage_label: "Analyzing source",
+        total, active_index: index + 1, current_title: preflight.sources[index]?.title ?? "",
+        progress: 0.05 + (0.65 * index) / Math.max(1, total),
+        counts: { success: 0, skipped: 0, failed: 0, cancelled: 0 },
+      });
+      await delay(320);
+    }
+    if (token !== this.jobToken) return;
+    if (this.cancelled) return failCancelled();
+    this.jobState({
+      job: "meta_summary", status: "running", stage: "synthesizing", stage_label: "Synthesizing",
+      total, active_index: total, progress: 0.75,
+      counts: { success: 0, skipped: 0, failed: 0, cancelled: 0 },
+    });
+    await delay(420);
+    if (token !== this.jobToken) return;
+    if (this.cancelled) return failCancelled();
+
+    const mode = payload.mode ?? "master_guide";
+    const resolvedLang =
+      payload.output_language === "id" || payload.output_language === "en"
+        ? payload.output_language
+        : preflight.recommended_output_language;
+    const title = (payload.title ?? "").trim()
+      || (payload.focus_topic ?? "").trim()
+      || `Meta Summary: ${preflight.sources[0]?.title ?? "Sources"}`;
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const safeTitle = title.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Meta Summary";
+    const fileTag = MOCK_META_FILE_TAGS[mode] ?? "Master Guide";
+    const modeLabel = fileTag;
+    const mdPath = `mock://_MetaSummaries/${dateStr} - ${safeTitle} [${fileTag}].md`;
+    const quote = (value: string) => `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+    const briefs = preflight.sources.map((source) => ({
+      ref: source.source_ref,
+      id: source.id,
+      title: source.title,
+      channel: source.channel,
+      date: source.date,
+      source_type: source.source_type,
+      url: source.url,
+    }));
+    const frontmatter = [
+      "---",
+      `title: ${quote(title)}`,
+      'source_type: "meta_summary"',
+      `date: ${quote(dateStr)}`,
+      `mode: ${quote(mode)}`,
+      `mode_label: ${quote(modeLabel)}`,
+      `focus_topic: ${quote(payload.focus_topic ?? "")}`,
+      `output_language: ${quote(resolvedLang)}`,
+      `strategy: ${quote(preflight.strategy)}`,
+      `source_count: ${briefs.length}`,
+      "sources:",
+      ...briefs.flatMap((brief) => [
+        `  - ref: ${quote(brief.ref)}`,
+        `    id: ${quote(brief.id)}`,
+        `    title: ${quote(brief.title)}`,
+        `    channel: ${quote(brief.channel)}`,
+        `    date: ${quote(brief.date)}`,
+        `    source_type: ${quote(brief.source_type)}`,
+        `    url: ${quote(brief.url)}`,
+      ]),
+      "---",
+      "",
+    ].join("\n");
+    const heading = resolvedLang === "id" ? "Ringkasan Eksekutif" : "Executive Summary";
+    const indexHeading = resolvedLang === "id" ? "Indeks Sumber" : "Source Index";
+    const rows = briefs
+      .map((brief) => `| ${brief.ref} | ${brief.title.replace(/\|/g, "\\|")} | ${brief.channel} | ${brief.date} | ${brief.source_type} | ${brief.url} |`)
+      .join("\n");
+    const citations = briefs.map((brief) => `[${brief.ref}]`).join(" ");
+    this.documents[mdPath] = [
+      frontmatter,
+      `# ${title}`,
+      "",
+      `## ${heading}`,
+      "",
+      `Mock synthesis of ${total} source(s) ${citations}. Outliers are listed separately, never forced into the synthesis.`,
+      "",
+      `## ${indexHeading}`,
+      "",
+      "| ID | Title | Channel | Date | Type | Link |",
+      "|---|---|---|---|---|---|",
+      rows,
+      "",
+    ].join("\n");
+    const nowSec = Date.now() / 1000;
+    this.metaCounter += 1;
+    const newId = `meta-mock-${this.metaCounter}`;
+    this.items.unshift({
+      id: newId,
+      title,
+      channel: "Meta-Summaries",
+      date: dateStr,
+      url: "",
+      video_id: "",
+      transcript_path: "",
+      thumbnail_path: "",
+      summaries: [
+        { preset_tag: modeLabel, md_path: mdPath, pdf_path: null, mtime: nowSec },
+      ],
+      updated_at: nowSec,
+      source_type: "meta_summary",
+      meta: {
+        mode,
+        mode_label: modeLabel,
+        focus_topic: payload.focus_topic ?? "",
+        output_language: resolvedLang,
+        strategy: preflight.strategy,
+        source_count: briefs.length,
+        sources: briefs,
+      },
+    });
+    this.jobState({
+      job: "meta_summary", status: "running", stage: "finalizing", stage_label: "Finalizing",
+      total, active_index: total, current_title: title, progress: 0.9,
+      counts: { success: 0, skipped: 0, failed: 0, cancelled: 0 },
+    });
+    await delay(220);
+    if (token !== this.jobToken) return;
+    if (this.cancelled) {
+      this.items = this.items.filter((item) => item.id !== newId);
+      delete this.documents[mdPath];
+      return failCancelled();
+    }
+    this.jobState({
+      job: "meta_summary", status: "done", stage: "done", stage_label: "Done",
+      total, active_index: total, current_title: title, progress: 1,
+      counts: { success: 1, skipped: 0, failed: 0, cancelled: 0 },
+      result_path: mdPath, result_item_id: newId, created_item_ids: [newId],
+    });
+    this.log("OK", "meta_summary", `Meta-summary saved: ${title}`);
+    this.emit("library_updated", { reason: "meta_summary" });
     this.activeJob = null;
   }
 
@@ -1114,24 +1502,24 @@ export class MockBridge implements Bridge {
       // browser audit default view stays clean.
       return ok({
         status: "update_available",
-        current_version: "1.10.0",
-        latest_version: "1.11.0",
-        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.11.0",
+        current_version: "1.11.0",
+        latest_version: "1.12.0",
+        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.12.0",
         release_notes_excerpt: "Mock release notes: next workflow milestone preview.",
         published_at: "2026-12-11T10:00:00Z",
         checked_at,
-        message: "Update available: v1.11.0",
+        message: "Update available: v1.12.0",
       });
     }
     return ok({
       status: "up_to_date",
-      current_version: "1.10.0",
-      latest_version: "1.10.0",
-      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.10.0",
+      current_version: "1.11.0",
+      latest_version: "1.11.0",
+      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.11.0",
       release_notes_excerpt: "",
       published_at: "2026-12-11T10:00:00Z",
       checked_at,
-      message: "You are up to date (v1.10.0).",
+      message: "You are up to date (v1.11.0).",
     });
   }
 

@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, FolderOpen, X } from "lucide-react";
+import { FileText, FolderOpen, Sparkles, X } from "lucide-react";
 import { Rail } from "./components/Rail";
 import { Button, IconButton, Toast } from "./components/ui";
 import { getBridge } from "./lib/bridge";
 import { mergeBootstrapStatus } from "./lib/bootstrapStatus";
 import { resolveSelectionAfterLibraryChange } from "./lib/libraryState";
+import { getMetaSummaryStrings } from "./lib/metaSummaryI18n";
+import {
+  getBatchMetaCandidateIds,
+  pruneMetaSelection,
+  toggleMetaSelection,
+} from "./lib/metaSummaryState";
 import {
   TOAST_DURATION_MS,
   completionPrimaryAction,
@@ -29,6 +35,7 @@ import { ManualSummarize } from "./views/ManualSummarize";
 import { Watchlist } from "./views/Watchlist";
 import { SettingsModal } from "./views/SettingsModal";
 import { MeetingsMedia } from "./views/MeetingsMedia";
+import { MetaSummaryModal } from "./components/MetaSummaryModal";
 
 type Theme = "dark" | "light";
 
@@ -65,6 +72,10 @@ export default function App() {
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [bootstrapAttempt, setBootstrapAttempt] = useState(0);
   const [railCollapsed, setRailCollapsed] = useState(false);
+  const [metaSelectMode, setMetaSelectMode] = useState(false);
+  const [metaSelectedIds, setMetaSelectedIds] = useState<string[]>([]);
+  const [metaModalOpen, setMetaModalOpen] = useState(false);
+  const [metaModalItemIds, setMetaModalItemIds] = useState<string[]>([]);
   const [completionDismissed, setCompletionDismissed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(Boolean(initialSettings));
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
@@ -127,6 +138,26 @@ export default function App() {
     },
     [bridge],
   );
+
+  // Keep the meta multi-selection valid across library refreshes/deletes.
+  useEffect(() => {
+    setMetaSelectedIds((current) => pruneMetaSelection(current, library));
+  }, [library]);
+
+  // A finished meta-summary becomes the preferred selection after refresh,
+  // also when the modal was closed while the job was running.
+  useEffect(() => {
+    if (job?.job === "meta_summary" && job.status === "done" && job.result_item_id) {
+      void loadLibrary(job.result_item_id);
+    }
+  }, [job, loadLibrary]);
+
+  const openMetaSummary = (ids: string[]) => {
+    const clean = pruneMetaSelection(ids, library);
+    setMetaSelectedIds(clean);
+    setMetaModalItemIds(clean);
+    setMetaModalOpen(true);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -331,6 +362,11 @@ export default function App() {
     ? latestCompletionItem(library, completedJob)
     : null;
   const completionAction = completionPrimaryAction(Boolean(completedDocument));
+  const metaStrings = getMetaSummaryStrings("en");
+  const batchMetaCandidates =
+    completedJob && (completedJob.job === "download" || completedJob.job === "summary")
+      ? getBatchMetaCandidateIds(completedJob, library)
+      : [];
 
   const dismissedUpdateVersion =
     locallyDismissedUpdate || normalizeVersion(bootstrap?.config.app_update_dismissed_version);
@@ -483,6 +519,17 @@ export default function App() {
           setSettingsSection("ai");
           setSettingsOpen(true);
         }}
+        metaSelectMode={metaSelectMode}
+        metaSelectedIds={metaSelectedIds}
+        onToggleMetaSelectMode={() => {
+          if (metaSelectMode) setMetaSelectedIds([]);
+          setMetaSelectMode((value) => !value);
+        }}
+        onToggleMetaItem={(item) =>
+          setMetaSelectedIds((current) => toggleMetaSelection(current, item))
+        }
+        onClearMetaSelection={() => setMetaSelectedIds([])}
+        onSynthesizeMeta={() => openMetaSummary(metaSelectedIds)}
       />
 
       <main className="min-w-0 flex-1 overflow-hidden">
@@ -681,6 +728,22 @@ export default function App() {
         onToast={notify}
       />
 
+      <MetaSummaryModal
+        open={metaModalOpen}
+        itemIds={metaModalItemIds}
+        library={library}
+        job={job}
+        onClose={() => setMetaModalOpen(false)}
+        onCompleted={(itemId) => {
+          setMetaModalOpen(false);
+          void loadLibrary(itemId);
+          setSelectedId(itemId);
+          setCompletionDismissed(true);
+          setView("document");
+        }}
+        onToast={notify}
+      />
+
       <div className="pointer-events-none fixed bottom-4 right-4 z-[70] flex w-[min(92vw,420px)] flex-col items-stretch gap-2">
         {showUpdatePill && appUpdate ? (
           <div
@@ -717,14 +780,17 @@ export default function App() {
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[13px] font-semibold text-ink">
-                  {completedJob.job === "recorder"
-                    ? "Recording transcribed"
-                    : completedJob.job === "summary"
-                      ? "Summary finished"
-                      : "Batch finished"}
+                  {completedJob.job === "meta_summary"
+                    ? "Meta-Summary finished"
+                    : completedJob.job === "recorder"
+                      ? "Recording transcribed"
+                      : completedJob.job === "summary"
+                        ? "Summary finished"
+                        : "Batch finished"}
                 </div>
                 <div className="mt-0.5 truncate text-[11px] text-muted">
                   {completedDocument?.title ??
+                    completedJob.current_title ??
                     completedJob.result_dir ??
                     "Results are ready in the output folder"}
                 </div>
@@ -743,6 +809,16 @@ export default function App() {
                 >
                   Open Document
                 </Button>
+              ) : null}
+              {batchMetaCandidates.length >= 2 ? (
+                <button
+                  type="button"
+                  onClick={() => openMetaSummary(batchMetaCandidates)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-strong bg-surface-elevated px-3 text-[12px] font-semibold text-ink transition-colors duration-150 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-accent" />
+                  {metaStrings.metaSummaryCount(batchMetaCandidates.length)}
+                </button>
               ) : null}
               <Button
                 size="sm"

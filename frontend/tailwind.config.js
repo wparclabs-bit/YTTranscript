@@ -16,6 +16,7 @@ export default {
         app: token("bg-app"),
         rail: token("bg-rail"),
         surface: token("bg-surface"),
+        "surface-elevated": token("bg-surface-elevated"),
         card: token("bg-card"),
         input: token("bg-input"),
         hover: token("bg-hover"),
@@ -36,6 +37,8 @@ export default {
       borderColor: {
         subtle: "var(--border-subtle)",
         strong: "var(--border-strong)",
+        "border-strong":
+          "rgb(var(--border-strong-rgb) / calc(<alpha-value> * var(--border-strong-alpha)))",
       },
       fontFamily: {
         sans: ["Fog Sans", "Host Grotesk", "Carlito", "Segoe UI", "sans-serif"],

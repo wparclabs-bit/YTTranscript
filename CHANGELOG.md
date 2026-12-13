@@ -1,5 +1,38 @@
 # Changelog
 
+## v1.9.0 - 2026-12-13
+
+Minor release: **Phase C — Live Meeting Audio Recorder** (ADR 0013, issue #7).
+The Meetings & Media workspace gains a local **Live Recorder** tab that captures
+the Windows system output (WASAPI loopback) and the microphone on two
+independent tracks, then transcribes them explicitly into the standard
+`Output/_Meetings/` document shape. Everything stays local until the user
+clicks Transcribe.
+
+### Added
+- **Dual-track Windows WASAPI recorder** (`src/audio_recorder.py`): `PyAudioWPatch==0.2.12.9` (single ~100 KB wheel, zero runtime dependencies, `numpy` remains excluded from `YTTranscript.spec`) with a dedicated non-STA worker thread for all COM/PortAudio calls, device enumeration and native multi-channel/native-rate stream opens, `paInt16` → `paFloat32` fallback, and wall-clock silence padding so an idle loopback endpoint never stalls the timeline.
+- **Crash-safe recording sessions** under `data/recordings/`: 60-second per-track WAV segments, atomic `manifest.json`, WAV header repair + orphan-segment adoption after a crash, pause/resume with hardware stream release, disk guard (<2 GB warn / <250 MB auto-stop), microphone-silence detection, and graceful finalize on window close (bounded 5 s).
+- **Post-recording dual-track STT pipeline** (`src/meeting_recorder_pipeline.py`): separate microphone (`You`) and system (`Remote` / `Remote 1..N`) transcription with per-track diarization and isolated checkpoint keys, silent-track skipping to save STT quota, pure-Python WAV concatenation/downmix fallback without ffmpeg (18 MB passthrough guard, actionable `Settings → Engine` message), chronological merge into `Output/_Meetings/<YYYY-MM-DD_Title>/` with the `meeting_mom` preset, and an optional `delete_recording_after` safety delete that only runs after a fully successful transcription.
+- **Bridge/API + lifecycle** (`src/ui_bridge.py`, `src/web_app.py`): an independent `RecorderController` (global cancel never stops a live recording), device/status/start/pause/resume/stop/audio-test/session/recover/delete/transcribe methods, sanitized `recorder_level` (~7 Hz) and `recorder_state` events, `scope="recorder"` logs, bootstrap recovery summaries, and `window.events.closing` → `shutdown_recorder()`.
+- **Live Recorder UI** (`frontend/src/views/LiveRecorderPanel.tsx`): a clean segmented **Import File / Live Recorder** tab in Meetings & Media, local-only privacy banner, crash-recovery banner with 2-step discard, device pickers + Refresh, 10-second Test Audio, dual level meters, large `mm:ss` timer, contextual mic/disk warnings, and the post-recording handoff form (title, participants, local speaker, `meeting_mom`, auto-summarize, delete-after-success). A persistent **REC/PAUSED** pill in the sidebar header jumps to the recorder from any page and a recovery count badge marks the Meetings & Media nav.
+- **Auto system-audio output**: the loopback picker defaults to `Auto (Active Windows Output)` (`loopback_device_index: null`), resolved by the backend to the twin of the current Windows output at Start/Test time; a concrete pick that disappears on refresh falls back to Auto. Because PortAudio caches the default output at `Pa_Initialize()`, the recorder re-initialises `PyAudio()` (terminate + start) while idle/stopped/error before listing devices or starting, so switching Speakers/headphones/FxSound without restarting the app is picked up; recording/paused/testing never re-initialise. Auto resolution now uses the exact WASAPI references (`get_default_wasapi_loopback()` / `get_default_wasapi_device()`) instead of the MME defaults, whose 31-char-truncated names previously made Auto fall back to the first (possibly silent) loopback; the live card also shows the actually tapped device as `Auto → <name>`. **Test Audio now runs 10 seconds** (bridge/controller accept 1–30s, default 10s; Stop Test still ends it anytime).
+
+### Fixed
+- **Live level meters:** the bar fill had no width, so `scaleX()` scaled an empty box and any non-silent level read ~0%. Both meters now use a shared `-56..0 dBFS → 0..100%` scale (`levelMeterPercent`) — e.g. `-34 dBFS ≈ 39%`, `-19 dBFS ≈ 66%` — consistent with the `Signal` badge.
+- **Tailwind theme alpha utilities:** theme colors in `tailwind.config.js` now use `rgb(var(--<token>-rgb) / <alpha-value>)` backed by `R G B` channel variables in both `index.css` themes, so `bg-accent/75`, `bg-ink/70`, `bg-warning/10`, `border-accent/40` (and 80+ other tinted utilities) are generated instead of silently dropped. The System Audio fill is `bg-accent/75`; `accent-soft` keeps its per-theme base alpha via `calc(<alpha-value> * var(--accent-soft-alpha))`. Locked by `frontend/tests/themeTokens.test.ts`.
+- **System-only device line:** the live card no longer falls back to “Mic only” for `System Audio Only`; it shows the resolved loopback (`Auto → <name>`) and the testing line names the active mode (`captureModeShortLabel`).
+
+### Verification
+- Backend: **849/849 PASS** (`py -3.12 -m unittest discover -s tests -p "test*.py"`).
+- Frontend: **52/52 state tests PASS** (`npm test`); `npm run typecheck` and `npm run build` PASS.
+- `py_compile` on all `src/*.py`: OK.
+- PyInstaller (`YTTranscript.spec`) + `scripts/package_portable.py`: PASS.
+- Portable artifact: `dist/YTTranscript-v1.9.0-Portable-win64.zip` — **77,384,914 bytes** (73.80 MiB), 288 entries, `testzip()` clean.
+- SHA-256: `d96b228e8596076be408918fd9ee66e94ed6ef332062fdcccc4a8860faf32305`
+- Clean-room smoke (`D:\WingAI\Cleanroom\YTTranscript\YTTranscript.exe --smoke 4.5 --smoke-out D:\WingAI\Cleanroom\smoke-v190.json`): exit `0`, `{"mode":"real","ready":true,"version":"1.9.0","ytdlp":"2026.12.06","presets":7,"library":0,"configKeys":42,"errors":[]}`, portable `data/webview/` created beside the `.exe`, no `error.log`.
+- Audit: zero user state/dev files; **zero** `numpy`, `bin/whisper/`, `data/models/`, `data/recordings/`, `*.gguf`, `ggml-*.bin`, `*.wav`, `secrets.dat`, `ffmpeg.exe`, `ffprobe.exe`, `config.json`, `prompts.json`, `watchlist.json`, `archive.txt`, `error.log`, `docs/`, `tests/`, `stt_checkpoints/`, `audio_tmp/`, `data/webview/` or a non-empty `Output/`; **positive** bundle check for `_portaudiowpatch*.pyd` under `_internal/`.
+- Clean-room extraction prepared at `D:\WingAI\Cleanroom\YTTranscript\YTTranscript.exe` for manual hardware QA (initial tree: portable artifacts only, no `data/`, no `bin/whisper/`, no `secrets.dat`).
+
 ## v1.8.2 - 2026-12-12 (Release candidate)
 
 Minor release: **Phase B — Local Offline `whisper.cpp` STT** (ADR 0012, Slice B1;

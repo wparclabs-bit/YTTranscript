@@ -115,7 +115,7 @@ MEDIA_STAGE_PREFIXES = (
 class UiBridge:
     """JS-facing API object passed to ``webview.create_window(js_api=...)``."""
 
-    VERSION = "1.8.2"
+    VERSION = "1.9.0"
 
     def __init__(
         self,
@@ -510,12 +510,17 @@ class UiBridge:
         manifest = data.pop("manifest", None)
         if not isinstance(manifest, dict):
             manifest = {}
-        devices = manifest.get("devices")
-        if not isinstance(devices, dict):
-            devices = {}
+        manifest_devices = manifest.get("devices")
+        if not isinstance(manifest_devices, dict):
+            manifest_devices = {}
+        # Prefer runtime devices (present during testing, where the manifest
+        # is absent/stale); fall back to manifest devices per track.
+        snapshot_devices = data.get("devices")
+        if not isinstance(snapshot_devices, dict):
+            snapshot_devices = {}
         data["devices"] = {
-            "mic": devices.get("mic"),
-            "system": devices.get("system"),
+            "mic": snapshot_devices.get("mic") or manifest_devices.get("mic"),
+            "system": snapshot_devices.get("system") or manifest_devices.get("system"),
         }
         data["warnings"] = self._recorder_warnings(data, manifest)
         data["manifest_status"] = manifest.get("status")
@@ -532,16 +537,26 @@ class UiBridge:
     def _compact_recorder_state(
         self, snapshot: dict[str, Any], manifest: dict[str, Any]
     ) -> dict[str, Any]:
-        devices = manifest.get("devices")
-        if not isinstance(devices, dict):
-            devices = {}
+        manifest_devices = manifest.get("devices")
+        if not isinstance(manifest_devices, dict):
+            manifest_devices = {}
+        # Prefer the controller's runtime devices (the actually resolved
+        # devices, present during testing/recording/paused); fall back to
+        # the manifest devices (e.g. after stop) per track.
+        snapshot_devices = snapshot.get("devices")
+        if not isinstance(snapshot_devices, dict):
+            snapshot_devices = {}
+        devices = {
+            "mic": snapshot_devices.get("mic") or manifest_devices.get("mic"),
+            "system": snapshot_devices.get("system") or manifest_devices.get("system"),
+        }
         return {
             "state": snapshot.get("state"),
             "session_id": snapshot.get("session_id"),
             "mode": snapshot.get("mode"),
             "active_duration_sec": snapshot.get("active_duration_sec", 0.0),
             "levels": snapshot.get("levels") or {"mic": None, "system": None},
-            "devices": {"mic": devices.get("mic"), "system": devices.get("system")},
+            "devices": devices,
             "tracks": snapshot.get("tracks") or {},
             "mic_silent_warning": bool(snapshot.get("mic_silent_warning")),
             "disk_warning": bool(snapshot.get("disk_warning")),
@@ -2914,12 +2929,12 @@ class UiBridge:
     def start_audio_test(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         data = payload if isinstance(payload, dict) else {}
         try:
-            duration = float(data.get("duration_sec") or 2.0)
+            duration = float(data.get("duration_sec") or 10.0)
         except (TypeError, ValueError):
-            duration = 2.0
+            duration = 10.0
         try:
             self.recorder.start_audio_test(
-                max(0.1, min(10.0, duration)),
+                max(1.0, min(30.0, duration)),
                 mode=str(data.get("mode") or "dual"),
                 mic_device_index=self._device_index(data.get("mic_device_index")),
                 loopback_device_index=self._device_index(

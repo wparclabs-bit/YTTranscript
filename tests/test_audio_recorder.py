@@ -144,6 +144,57 @@ class FakeBackend:
         stream.callback(raw, frames)
 
 
+class CachingDefaultBackend(FakeBackend):
+    """Models PortAudio: the default output is cached at ``Pa_Initialize``.
+
+    ``start()`` snapshots ``physical_default_out`` (the current Windows
+    output); ``enumerate_devices()`` keeps returning that cached value until
+    ``terminate()`` + a fresh ``start()`` create a new backend instance.
+    """
+
+    def __init__(self, devices, physical_default_out):
+        super().__init__(
+            devices, default_input_index=20, default_output_index=physical_default_out)
+        self.physical_default_out = physical_default_out
+        self.cached_default_out = None
+        self.start_calls = 0
+        self.terminate_calls = 0
+        self.instance_count = 0
+        self.fail_starts = False
+
+    def start(self) -> None:
+        self.start_calls += 1
+        self._record("start")
+        if self.fail_starts:
+            raise RuntimeError("Pa_Initialize failed (fake)")
+        self.instance_count += 1
+        self.cached_default_out = self.physical_default_out
+        self.terminated = False
+
+    def terminate(self) -> None:
+        self.terminate_calls += 1
+        self._record("terminate")
+        self.cached_default_out = None
+        self.terminated = True
+
+    def enumerate_devices(self):
+        self._record("enumerate_devices")
+        if self.cached_default_out is None:
+            raise RecorderError("audio backend is not started")
+        return list(self._devices), self._default_in, self.cached_default_out
+
+
+def caching_devices():
+    """Speakers (22) and FxSound (25) loopback twins of outputs 3 and 4."""
+    return [
+        AudioDevice(20, "Mic (test)", "Windows WASAPI", 1, 0, 8000, False),
+        AudioDevice(3, "Speakers (Realtek(R) Audio)", "MME", 0, 2, 8000, False),
+        AudioDevice(4, "FxSound Speakers (FxSound Audio Enhancer)", "MME", 0, 2, 8000, False),
+        AudioDevice(22, "Speakers (Realtek(R) Audio) [Loopback]", "Windows WASAPI", 1, 0, 8000, True),
+        AudioDevice(25, "FxSound Speakers (FxSound Audio Enhancer) [Loopback]", "Windows WASAPI", 1, 0, 8000, True),
+    ]
+
+
 def wasapi_devices():
     return [
         AudioDevice(1, "Microphone (Anker PowerConf C200)", "MME", 2, 0, 44100, False),
@@ -222,6 +273,92 @@ class DeviceSelectionTests(RecorderTestCase):
         self.assertTrue(listing["loopbacks"][1]["is_default"])
         self.assertEqual(listing["mics"][0]["sample_rate"], 48000)
 
+    def test_default_loopback_matches_mme_truncated_default_name(self):
+        # Real-machine shape: PortAudio's default output is the MME device
+        # whose name is truncated to 31 chars, while the WASAPI loopback twin
+        # carries the full name. Auto must still find the FxSound twin (25),
+        # not fall back to the first (silent) loopback (22).
+        devices = [
+            AudioDevice(1, "Microphone (Anker PowerConf C20", "MME", 2, 0, 44100, False),
+            AudioDevice(4, "FxSound Speakers (FxSound Audio", "MME", 0, 2, 44100, False),
+            AudioDevice(21, "Headset (Soundcore Flare S+)", "Windows WASAPI", 1, 0, 16000, False),
+            AudioDevice(20, "Microphone (Anker PowerConf C200)", "Windows WASAPI", 2, 0, 48000, False),
+            AudioDevice(22, "Headphone (Realtek(R) Audio) [Loopback]", "Windows WASAPI", 6, 0, 48000, True),
+            AudioDevice(25, "FxSound Speakers (FxSound Audio Enhancer) [Loopback]", "Windows WASAPI", 2, 0, 44100, True),
+        ]
+        backend = FakeBackend(devices, default_input_index=1, default_output_index=4)
+        controller = self.make_controller(backend)
+        listing = controller.list_audio_devices()
+        self.assertEqual(listing["default_loopback_index"], 25)
+
+    def test_default_mic_matches_mme_truncated_default_name(self):
+        # Same 31-char MME truncation on the input side: the WASAPI twin is
+        # the Anker mic (20) even though another WASAPI mic is listed first.
+        devices = [
+            AudioDevice(1, "Microphone (Anker PowerConf C20", "MME", 2, 0, 44100, False),
+            AudioDevice(4, "FxSound Speakers (FxSound Audio", "MME", 0, 2, 44100, False),
+            AudioDevice(21, "Headset (Soundcore Flare S+)", "Windows WASAPI", 1, 0, 16000, False),
+            AudioDevice(20, "Microphone (Anker PowerConf C200)", "Windows WASAPI", 2, 0, 48000, False),
+            AudioDevice(22, "Headphone (Realtek(R) Audio) [Loopback]", "Windows WASAPI", 6, 0, 48000, True),
+            AudioDevice(25, "FxSound Speakers (FxSound Audio Enhancer) [Loopback]", "Windows WASAPI", 2, 0, 44100, True),
+        ]
+        backend = FakeBackend(devices, default_input_index=1, default_output_index=4)
+        controller = self.make_controller(backend)
+        listing = controller.list_audio_devices()
+        self.assertEqual(listing["default_mic_index"], 20)
+
+    def test_pyaudio_backend_enumerate_prefers_wasapi_references(self):
+        # The production backend must report the WASAPI references directly
+        # (get_default_wasapi_device / get_default_wasapi_loopback), not the
+        # MME defaults whose names are truncated.
+        # PortAudio indices are contiguous 0..N-1.
+        infos = [
+            {"index": 0, "name": "Microphone (Anker PowerConf C20", "hostApi": 0,
+             "maxInputChannels": 2, "maxOutputChannels": 0, "defaultSampleRate": 44100.0,
+             "isLoopbackDevice": False},
+            {"index": 1, "name": "FxSound Speakers (FxSound Audio", "hostApi": 0,
+             "maxInputChannels": 0, "maxOutputChannels": 2, "defaultSampleRate": 44100.0,
+             "isLoopbackDevice": False},
+            {"index": 2, "name": "Microphone (Anker PowerConf C200)", "hostApi": 2,
+             "maxInputChannels": 2, "maxOutputChannels": 0, "defaultSampleRate": 48000.0,
+             "isLoopbackDevice": False},
+            {"index": 3, "name": "Headphone (Realtek(R) Audio) [Loopback]", "hostApi": 2,
+             "maxInputChannels": 6, "maxOutputChannels": 0, "defaultSampleRate": 48000.0,
+             "isLoopbackDevice": True},
+            {"index": 4, "name": "FxSound Speakers (FxSound Audio Enhancer) [Loopback]", "hostApi": 2,
+             "maxInputChannels": 2, "maxOutputChannels": 0, "defaultSampleRate": 44100.0,
+             "isLoopbackDevice": True},
+        ]
+        hosts = {0: "MME", 2: "Windows WASAPI"}
+
+        class _StubPA:
+            def get_device_count(self):
+                return len(infos)
+
+            def get_device_info_by_index(self, index):
+                return next(info for info in infos if info["index"] == index)
+
+            def get_host_api_info_by_index(self, index):
+                return {"name": hosts[index]}
+
+            def get_default_input_device_info(self):
+                return {"index": 0}
+
+            def get_default_output_device_info(self):
+                return {"index": 1}
+
+            def get_default_wasapi_device(self):
+                return {"index": 2}
+
+            def get_default_wasapi_loopback(self):
+                return {"index": 4}
+
+        backend = audio_recorder.PyAudioWPatchBackend()
+        backend._pa = _StubPA()
+        _devices, default_in, default_out = backend.enumerate_devices()
+        self.assertEqual(default_in, 2)
+        self.assertEqual(default_out, 4)
+
     def test_backend_unavailable_is_graceful(self):
         backend = FakeBackend([], start_error=ImportError("no pyaudiowpatch"))
         controller = self.make_controller(backend)
@@ -242,6 +379,92 @@ class DeviceSelectionTests(RecorderTestCase):
         idents = {ident for _method, ident in backend.calls}
         self.assertEqual(len(idents), 1, backend.calls)
         self.assertNotIn(threading.get_ident(), idents)
+
+
+class IdleReinitTests(RecorderTestCase):
+    """A2: idle reinit of PyAudio() so Auto follows the Windows output."""
+
+    def test_list_devices_reinits_when_idle_and_picks_up_new_default_output(self):
+        backend = CachingDefaultBackend(caching_devices(), physical_default_out=4)
+        controller = self.make_controller(backend)
+        first = controller.list_audio_devices()
+        self.assertTrue(first["available"], first)
+        self.assertEqual(first["default_loopback_index"], 25)  # FxSound twin
+        starts_after_first = backend.start_calls
+        instances_after_first = backend.instance_count
+        backend.physical_default_out = 3  # user switches Windows output to Speakers
+        second = controller.list_audio_devices()
+        self.assertEqual(second["default_loopback_index"], 22)  # Speakers twin
+        self.assertGreater(backend.start_calls, starts_after_first)
+        self.assertGreater(backend.instance_count, instances_after_first)
+
+    def test_auto_start_and_test_use_latest_default_concrete_index_wins(self):
+        backend = CachingDefaultBackend(caching_devices(), physical_default_out=4)
+        controller = self.make_controller(backend)
+        # Pin the cached default by starting the worker while FxSound is active.
+        self.assertEqual(controller.list_audio_devices()["default_loopback_index"], 25)
+        backend.physical_default_out = 3
+        manifest = controller.start_recording(
+            mode="dual", mic_device_index=20, loopback_device_index=None)
+        self.assertEqual(manifest["devices"]["system"]["index"], 22)
+        controller.stop_recording()
+        backend.physical_default_out = 4
+        test_status = controller.start_audio_test(
+            1.0, mode="dual", mic_device_index=20, loopback_device_index=None)
+        self.assertEqual(test_status["tracks"]["system"]["device_index"], 25)
+        controller.stop_audio_test()
+        # A concrete index is used as-is even when the default moved away.
+        backend.physical_default_out = 3
+        concrete = controller.start_recording(
+            mode="dual", mic_device_index=20, loopback_device_index=25)
+        self.assertEqual(concrete["devices"]["system"]["index"], 25)
+        controller.stop_recording()
+
+    def test_no_reinit_while_recording_or_paused(self):
+        backend = CachingDefaultBackend(caching_devices(), physical_default_out=4)
+        controller = self.make_controller(backend)
+        manifest = controller.start_recording(
+            mode="dual", mic_device_index=20, loopback_device_index=None)
+        session_id = manifest["session_id"]
+        starts = backend.start_calls
+        instances = backend.instance_count
+        controller.list_audio_devices()
+        self.assertEqual(backend.start_calls, starts)
+        self.assertEqual(backend.instance_count, instances)
+        self.assertEqual(controller.get_status()["state"], "recording")
+        self.assertEqual(controller.get_status()["session_id"], session_id)
+        controller.pause_recording()
+        starts = backend.start_calls
+        instances = backend.instance_count
+        controller.list_audio_devices()
+        self.assertEqual(backend.start_calls, starts)
+        self.assertEqual(backend.instance_count, instances)
+        self.assertEqual(controller.get_status()["state"], "paused")
+        self.assertEqual(controller.get_status()["session_id"], session_id)
+        controller.resume_recording()
+        self.assertEqual(controller.get_status()["state"], "recording")
+        finished = controller.stop_recording()
+        self.assertEqual(finished["session_id"], session_id)
+
+    def test_failed_reinit_reports_unavailable_then_recovers(self):
+        backend = CachingDefaultBackend(caching_devices(), physical_default_out=4)
+        controller = self.make_controller(backend)
+        self.assertTrue(controller.list_audio_devices()["available"])
+        backend.fail_starts = True
+        failed = controller.list_audio_devices()
+        self.assertFalse(failed["available"])
+        self.assertIn("Pa_Initialize failed (fake)", failed["error"] or "")
+        self.assertTrue(controller.get_status()["worker_alive"])
+        with self.assertRaises(RecorderError):
+            controller.start_recording(
+                mode="dual", mic_device_index=20, loopback_device_index=None)
+        self.assertTrue(controller.get_status()["worker_alive"])
+        backend.fail_starts = False
+        recovered = controller.list_audio_devices()
+        self.assertTrue(recovered["available"], recovered)
+        self.assertIsNone(recovered["error"])
+        self.assertEqual(recovered["default_loopback_index"], 25)
+        self.assertTrue(controller.get_status()["backend_available"])
 
 
 class CaptureTests(RecorderTestCase):
@@ -294,6 +517,24 @@ class CaptureTests(RecorderTestCase):
         self.assertEqual(len(sys_samples), 24000)      # padded to the 3 s timeline
         self.assertTrue(all(s == 0 for s in sys_samples[:16000]))  # 2 s stall padded silent
         self.assertTrue(all(s == 9000 for s in sys_samples[16000:]))
+
+    def test_normal_quiet_level_is_still_has_signal(self):
+        # A normal meeting level (~-34 dBFS RMS, peak ~0.07 = 2294 int16) must
+        # count as real signal: the silence floor is peak 0.01 / 327 int16.
+        self.assertLess(audio_recorder.SILENCE_PEAK_THRESHOLD, 0.07)
+        self.assertLess(audio_recorder.SILENCE_PEAK_INT16, 2294)
+        backend = FakeBackend(small_devices(), 20, 21)
+        controller = self.make_controller(backend)
+        controller.start_recording(mode="dual")
+        self.clock.advance(1.0)
+        backend.emit(25, pcm_constant(2294, 8000))   # system ~ peak 0.07
+        backend.emit(20, pcm_constant(2294, 8000))
+        manifest = controller.stop_recording()
+        system = manifest["segments"][0]["system"]
+        self.assertTrue(system["has_signal"], system)
+        self.assertAlmostEqual(system["peak"], 2294 / 32768.0, places=5)
+        mic = manifest["segments"][0]["mic"]
+        self.assertTrue(mic["has_signal"], mic)
 
     def test_fully_silent_loopback_is_valid_wav_without_signal(self):
         backend = FakeBackend(small_devices(), 20, 21)
@@ -534,6 +775,44 @@ class CaptureTests(RecorderTestCase):
         self.assertTrue(wait_until(lambda: controller.get_status()["state"] == "idle"))
         self.assertEqual(controller.list_sessions(), [])
         self.assertTrue(self.levels)
+
+    def test_audio_test_accepts_ten_seconds_default_and_clamps_to_thirty(self):
+        backend = FakeBackend(small_devices(), 20, 21)
+        controller = self.make_controller(backend)
+
+        def run_and_observe(**kwargs):
+            controller.start_audio_test(mode="mic_only", mic_device_index=20, **kwargs)
+            self.assertEqual(controller.get_status()["state"], "testing")
+
+        # Explicit 10s (the UI's Test Audio (10s)) must not time out early.
+        run_and_observe(duration_sec=10.0)
+        self.clock.advance(9.0)
+        backend.emit(20, pcm_constant(9000, 8000))
+        self.assertTrue(wait_until(lambda: len(self.levels) > 0))
+        self.assertEqual(controller.get_status()["state"], "testing")
+        self.clock.advance(1.5)
+        backend.emit(20, pcm_constant(9000, 8000))
+        self.assertTrue(wait_until(lambda: controller.get_status()["state"] == "idle"))
+
+        # Omitted duration defaults to 10s.
+        run_and_observe()
+        self.clock.advance(9.0)
+        backend.emit(20, pcm_constant(9000, 8000))
+        self.assertTrue(wait_until(lambda: len(self.levels) > 1))
+        self.assertEqual(controller.get_status()["state"], "testing")
+        self.clock.advance(1.5)
+        backend.emit(20, pcm_constant(9000, 8000))
+        self.assertTrue(wait_until(lambda: controller.get_status()["state"] == "idle"))
+
+        # Durations above 30s are clamped to 30s.
+        run_and_observe(duration_sec=45.0)
+        self.clock.advance(29.0)
+        backend.emit(20, pcm_constant(9000, 8000))
+        self.assertTrue(wait_until(lambda: len(self.levels) > 2))
+        self.assertEqual(controller.get_status()["state"], "testing")
+        self.clock.advance(1.5)
+        backend.emit(20, pcm_constant(9000, 8000))
+        self.assertTrue(wait_until(lambda: controller.get_status()["state"] == "idle"))
 
     def test_shutdown_finalizes_recording_without_hang(self):
         backend = FakeBackend(small_devices(), 20, 21)

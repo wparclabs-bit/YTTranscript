@@ -170,6 +170,17 @@ def select_default_mic(
             twin = next((d for d in wasapi_inputs if d.name == default_device.name), None)
             if twin is not None:
                 return twin
+            # MME device names are truncated to 31 chars ("Microphone (Anker
+            # PowerConf C20" for "...C200)"), so exact matching misses the
+            # WASAPI twin: allow prefix matching in both directions.
+            prefix_twin = next(
+                (d for d in wasapi_inputs
+                 if d.name.startswith(default_device.name)
+                 or d.name.startswith(default_device.name[:24])),
+                None,
+            )
+            if prefix_twin is not None:
+                return prefix_twin
         return wasapi_inputs[0]
     return next((d for d in inputs if d.index == default_input_index), inputs[0])
 
@@ -182,17 +193,27 @@ def select_default_loopback(
         return None
     default_device = next((d for d in devices if d.index == default_output_index), None)
     if default_device is not None:
+        # The production backend reports the WASAPI loopback index itself as
+        # the default (get_default_wasapi_loopback()): that is already exact.
+        if default_device.is_loopback:
+            return default_device
         base = _loopback_base_name(default_device.name)
         twin = next((d for d in loopbacks if _loopback_base_name(d.name) == base), None)
         if twin is not None:
             return twin
-        if _is_wasapi(default_device):
-            prefix_twin = next(
-                (d for d in loopbacks if _loopback_base_name(d.name).startswith(base[:24])),
-                None,
-            )
-            if prefix_twin is not None:
-                return prefix_twin
+        # MME default-output names are truncated to 31 chars (e.g. "FxSound
+        # Speakers (FxSound Audio" vs the full "...Enhancer)"), and the MME
+        # default is the common case — prefix matching must not be gated on
+        # the default device being WASAPI, or Auto silently falls back to
+        # loopbacks[0] (often a silent endpoint).
+        prefix_twin = next(
+            (d for d in loopbacks
+             if _loopback_base_name(d.name).startswith(base)
+             or _loopback_base_name(d.name).startswith(base[:24])),
+            None,
+        )
+        if prefix_twin is not None:
+            return prefix_twin
     return loopbacks[0]
 
 
@@ -551,6 +572,9 @@ class PyAudioWPatchBackend:
         import pyaudiowpatch as pyaudio
 
         self._pyaudio = pyaudio
+        # Never leave a half-initialised handle behind: if PyAudio() raises,
+        # _pa stays None so enumerate/open report "not started" cleanly.
+        self._pa = None
         self._pa = pyaudio.PyAudio()
 
     def enumerate_devices(self) -> tuple[list[AudioDevice], int | None, int | None]:
@@ -582,11 +606,39 @@ class PyAudioWPatchBackend:
             except Exception:
                 return None
 
-        return (
-            devices,
-            _default("get_default_input_device_info"),
-            _default("get_default_output_device_info"),
-        )
+        def _wasapi_default(method: str, *, loopback: bool) -> int | None:
+            # Exact WASAPI references: get_default_wasapi_device() is the
+            # default WASAPI input, get_default_wasapi_loopback() the
+            # loopback twin of the default WASAPI output. The generic
+            # get_default_*_device_info() values point at MME devices with
+            # 31-char truncated names, which broke twin matching (Auto picked
+            # a silent first loopback). Only accept indices that resolve to
+            # a plausible device in this enumeration.
+            fn = getattr(self._pa, method, None)
+            if not callable(fn):
+                return None
+            try:
+                idx = int(fn()["index"])
+            except Exception:
+                return None
+            device = next((d for d in devices if d.index == idx), None)
+            if device is None:
+                return None
+            if loopback:
+                return idx if device.is_loopback else None
+            if device.is_loopback or device.max_input_channels <= 0:
+                return None
+            return idx
+
+        default_in = _wasapi_default("get_default_wasapi_device", loopback=False)
+        if default_in is None:
+            default_in = _default("get_default_input_device_info")
+        # May be the loopback device's own index; select_default_loopback
+        # treats that as an exact reference.
+        default_out = _wasapi_default("get_default_wasapi_loopback", loopback=True)
+        if default_out is None:
+            default_out = _default("get_default_output_device_info")
+        return (devices, default_in, default_out)
 
     def open_stream(self, device_index, channels, rate, format_name, callback):
         if self._pa is None:
@@ -614,14 +666,19 @@ class PyAudioWPatchBackend:
         return handle
 
     def terminate(self) -> None:
-        for handle in self._handles:
-            handle.close()
-        self._handles.clear()
-        if self._pa is not None:
+        # Idempotent: safe when _pa is already None or handles are closed.
+        for handle in list(self._handles):
             try:
-                self._pa.terminate()
+                handle.close()
             except Exception:
                 pass
+        self._handles.clear()
+        try:
+            if self._pa is not None:
+                self._pa.terminate()
+        except Exception:
+            pass
+        finally:
             self._pa = None
 
 
@@ -725,6 +782,7 @@ class RecorderController:
             "mode": None,
             "active_duration_sec": 0.0,
             "levels": {"mic": None, "system": None},
+            "devices": {"mic": None, "system": None},
             "mic_silent_warning": False,
             "disk_warning": False,
             "disk_free_bytes": None,
@@ -756,12 +814,19 @@ class RecorderController:
             }
             for key, track in self._tracks.items()
         }
+        # Runtime device refs (actual resolved devices, incl. during testing
+        # where there is no manifest yet) — bridge/UI display these.
+        devices = {
+            TRACK_MIC: self._tracks[TRACK_MIC].to_dict() if TRACK_MIC in self._tracks else None,
+            TRACK_SYSTEM: self._tracks[TRACK_SYSTEM].to_dict() if TRACK_SYSTEM in self._tracks else None,
+        }
         snapshot = {
             "state": self._state,
             "session_id": self._session_id,
             "mode": self._mode if self._session_id or self._state == "testing" else None,
             "active_duration_sec": round(self._active_elapsed, 3),
             "levels": levels,
+            "devices": devices,
             "mic_silent_warning": bool(self._mic_silent_warning),
             "disk_warning": bool(self._disk_warning),
             "disk_free_bytes": self._disk_free,
@@ -825,7 +890,7 @@ class RecorderController:
 
     def start_audio_test(
         self,
-        duration_sec: float = 2.0,
+        duration_sec: float = 10.0,
         *,
         mode: str = "dual",
         mic_device_index: int | None = None,
@@ -968,6 +1033,41 @@ class RecorderController:
         return 0.0
 
     # -- device/track plumbing (worker only) ----------------------------------
+
+    def _refresh_backend_if_idle(self) -> None:
+        """Re-initialise PortAudio while idle so Auto sees the current output.
+
+        PortAudio caches the default output device at ``Pa_Initialize()``;
+        switching Headset <-> Speakers/FxSound is invisible to a long-lived
+        ``PyAudio()`` instance. Terminating and starting a fresh instance
+        (new ``PyAudio()``) refreshes that cache. Worker-thread only.
+
+        No-op unless the recorder is idle/stopped/error with no open runtime
+        stream handle: recording, paused and testing keep their stored
+        runtime devices untouched (resume never re-resolves defaults).
+        """
+        if self._state not in ("idle", "stopped", "error"):
+            return
+        if any(runtime.handle is not None for runtime in self._tracks.values()):
+            return
+        was_available = bool(self._backend_available)
+        try:
+            self._backend.terminate()
+            self._backend.start()
+        except Exception as exc:  # noqa: BLE001 - reported via snapshot, not raised
+            self._backend_available = False
+            self._backend_error = f"{type(exc).__name__}: {exc}"
+            # Never leave a half-initialised backend behind.
+            try:
+                self._backend.terminate()
+            except Exception:
+                pass
+            self._publish_snapshot()
+            return
+        self._backend_available = True
+        self._backend_error = None
+        if not was_available:
+            self._publish_snapshot()
 
     def _enumerate(self):
         if not self._backend_available:
@@ -1205,6 +1305,7 @@ class RecorderController:
     # -- commands (worker thread) --------------------------------------------
 
     def _cmd_list_devices(self) -> dict[str, Any]:
+        self._refresh_backend_if_idle()
         if not self._backend_available:
             return {
                 "available": False, "error": self._backend_error,
@@ -1239,6 +1340,7 @@ class RecorderController:
         }
 
     def _cmd_start(self, mode, mic_index, loopback_index) -> dict[str, Any]:
+        self._refresh_backend_if_idle()
         if self._state not in ("idle", "stopped", "error"):
             raise RecorderError(f"cannot start recording while {self._state}")
         mode = str(mode or "dual")
@@ -1380,6 +1482,7 @@ class RecorderController:
         return manifest
 
     def _cmd_test_start(self, duration_sec, mode, mic_index, loopback_index) -> dict[str, Any]:
+        self._refresh_backend_if_idle()
         if self._state not in ("idle", "stopped", "error"):
             raise RecorderError(f"cannot start audio test while {self._state}")
         if not self._backend_available:
@@ -1408,7 +1511,8 @@ class RecorderController:
             raise RecorderError(str(exc)) from exc
         self._mode = mode
         self._session_id = None
-        self._test_duration = max(0.1, float(duration_sec))
+        # Audio tests run 1-30s (UI default 10s); never clamp 10s down.
+        self._test_duration = max(1.0, min(30.0, float(duration_sec)))
         self._state = "testing"
         self._last_tick = self._monotonic()
         self._last_level_emit = 0.0

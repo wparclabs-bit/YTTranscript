@@ -1,4 +1,4 @@
-# AGENTS.md — YTTranscript (v1.8.2 release candidate)
+# AGENTS.md — YTTranscript (v1.9.0)
 
 Portable Windows 11 YouTube transcript + AI summary desktop app. This file is the first thing an agent should read; [`ROADMAP.md`](ROADMAP.md) is the canonical forward plan.
 
@@ -8,9 +8,9 @@ Portable Windows 11 YouTube transcript + AI summary desktop app. This file is th
 - **Entry point:** `src/main.py` → `web_app.run(argv)` in `src/web_app.py`.
 - **Bridge:** `src/ui_bridge.py` exposes the JS API via `window.pywebview.api`; the native window is kept private as `_window`.
 - **Serving:** PyWebView's built-in local HTTP server (`http_server=True`) serves the bundled `frontend/dist`; keep this path unless you re-verify frozen mode.
-- **Backend modules:** `config_manager`, `ytdlp_engine`, `audio_engine`, `stt_engine`, `whisper_local`, `meeting_intake`, `caption_parser`, `exporters`, `summarizer`, `ai_providers`, `secret_vault`, `pdf_exporter`, `orchestration`, `library_index`, `prompt_manager`, `updater`, `error_log`, `secret_safety`, `obsidian_exporter`, `notion_exporter`, `watchlist_manager`.
+- **Backend modules:** `config_manager`, `ytdlp_engine`, `audio_engine`, `stt_engine`, `whisper_local`, `meeting_intake`, `audio_recorder`, `meeting_recorder_pipeline`, `caption_parser`, `exporters`, `summarizer`, `ai_providers`, `secret_vault`, `pdf_exporter`, `orchestration`, `library_index`, `prompt_manager`, `updater`, `error_log`, `secret_safety`, `obsidian_exporter`, `notion_exporter`, `watchlist_manager`.
 - **Diagram engine (v1.4.0):** `diagram_skills`, `diagram_dispatcher`, `mermaid_to_flowchart`, `editorial_svg`, `flowchart_spec`, `flowchart_render`, and `diagram_family_{flow,hierarchy,structural,interaction,schema,quant}`.
-- **Artifacts:** v1.8.2 is a release candidate on `feat/phase-b1-local-whisper` (Phase B Slice B1 local offline whisper.cpp STT, ADR 0012; portable ZIP built for clean-room smoke, merge/tag pending; Slice B2 NVIDIA NIM Riva gRPC is Deferred). v1.8.1 is the latest published release on `main` (merge `eafdd46`, annotated tag `v1.8.1`, 2026-12-12); v1.8.0 is the previous release (annotated tag `v1.8.0`, 2026-12-12); v1.7.0 is the previous release (merge `3eb5f7e`, annotated tag `v1.7.0`); `v1.6.0`/`v1.5.1`/`v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` are immutable.
+- **Artifacts:** v1.9.0 is on `feat/phase-c-live-recorder` (Phase C Live Meeting Audio Recorder, ADR 0013; portable ZIP built for clean-room hardware QA at `D:\WingAI\Cleanroom\YTTranscript\YTTranscript.exe`). v1.8.2 is the previous released version on `main` (annotated tag `v1.8.2`, merge `acbaadf`, 2026-12-12); v1.8.1 and v1.8.0 were released earlier (annotated tags); v1.7.0 is an older release (merge `3eb5f7e`, annotated tag `v1.7.0`); `v1.6.0`/`v1.5.1`/`v1.5.0`/`v1.4.0`/`v1.3.2`/`v1.3.1`/`v1.3.0`/`v1.2.1`/`v1.2`/`v1.1` are immutable.
 - **Full module map and data flow:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## 2. Removed legacy code
@@ -27,6 +27,7 @@ Portable Windows 11 YouTube transcript + AI summary desktop app. This file is th
 - **Frozen asset resolution:** `app_root()` is the executable's folder; bundled static assets resolve from `sys._MEIPASS` (PyInstaller), with `_internal/frontend/dist` as the frozen fallback.
 - **Secret safety:** never print, log, emit, or persist `ai_api_key`/bearer tokens/Notion tokens/STT keys in `error.log`, `job_state`, `log` events, the console, or test fixtures. STT keys live only in the DPAPI vault under `stt:<provider>`; payloads expose status + 4-char hint + `reused_from_ai`, never plaintext. `data/config.json` and `data/prompts.json` stay out of Git.
 - **Single-job lock:** one `JobController` lock shared by downloads, summaries, PDF export, meta-summary, transcription, sync and `yt-dlp` updates. Never run them concurrently.
+- **Live recorder (Phase C):** recordings are local user state under `data/recordings/` (gitignored, never packaged); the `RecorderController` is independent of `JobController`, so a global cancel never stops a live recording. No capture stream opens while idle; transcription is always an explicit action after Stop; `numpy` stays in the PyInstaller `excludes` and PyAudioWPatch is the only Phase C runtime dependency. Never delete a recording unless the user opted in and the job fully succeeded.
 - **Anti-429 protection:** process videos sequentially; hard cap 10 new videos per run; skip archived IDs; pass `--sleep-requests 1.5 --sleep-subtitles 5`; randomized 45–75 s inter-video cooldown; native/original captions only (manual first, then original automatic); on HTTP 429 pause the queue and notify — never tight-loop retry.
 - **Zero heavy dependencies:** Node.js and Deno are never required at runtime. `ffmpeg.exe` is an **optional on-demand audio sidecar** (ADR 0011): never bundled in release ZIPs, installed by the user into `bin/`, and only used for meeting/local-media preprocessing. Thumbnails are fetched over HTTP; `.webp` (Shorts) converts to `.jpg` with Pillow. Node/npm is dev/build tooling only.
 - **Windows process rules:** network/subprocess work off the UI thread; `creationflags=subprocess.CREATE_NO_WINDOW` for `yt-dlp`; UTF-8 on all file and pipe I/O; sanitize `\ / : * ? " < > |` and stay under `MAX_PATH` (260 chars).
@@ -54,7 +55,7 @@ py -3.12 src/web_app.py --dev-url http://localhost:5173
 # Live smoke (real bridge, React probe)
 py -3.12 src/web_app.py --smoke 3.5
 
-# Compile + full backend suite (v1.5.0 baseline: 384 tests)
+# Compile + full backend suite (v1.9.0 baseline: 837 tests)
 py -3.12 -c "import glob, py_compile; [py_compile.compile(f, doraise=True) for f in glob.glob('src/*.py')]"
 py -3.12 -m unittest discover -s tests -p "test*.py"
 
@@ -74,12 +75,12 @@ py -3.12 scripts/package_portable.py
 ## 5. Documentation map
 
 - [`docs/HANDOFF.md`](docs/HANDOFF.md) — the v1.5.0 session handoff, consumed by the release and kept as a record. For a new session start from `docs/PROGRESS.md` and `ROADMAP.md`.
-- [`ROADMAP.md`](ROADMAP.md) — **canonical** forward plan: released v1.8.0, the v1.7.0 baseline, the deferred backlog and the mandatory release chain. `docs/ROADMAP.md` is a historical pointer.
+- [`ROADMAP.md`](ROADMAP.md) — **canonical** forward plan: released v1.8.2, v1.9.0, the deferred backlog and the mandatory release chain. `docs/ROADMAP.md` is a historical pointer.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — shipped module map, data flow, render seam, PDF pipeline, bridge surface.
 - `docs/PROGRESS.md` — authoritative stage history + "Resume here"; update at the end of every stage and on interruption.
-- `docs/adr/` — 12 decision records; `0007` (Flowchart JSON engine), `0008` (18-skill suite + vector-native PDF), `0011` (v1.8 Audio & Meeting Engine), and `0012` (Phase B local whisper.cpp; NIM gRPC Deferred) cover the diagram and audio engines.
+- `docs/adr/` — 13 decision records; `0007` (Flowchart JSON engine), `0008` (18-skill suite + vector-native PDF), `0011` (v1.8 Audio & Meeting Engine), `0012` (Phase B local whisper.cpp; NIM gRPC Deferred), and `0013` (Phase C live WASAPI recorder + dual-track pipeline) cover the diagram and audio engines.
 - [`docs/V1_8_IMPLEMENTATION_PLAN.md`](docs/V1_8_IMPLEMENTATION_PLAN.md) — v1.8.0 Phase A Stages 1–4 (all `[DONE]`; v1.8.0 released 2026-12-12).
-- [`docs/MANUAL_QA_CHECKLIST.md`](docs/MANUAL_QA_CHECKLIST.md) — perpetual pre-release manual regression checklist (core v1.7.0 baseline + Audio & Meeting QA-1…QA-5 + clean-room portable smoke).
+- [`docs/MANUAL_QA_CHECKLIST.md`](docs/MANUAL_QA_CHECKLIST.md) — perpetual pre-release manual regression checklist (core v1.7.0 baseline + Audio & Meeting QA-1…QA-5 + Live Recorder QA-6 + clean-room portable smoke).
 - `docs/plans/editorial-flowchart-engine.md` — working handoff for the diagram engine (v1.3 M1 → v1.4.0).
 - `docs/V1_2_UI_INVENTORY.md` — zero-feature-loss contract for the Studio.
 - `docs/IMPLEMENTATION_DECISIONS.md` — locked decisions.
@@ -89,7 +90,7 @@ py -3.12 scripts/package_portable.py
 
 ## 6. Workflow
 
-1. Branch from `main` (`feat/v1.5-...`); never commit directly to a released tag.
+1. Branch from `main` (`feat/phase-c-...`); never commit directly to a released tag.
 2. Follow strict TDD (`red → green → refactor`), one stage per commit, verify `py_compile`, imports, tests, and frontend checks.
 3. Keep the invariants in §3; update `docs/PROGRESS.md` with a "Resume here" line and keep `ROADMAP.md` current.
 4. Before tagging, run the **mandatory release chain**: `npm run build` → PyInstaller (`YTTranscript.spec`) → `scripts/package_portable.py` → clean-room frozen `.exe` smoke (`--smoke 4.5 --smoke-out`) with exit `0`, `mode:"real"`, `ready:true`, the release `version`, `errors:[]`, portable `data/webview/`, and no `error.log`, then record the ZIP byte size and SHA-256 in `CHANGELOG.md`.
@@ -97,4 +98,4 @@ py -3.12 scripts/package_portable.py
 
 ## 7. Next tasks
 
-See [`ROADMAP.md`](ROADMAP.md). **v1.8.2 is a release candidate** on `feat/phase-b1-local-whisper`: Phase B Slice B1 local offline `whisper.cpp` STT (pinned `b5907` sidecar, GGML model manager, keyless pipeline, setup panel + live readiness). Slice B2 (NVIDIA NIM Riva gRPC, #6) is **Deferred** (ADR 0012 §7). Verification: **752/752** backend + **29/29** frontend state tests, typecheck/build PASS, portable ZIP built/audited for clean-room smoke, live isolated E2E PASS. v1.8.1 remains the latest published release. **Next: manual clean-room smoke, then merge/tag only with explicit approval; Phase C (WASAPI live recorder, #7) is the next milestone.** Do not move the released tags.
+See [`ROADMAP.md`](ROADMAP.md). **v1.9.0** is on `feat/phase-c-live-recorder`: Phase C Live Meeting Audio Recorder (ADR 0013, issue #7) — dual-track WASAPI capture, crash-safe sessions, dual-track STT (`You` / `Remote` / `Remote 1..N`), the Live Recorder UI and persistent REC pill. Verification: **849/849** backend + **52/52** frontend state tests, typecheck/build PASS, portable ZIP built/audited for clean-room hardware QA. **Next: manual clean-room hardware QA (mic/headset/speaker/FxSound matrix), then merge/tag only with explicit approval. Phase B Slice B2 (NVIDIA NIM Riva gRPC, #6) remains Deferred; Phase C Slice C2 hardware QA is manual.** Do not move the released tags.

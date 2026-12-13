@@ -1,4 +1,4 @@
-# HANDOFF — session checkpoints (v1.4.0 → v1.8.2)
+# HANDOFF — session checkpoints (v1.4.0 → v1.9.0)
 
 > **Consumed 2026-12-07:** v1.5.0 shipped (merge `24d6e08`, annotated tag `v1.5.0`). This document is
 > kept as the record of that session's plan; the "current state" block and the mission below are
@@ -7,7 +7,43 @@
 
 ---
 
-## v1.8.2 checkpoint — RELEASE CANDIDATE (2026-12-12, current)
+## v1.9.0 checkpoint — 2026-12-13 (current)
+
+- **Release state:** prepared on `feat/phase-c-live-recorder`
+  (HEAD `458fc8a` + uncommitted version-bump/docs/build working tree). Not
+  merged, tagged, or pushed; v1.8.2 remains the previous released version on
+  `main` (tag `v1.8.2`, merge `acbaadf`).
+- **Scope:** Phase C (issue #7, ADR 0013) — dual-track Windows WASAPI live
+  recorder (`PyAudioWPatch`, zero runtime deps, `numpy` excluded), COM worker
+  isolation, native multi-channel capture, wall-clock silence padding,
+  crash-safe 60 s segments + manifest/WAV recovery, pause/resume, disk guard,
+  mic-silence detection, graceful close; post-recording dual-track STT
+  (`You` / `Remote` / `Remote 1..N`, silent-track skip, pure-Python no-ffmpeg
+  fallback, chronological merge to `Output/_Meetings/` with `meeting_mom`,
+  opt-in delete-after-success); Live Recorder UI (privacy banner, dual meters,
+  recovery banner, handoff) and the persistent REC/PAUSED pill.
+- **Version:** `1.9.0` in `src/updater.py`, `src/ui_bridge.py`,
+  `src/whisper_local.py` (user-agent), `frontend/package.json` +
+  `package-lock.json`, `frontend/src/lib/mockBridge.ts`,
+  `scripts/package_portable.py`, version-asserting tests, and active docs.
+- **Gates:** `py_compile` OK; **849/849** backend; `npm test` **52/52**;
+  `npm run typecheck` + `npm run build` PASS; PyInstaller +
+  `scripts/package_portable.py` PASS.
+- **Portable artifact:** `dist/YTTranscript-v1.9.0-Portable-win64.zip` —
+  **77,384,914 bytes** (73.80 MiB), 288
+  entries, `testzip()` clean, SHA-256 `d96b228e8596076be408918fd9ee66e94ed6ef332062fdcccc4a8860faf32305`; positive
+  `_portaudiowpatch*.pyd` bundle check and zero `numpy`/Whisper/user state.
+- **Clean-room:** extracted at
+  `D:\WingAI\Cleanroom\YTTranscript\YTTranscript.exe` for
+  manual hardware QA (initial tree has no `data/`, no `bin/whisper/`, no
+  `secrets.dat`); hardware QA itself still pending.
+- **Next:** manual clean-room hardware QA (mic/headset/speaker/FxSound matrix)
+  → merge/tag only with explicit approval → Phase C release. Phase B Slice B2
+  (NVIDIA NIM Riva gRPC) remains Deferred (ADR 0012 §7).
+
+---
+
+## v1.8.2 checkpoint — RELEASED (2026-12-12; historical)
 
 - **Release state:** release candidate on `feat/phase-b1-local-whisper`
   (HEAD `6c14ff4` + uncommitted docs/version/build working tree). Not merged,

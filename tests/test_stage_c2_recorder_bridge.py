@@ -353,6 +353,39 @@ class RecordingLifecycleTests(RecorderBridgeTestCase):
         self.assertEqual(sessions["data"]["sessions"], [])
         self.assertTrue(bridge.get_recorder_status()["ok"])
 
+    def test_audio_test_duration_above_ten_seconds_is_not_clamped_to_ten(self):
+        bridge = self.make_bridge()
+        started = bridge.start_audio_test(
+            {"duration_sec": 20.0, "mode": "mic_only", "mic_device_index": 20})
+        self.assertTrue(started["ok"], started)
+        self.assertEqual(started["data"]["state"], "testing")
+        self.clock.advance(15.0)
+        self.backend.emit(20, pcm_constant(12000, 800))
+        time.sleep(0.3)
+        self.assertEqual(
+            bridge.get_recorder_status()["data"]["state"], "testing",
+            "a 20s test must still be running at 15s (not clamped to 10s)")
+        self.clock.advance(5.5)
+        self.backend.emit(20, pcm_constant(12000, 800))
+        self.assertTrue(wait_until(
+            lambda: bridge.get_recorder_status()["data"]["state"] == "idle"))
+        bridge.stop_audio_test()
+
+    def test_audio_test_status_reports_resolved_system_device(self):
+        bridge = self.make_bridge()
+        started = bridge.start_audio_test({
+            "duration_sec": 5.0,
+            "mode": "system_only",
+            "loopback_device_index": None,
+        })
+        self.assertTrue(started["ok"], started)
+        system = started["data"]["devices"]["system"]
+        self.assertIsNotNone(system, started["data"])
+        self.assertEqual(system["index"], 25)
+        self.assertEqual(system["name"], "Out (test) [Loopback]")
+        stopped = bridge.stop_audio_test()
+        self.assertTrue(stopped["ok"], stopped)
+
     def test_cancel_active_job_never_stops_a_live_recording(self):
         bridge = self.make_bridge()
         status = self.start(bridge, mode="dual")

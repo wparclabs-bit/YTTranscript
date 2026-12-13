@@ -9,6 +9,8 @@ import type {
 
 /** dBFS floor for the visual meters (silence .. 0 dBFS). */
 export const RECORDER_LEVEL_FLOOR_DB = -60;
+/** Meter bar scale floor: below this the bar reads 0%. */
+export const RECORDER_METER_FLOOR_DB = -56;
 /** Peak at/above this normalized value shows the clip warning. */
 export const RECORDER_CLIP_PEAK = 0.98;
 /** Peak at/above this value counts as real signal (mirrors the backend). */
@@ -50,6 +52,13 @@ export function captureModeInfo(mode: CaptureMode | null | undefined): CaptureMo
 
 export function captureModeLabel(mode: CaptureMode | null | undefined): string {
   return captureModeInfo(mode).label;
+}
+
+/** Short, unambiguous mode label — never treats a non-dual mode as "Mic only". */
+export function captureModeShortLabel(mode: CaptureMode | null | undefined): string {
+  if (mode === "system_only") return "System audio only";
+  if (mode === "mic_only") return "Mic only";
+  return "Dual track";
 }
 
 export function sessionModeLabel(mode: CaptureMode | null | undefined): string {
@@ -99,6 +108,22 @@ export function levelPercent(
   return Math.max(0, Math.min(100, Math.round(percent)));
 }
 
+/**
+ * dBFS bar fill for both level meters: -56..0 dBFS → 0..100%.
+ * Silent/non-finite values and anything at/below the floor read 0%.
+ * -34 dBFS ≈ 39%, -19 dBFS ≈ 66%, -6 dBFS ≈ 89%.
+ */
+export function levelMeterPercent(level: TrackLevel | null | undefined): number {
+  if (!level) return 0;
+  const peak = Number(level.peak);
+  const db = Number(level.dbfs);
+  if (!Number.isFinite(peak) || peak <= 0) return 0;
+  if (!Number.isFinite(db) || db <= RECORDER_METER_FLOOR_DB) return 0;
+  const percent =
+    ((db - RECORDER_METER_FLOOR_DB) / (0 - RECORDER_METER_FLOOR_DB)) * 100;
+  return Math.max(0, Math.min(100, Math.round(percent)));
+}
+
 /** Normalized peak (0..1) as a 0..100 marker position. */
 export function levelPeakPercent(level: TrackLevel | null | undefined): number {
   if (!level) return 0;
@@ -142,9 +167,37 @@ export function defaultDeviceSelection(
 ): { mic: number | null; loopback: number | null } {
   if (!devices) return { mic: null, loopback: null };
   return {
+    // The mic seeds to its concrete default; the loopback stays null (Auto),
+    // meaning "follow the active Windows output when recording starts".
     mic: devices.default_mic_index ?? devices.mics[0]?.index ?? null,
-    loopback: devices.default_loopback_index ?? devices.loopbacks[0]?.index ?? null,
+    loopback: null,
   };
+}
+
+/**
+ * Selection to keep after a device refresh: Auto (null) stays Auto, a concrete
+ * selection still present in the refreshed list is kept, and a concrete
+ * selection that disappeared (or an empty loopback list) falls back to Auto.
+ */
+/** Audio-test length sent by the Live Recorder "Test Audio" button. */
+export const AUDIO_TEST_DURATION_SEC = 10;
+
+/** Display label for the system device actually tapped while live. */
+export function resolvedSystemDeviceLabel(
+  isAuto: boolean,
+  name: string | null | undefined,
+): string {
+  if (name) return isAuto ? `Auto → ${name}` : name;
+  return isAuto ? "Auto (Active Windows Output)" : "System loopback";
+}
+
+export function resolveLoopbackOnRefresh(
+  current: number | null,
+  devices: AudioDevicesResponse | null | undefined,
+): number | null {
+  if (current === null) return null;
+  if (!devices || devices.loopbacks.length === 0) return null;
+  return devices.loopbacks.some((device) => device.index === current) ? current : null;
 }
 
 export type StartValidation = { canStart: boolean; reason: string | null };
@@ -213,10 +266,12 @@ export function validateStartRecording({
   ) {
     return { canStart: false, reason: "Select a microphone for this mode." };
   }
+  // Null loopback is Auto: valid whenever at least one loopback exists
+  // (checked above); the backend resolves the active Windows output at start.
   if (
     (mode === "dual" || mode === "system_only") &&
-    (loopbackDeviceIndex === null ||
-      !wanted.loopbacks.some((device) => device.index === loopbackDeviceIndex))
+    loopbackDeviceIndex !== null &&
+    !wanted.loopbacks.some((device) => device.index === loopbackDeviceIndex)
   ) {
     return { canStart: false, reason: "Select a system audio loopback for this mode." };
   }

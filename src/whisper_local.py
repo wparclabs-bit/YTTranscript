@@ -43,7 +43,7 @@ BIN_WHISPER_DIR = BIN_DIR / "whisper"
 MODELS_DIR = DATA_DIR / "models" / "whisper"
 MANIFEST_NAME = ".installed.json"
 CLI_NAME = "whisper-cli.exe"
-USER_AGENT = "YTTranscript/1.8.2 (whisper-local; +https://github.com/wparclabs-bit/YTTranscript)"
+USER_AGENT = "YTTranscript/1.9.0 (whisper-local; +https://github.com/wparclabs-bit/YTTranscript)"
 DOWNLOAD_TIMEOUT = (10, 120)
 
 _CREATE_NO_WINDOW = (

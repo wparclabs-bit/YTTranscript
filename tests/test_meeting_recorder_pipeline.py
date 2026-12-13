@@ -315,6 +315,28 @@ class StitchTests(PipelineTestCase):
         self.assertEqual(stt.calls[0]["path"].name, "mic_prepared.mp3")
 
 
+class SilenceThresholdTests(PipelineTestCase):
+    def test_quiet_normal_level_is_ready_and_transcribed(self):
+        # -34 dBFS RMS with ~0.07 peak (2294 int16) is a normal speaking level;
+        # the silence floor is peak 0.01 / 327 int16, far below it.
+        self.assertLess(audio_recorder.SILENCE_PEAK_THRESHOLD, 0.07)
+        self.assertLess(audio_recorder.SILENCE_PEAK_INT16, 2294)
+        _session_dir, manifest = self.make_session(
+            mic=[[2294, -1500, 900]], system=[[2294, -1500, 900]], mode="dual")
+        plan = pipeline.plan_tracks(manifest)
+        for track in ("mic", "system"):
+            self.assertEqual(plan[track]["status"], "ready", plan[track])
+            self.assertTrue(plan[track]["entries"][0]["has_signal"])
+        stt = FakeStt({
+            "mic": [transcript_segment(0.0, 0.1, "Speaker 1", "Quiet local")],
+            "system": [transcript_segment(0.0, 0.1, "Speaker 1", "Quiet remote")],
+        })
+        result = self.run_pipeline(stt, title="Quiet Sync", auto_summarize=False)
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual([call["track"] for call in stt.calls], ["mic", "system"])
+        self.assertEqual(result.tracks["system"]["status"], "transcribed")
+
+
 class DualTrackMappingTests(PipelineTestCase):
     def test_cloud_diarization_maps_you_and_numbered_remote_speakers(self):
         _session_dir, manifest = self.make_session(

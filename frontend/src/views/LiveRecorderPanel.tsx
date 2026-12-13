@@ -38,22 +38,26 @@ import {
 } from "../components/ui";
 import { firstMissingReason, readinessItems } from "./settingsWhisperLocal";
 import {
+  AUDIO_TEST_DURATION_SEC,
   CAPTURE_MODES,
   applyRecorderLevel,
   captureModeLabel,
+  captureModeShortLabel,
   defaultDeviceSelection,
   devicesForMode,
   formatRecorderDuration,
   formatRecorderSize,
   formatSessionStarted,
   isRecorderActiveState,
-  levelPercent,
+  levelMeterPercent,
   levelPeakPercent,
   levelSignal,
   mergeRecordingSessions,
   partitionRecordingSessions,
   recorderPrimaryAction,
   recorderStatusFromEvent,
+  resolveLoopbackOnRefresh,
+  resolvedSystemDeviceLabel,
   selectSessionId,
   sessionModeLabel,
   sessionSignalBadges,
@@ -138,7 +142,7 @@ function LevelMeter({
   level: TrackLevel | null;
   tone: "mic" | "system";
 }) {
-  const percent = levelPercent(level);
+  const percent = levelMeterPercent(level);
   const peak = levelPeakPercent(level);
   const signal = levelSignal(level);
   return (
@@ -160,8 +164,8 @@ function LevelMeter({
         className="relative mt-1.5 h-2 overflow-hidden rounded-full bg-input"
       >
         <div
-          className={`h-full origin-left rounded-full transition-transform duration-100 ease-out ${
-            tone === "mic" ? "bg-accent" : "bg-accent/60"
+          className={`h-full w-full origin-left rounded-full transition-transform duration-100 ease-out ${
+            tone === "mic" ? "bg-accent" : "bg-accent/75"
           }`}
           style={{ transform: `scaleX(${percent / 100})` }}
         />
@@ -266,7 +270,9 @@ export function LiveRecorderPanel({
     setDevices(result.data);
     const defaults = defaultDeviceSelection(result.data);
     setMicIndex((current) => current ?? defaults.mic);
-    setLoopbackIndex((current) => current ?? defaults.loopback);
+    // Loopback stays Auto (null) unless the user picked a concrete device
+    // that is still present after this refresh.
+    setLoopbackIndex((current) => resolveLoopbackOnRefresh(current, result.data));
   }, [bridge, onToast]);
 
   useEffect(() => {
@@ -327,12 +333,12 @@ export function LiveRecorderPanel({
     }
     if (
       (mode === "dual" || mode === "system_only") &&
-      (loopbackIndex === null ||
-        !wanted.loopbacks.some((device) => device.index === loopbackIndex))
+      loopbackIndex !== null &&
+      !wanted.loopbacks.some((device) => device.index === loopbackIndex)
     ) {
-      setLoopbackIndex(
-        devices.default_loopback_index ?? wanted.loopbacks[0]?.index ?? null,
-      );
+      // A concrete pick vanished from the list: fall back to Auto (null),
+      // never silently seed a different concrete device.
+      setLoopbackIndex(resolveLoopbackOnRefresh(loopbackIndex, devices));
     }
   }, [devices, mode, micIndex, loopbackIndex]);
 
@@ -520,7 +526,7 @@ export function LiveRecorderPanel({
     setBusy(true);
     const result = await bridge.start_audio_test({
       mode,
-      duration_sec: 3,
+      duration_sec: AUDIO_TEST_DURATION_SEC,
       mic_device_index: micIndex,
       loopback_device_index: loopbackIndex,
     });
@@ -639,6 +645,16 @@ export function LiveRecorderPanel({
 
   const modeDevices = devicesForMode(devices, status.mode ?? mode);
   const liveMode = status.mode ?? mode;
+  // Caption source: the concrete pick, or (in Auto) the current default
+  // loopback for display only — Auto itself still sends null to the backend.
+  const loopbackDisplayDevice =
+    loopbackIndex === null
+      ? (available.loopbacks.find(
+          (device) => device.index === devices?.default_loopback_index,
+        ) ??
+        available.loopbacks.find((device) => device.is_default) ??
+        available.loopbacks[0])
+      : available.loopbacks.find((device) => device.index === loopbackIndex);
 
   return (
     <div className="space-y-4">
@@ -747,18 +763,28 @@ export function LiveRecorderPanel({
               </div>
               <div className="mt-2 max-w-[560px] truncate text-[12px] text-muted">
                 {status.state === "testing"
-                  ? "Testing devices — nothing is written to disk."
+                  ? `Testing ${captureModeShortLabel(liveMode)} — nothing is written to disk.`
                   : `Session ${status.session_id ?? "—"} · ${
                       status.manifest_status ?? status.state
                     }`}
               </div>
               <div className="mt-1 max-w-[560px] truncate text-[11.5px] text-muted">
-                {modeDevices.mics.find((device) => device.index === status.devices.mic?.index)
-                  ?.name ?? status.devices.mic?.name ?? "Mic only"}
-                {liveMode !== "mic_only" ? " · " : ""}
+                {liveMode !== "system_only" ? (
+                  <>
+                    {modeDevices.mics.find(
+                      (device) => device.index === status.devices.mic?.index,
+                    )?.name ??
+                      status.devices.mic?.name ??
+                      "No microphone"}
+                    {liveMode !== "mic_only" ? " · " : ""}
+                  </>
+                ) : null}
                 {liveMode !== "mic_only"
-                  ? status.devices.system?.name ?? "System loopback"
-                  : ""}
+                  ? resolvedSystemDeviceLabel(
+                      loopbackIndex === null,
+                      status.devices.system?.name,
+                    )
+                  : null}
               </div>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -945,27 +971,38 @@ export function LiveRecorderPanel({
             {mode !== "mic_only" ? (
               <Field label="System audio (loopback)">
                 <select
-                  className={inputClass}
-                  value={loopbackIndex ?? ""}
-                  onChange={(event) => setLoopbackIndex(Number(event.target.value))}
+                  className={`${inputClass} w-full min-w-0`}
+                  value={loopbackIndex ?? "auto"}
+                  onChange={(event) =>
+                    setLoopbackIndex(
+                      event.target.value === "auto"
+                        ? null
+                        : Number(event.target.value),
+                    )
+                  }
                   disabled={busy || !available.loopbacks.length}
                 >
+                  <option value="auto">Auto (Active Windows Output)</option>
                   {available.loopbacks.length === 0 ? (
                     <option value="">No loopback found</option>
                   ) : null}
                   {available.loopbacks.map((device) => (
                     <option key={device.index} value={device.index}>
-                      {device.name}
+                      {device.is_default ||
+                      device.index === devices?.default_loopback_index
+                        ? `${device.name} (Active Windows Output)`
+                        : device.name}
                     </option>
                   ))}
                 </select>
+                <span className="mt-1 block text-[11px] leading-snug text-muted">
+                  Auto follows your current Windows output (speakers, headphones, or
+                  FxSound) when you start. If System stays silent, match the Windows
+                  output — or pick a specific device.
+                </span>
                 <span className="mt-1 block font-mono text-[10.5px] text-muted">
-                  {available.loopbacks.find((device) => device.index === loopbackIndex)
-                    ?.sample_rate ?? "—"}{" "}
-                  Hz ·{" "}
-                  {available.loopbacks.find((device) => device.index === loopbackIndex)
-                    ?.channels ?? "—"}{" "}
-                  ch
+                  {loopbackDisplayDevice?.sample_rate ?? "—"} Hz ·{" "}
+                  {loopbackDisplayDevice?.channels ?? "—"} ch
                 </span>
               </Field>
             ) : null}
@@ -978,10 +1015,11 @@ export function LiveRecorderPanel({
               onClick={() => void startTest()}
               disabled={busy || !startCheck.canStart}
             >
-              Test Audio (3s)
+              Test Audio ({AUDIO_TEST_DURATION_SEC}s)
             </Button>
             <span className="text-[11.5px] leading-snug text-muted">
-              Opens the selected devices for three seconds; nothing is saved.
+              Opens the selected devices for ten seconds (Stop Test ends it anytime);
+              nothing is saved.
             </span>
           </div>
 
@@ -1173,7 +1211,7 @@ export function LiveRecorderPanel({
           )}
         </section>
 
-        <section className="rounded-xl border border-subtle bg-surface p-5">
+        <section className="min-w-0 rounded-xl border border-subtle bg-surface p-5">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h3 className="text-[13px] font-semibold text-ink">
@@ -1256,8 +1294,8 @@ export function LiveRecorderPanel({
                     disabled={transcribing}
                   />
                 </Field>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Local speaker label">
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                  <Field label="Local speaker label" className="min-w-0">
                     <input
                       className={inputClass}
                       value={localSpeaker}
@@ -1266,9 +1304,9 @@ export function LiveRecorderPanel({
                       disabled={transcribing}
                     />
                   </Field>
-                  <Field label="Summary preset">
+                  <Field label="Summary preset" className="min-w-0">
                     <select
-                      className={inputClass}
+                      className={`${inputClass} w-full min-w-0`}
                       value={presetId}
                       onChange={(event) => setPresetId(event.target.value)}
                       disabled={transcribing || !autoSummarize}

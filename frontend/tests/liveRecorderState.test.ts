@@ -2,16 +2,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  AUDIO_TEST_DURATION_SEC,
   CAPTURE_MODES,
   RECORDER_LEVEL_FLOOR_DB,
   applyRecorderLevel,
   captureModeLabel,
+  captureModeShortLabel,
   defaultDeviceSelection,
   devicesForMode,
   formatRecorderDuration,
   formatRecorderSize,
   formatSessionStarted,
   levelDbfs,
+  levelMeterPercent,
   levelPeakPercent,
   levelPercent,
   levelSignal,
@@ -20,6 +23,8 @@ import {
   recorderPillInfo,
   recorderPrimaryAction,
   recorderStatusFromEvent,
+  resolveLoopbackOnRefresh,
+  resolvedSystemDeviceLabel,
   selectSessionId,
   sessionModeLabel,
   sessionStatusBadge,
@@ -161,7 +166,8 @@ test("capture mode labels and per-mode device filters", () => {
   assert.equal(devicesForMode(devices, "dual").loopbacks.length, 1);
   assert.equal(devicesForMode(devices, "mic_only").loopbacks.length, 0);
   assert.equal(devicesForMode(devices, "system_only").mics.length, 0);
-  assert.deepEqual(defaultDeviceSelection(devices), { mic: 20, loopback: 25 });
+  // Loopback defaults to Auto (null); only the mic is seeded to a concrete default.
+  assert.deepEqual(defaultDeviceSelection(devices), { mic: 20, loopback: null });
   assert.deepEqual(defaultDeviceSelection(null), { mic: null, loopback: null });
 });
 
@@ -199,6 +205,104 @@ test("start recording CTA requires the devices for the selected mode", () => {
     validateStartRecording({ ...base, micDeviceIndex: 99 }).canStart,
     false,
   );
+});
+
+test("Auto loopback (null) is valid for dual and system_only when loopbacks exist", () => {
+  const base = {
+    status: makeStatus(),
+    devices: makeDevices(),
+    activeJob: null,
+    micDeviceIndex: 20,
+    loopbackDeviceIndex: null,
+  };
+  // dual + null, loopbacks present -> valid (Auto resolves on the backend).
+  assert.deepEqual(validateStartRecording({ ...base, mode: "dual" }), {
+    canStart: true,
+    reason: null,
+  });
+  // dual + null, no loopbacks -> still invalid.
+  assert.equal(
+    validateStartRecording({ ...base, mode: "dual", devices: makeDevices({ loopbacks: [] }) })
+      .canStart,
+    false,
+  );
+  // system_only + null -> valid; mic_only + null -> valid (loopback ignored).
+  assert.equal(validateStartRecording({ ...base, mode: "system_only" }).canStart, true);
+  assert.equal(validateStartRecording({ ...base, mode: "mic_only" }).canStart, true);
+  // Backend unavailable still blocks Auto.
+  assert.equal(
+    validateStartRecording({
+      ...base,
+      mode: "dual",
+      devices: makeDevices({ available: false, error: "WASAPI unavailable" }),
+    }).canStart,
+    false,
+  );
+  // Concrete unknown loopback index still fails in dual and system_only.
+  assert.equal(
+    validateStartRecording({ ...base, mode: "dual", loopbackDeviceIndex: 999 }).canStart,
+    false,
+  );
+  assert.equal(
+    validateStartRecording({ ...base, mode: "system_only", loopbackDeviceIndex: 999 })
+      .canStart,
+    false,
+  );
+});
+
+test("resolveLoopbackOnRefresh keeps Auto and still-present concrete selections", () => {
+  const devices = makeDevices();
+  // 1. Current null (Auto) stays null.
+  assert.equal(resolveLoopbackOnRefresh(null, devices), null);
+  // 2. Concrete selection still present in the refreshed list is kept.
+  assert.equal(resolveLoopbackOnRefresh(25, devices), 25);
+  // 3. Concrete selection gone/unplugged falls back to Auto.
+  assert.equal(resolveLoopbackOnRefresh(22, devices), null);
+  assert.equal(resolveLoopbackOnRefresh(999, devices), null);
+  // 4. Empty loopback list -> null.
+  assert.equal(resolveLoopbackOnRefresh(25, makeDevices({ loopbacks: [] })), null);
+  assert.equal(resolveLoopbackOnRefresh(null, makeDevices({ loopbacks: [] })), null);
+});
+
+test("levelMeterPercent maps dBFS onto a readable -56..0 bar", () => {
+  // Silence and unusable values collapse to 0%.
+  assert.equal(levelMeterPercent(null), 0);
+  assert.equal(levelMeterPercent({ rms: 0, peak: 0, dbfs: -60 }), 0);
+  assert.equal(levelMeterPercent({ rms: 0, peak: 0, dbfs: Number.NEGATIVE_INFINITY }), 0);
+  assert.equal(levelMeterPercent({ rms: 0, peak: 0, dbfs: Number.NaN }), 0);
+  assert.equal(levelMeterPercent({ rms: 0, peak: 0, dbfs: -56 }), 0);
+  // A normal speaking level stays clearly visible.
+  const quiet = levelMeterPercent({ rms: 0.02, peak: 0.07, dbfs: -34 });
+  assert.ok(quiet >= 35 && quiet <= 45, `-34 dBFS -> ${quiet}%`);
+  const mid = levelMeterPercent({ rms: 0.11, peak: 0.2, dbfs: -19 });
+  assert.ok(mid >= 60 && mid <= 72, `-19 dBFS -> ${mid}%`);
+  const loud = levelMeterPercent({ rms: 0.5, peak: 0.6, dbfs: -6 });
+  assert.ok(loud >= 85 && loud <= 95, `-6 dBFS -> ${loud}%`);
+  assert.equal(levelMeterPercent({ rms: 1, peak: 1, dbfs: 0 }), 100);
+});
+
+test("captureModeShortLabel names all three modes without a dual fallback", () => {
+  assert.equal(captureModeShortLabel("dual"), "Dual track");
+  assert.equal(captureModeShortLabel("mic_only"), "Mic only");
+  assert.equal(captureModeShortLabel("system_only"), "System audio only");
+  assert.equal(captureModeShortLabel(null), "Dual track");
+});
+
+test("audio test duration is locked to 10 seconds", () => {
+  assert.equal(AUDIO_TEST_DURATION_SEC, 10);
+});
+
+test("resolved system device label shows Auto → actual device name", () => {
+  assert.equal(
+    resolvedSystemDeviceLabel(true, "FxSound Speakers [Loopback]"),
+    "Auto → FxSound Speakers [Loopback]",
+  );
+  assert.equal(
+    resolvedSystemDeviceLabel(false, "FxSound Speakers [Loopback]"),
+    "FxSound Speakers [Loopback]",
+  );
+  assert.equal(resolvedSystemDeviceLabel(true, null), "Auto (Active Windows Output)");
+  assert.equal(resolvedSystemDeviceLabel(false, null), "System loopback");
 });
 
 test("start recording CTA blocks active sessions and media jobs only", () => {

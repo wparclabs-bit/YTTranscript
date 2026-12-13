@@ -1,10 +1,10 @@
-# YTTranscript v1.8 — Portable YouTube Transcript & AI Summary Studio
+# YTTranscript v1.9 — Portable YouTube Transcript & AI Summary Studio
 
 A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with optional PDF and HTML exports. **v1.8.0 Phase A (released 2026-12-12)** adds on-demand `ffmpeg.exe`, four cloud **speech-to-text** providers, a **YouTube no-caption fallback**, **meeting / local-media intake** to `Output/_Meetings/` and `Output/_LocalMedia/`, and the built-in **Minutes of Meeting (MoM)** preset. v1.5 adds the **Editorial HTML Reader** (one self-contained, offline `.html` per summary with inline vector diagrams, a collapsible TOC, copy buttons and a light/dark toggle), **one-call batch diagram rendering** in the Studio, a unified Export menu with a `.md` + `.html` + `.pdf` bundle, and the five v1.4.0 diagram polish fixes. v1.4 completed the **Editorial Diagram Suite**: 18 diagram skills across six families, rendered as deterministic offline vector SVG in the Studio and as vector-native PDFs (0 raster images, selectable text), while the saved `.md` stays portable Mermaid. The dedicated Editorial Flowchart preset keeps its validated `yt-flowchart-json` path and zero-plugin Obsidian hybrid `.md`. The PyWebView + React Studio (warm editorial Dark/Light themes) and the portable backend are unchanged. Everything stays inside one folder you can copy, move, or share.
 
-> **Release status - v1.8.2 release candidate.** Phase B Slice B1 on top of v1.8.1: local offline `whisper.cpp` speech-to-text (pinned `b5907` sidecar in `bin/whisper/`, five-model GGML manager in `data/models/whisper/`, 100% keyless execution, sequential setup panel + live readiness in **Settings → Transcription & Archive** and **Meetings & Media**; ADR 0012). Slice B2 (NVIDIA NIM Riva gRPC) is Deferred for this release. The app version is `1.8.2`; the portable ZIP is built for the clean-room smoke test, and merge/tag approval remains pending. **v1.8.1 is the latest published release on `main`** (annotated tag `v1.8.1`); v1.8.0 was the previous release (annotated tag `v1.8.0`); v1.7.0 was shipped earlier (merge `3eb5f7e`, tag `v1.7.0`); v1.6.0 shipped earlier (merge `b1a15d3`, tag `v1.6.0`); v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1 and v1.3.0 shipped earlier; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
+> **Release status - v1.9.0.** Phase C (ADR 0013, issue #7) on top of the released v1.8.2: a dual-track Windows WASAPI **Live Meeting Recorder** (`PyAudioWPatch`, zero runtime dependencies, `numpy` still excluded) with COM thread isolation, native multi-channel capture and wall-clock silence padding; crash-safe 60-second segments in `data/recordings/` with atomic manifests and WAV recovery; pause/resume, disk guards and mic-silence detection; a dual-track STT pipeline (`You` / `Remote` / `Remote 1..N`) with silent-track skipping, pure-Python no-ffmpeg fallback and the `meeting_mom` output; plus the Live Recorder tab, dual level meters, crash-recovery banner and persistent REC/PAUSED pill. The app version is `1.9.0`; the portable ZIP is built and audited for clean-room hardware QA. **v1.8.2 is the previous released version on `main`** (annotated tag `v1.8.2`, merge `acbaadf`); v1.8.1 and v1.8.0 shipped earlier; v1.7.0, v1.6.0, v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1 and v1.3.0 shipped earlier; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
-> **Roadmap:** the deferred backlog is in [`ROADMAP.md`](ROADMAP.md). The shipped module map and data flow are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); decisions are in [`docs/adr/`](docs/adr/) (0010 covers the v1.7.0 workflow suite; 0009 covers multi-provider + DPAPI vault).
+> **Roadmap:** the deferred backlog is in [`ROADMAP.md`](ROADMAP.md). The shipped module map and data flow are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); decisions are in [`docs/adr/`](docs/adr/) (0010 covers the v1.7.0 workflow suite; 0009 covers multi-provider + DPAPI vault; 0012 local whisper.cpp; 0013 the Phase C live recorder).
 
 ### v1.3 highlights
 
@@ -12,6 +12,13 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 - **Document Studio upgrades:** live theme-synced SVG cards, **Fit / 100%** zoom, **Copy JSON**, **Export SVG**, and self-contained **Export HTML** alongside the existing PDF export.
 - **Direct vector PDF:** SVG → PDF without rasterization, automatic A4 Portrait/Landscape sizing, one page per diagram (≈200 KB for a 9-node diagram, text selectable).
 - **Obsidian without plugins:** each summary is one hybrid `.md` with a deterministic Mermaid preview above a collapsed `yt-flowchart-json` source; the Studio shows only the live vector viewer.
+
+### v1.9.0 Phase C highlights (2026-12-13)
+
+- **Dual-track live capture:** the Live Recorder tab records the microphone and the Windows system output (WASAPI loopback) on independent tracks, with native device channels/rates, a dedicated COM worker thread and wall-clock silence padding so an idle loopback never stalls the timeline. System audio defaults to **Auto (Active Windows Output)**, so switching speakers/headphones/FxSound is followed without restarting the app.
+- **Crash-safe sessions:** 60-second per-track WAV segments under `data/recordings/`, atomic `manifest.json`, pause/resume (streams released while paused), WAV header repair + orphan adoption after a crash, disk guards (<2 GB warn / <250 MB auto-stop), mic-silence detection and a bounded graceful finalize on window close.
+- **Explicit dual-track transcription:** microphone becomes `You`, loopback becomes `Remote` / `Remote 1..N` (cloud diarization or offline `whisper_local`), silent tracks are skipped, and the merged chronological transcript lands in `Output/_Meetings/` with the `meeting_mom` preset. Without ffmpeg a pure-Python WAV concat/downmix path is used up to the 18 MB passthrough limit; deleting the local recording is opt-in and only after full success.
+- **Live Recorder UI:** Import File / Live Recorder tabs in Meetings & Media, a local-only privacy banner, device pickers + Refresh, 10-second Test Audio, dual level meters (~7 Hz), a large timer, contextual warnings, a crash-recovery banner with 2-step discard, and the post-recording handoff form. A persistent **REC/PAUSED** pill in the sidebar jumps to the recorder from any page.
 
 ### v1.8.0 Phase A highlights (released 2026-12-12)
 
@@ -67,7 +74,7 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 
 ## 1. Quick start
 
-1. Extract **`YTTranscript-v1.8.2-Portable-win64.zip`** anywhere (local disk or USB drive).
+1. Extract **`YTTranscript-v1.9.0-Portable-win64.zip`** anywhere (local disk or USB drive).
 2. Use the folder containing `_internal\`, `bin\`, `data\`, `Output\`, `assets\`, and `README.md`. Do **not** run the `.exe` from a `build\` folder — that is a PyInstaller intermediate and will fail with `python312.dll` errors.
 3. Double-click **`YTTranscript.exe`**. On first launch, `data/config.json`, `data/prompts.json`, and `data/archive.txt` are created from safe defaults; `data/webview/` holds the portable WebView2 profile. No API key is ever shipped.
 4. Windows SmartScreen may warn about an unsigned portable executable: **More info → Run anyway**.
@@ -138,6 +145,15 @@ Rail → **Meetings & Media** turns a local recording into the same Library docu
 - Set the title (auto-filled), an optional participant list in Meeting mode, the summary preset (defaults to **Minutes of Meeting (MoM)**) and **Auto-Summarize**.
 - The pre-flight strip shows the active STT provider, its key status and the audio-engine status, with one-click links to Settings → **Transcription** / **Engine**.
 - **Transcribe & Summarize** (or **Transcribe Only**) streams through the Live Pipeline: extract audio → transcribe chunk *N* / *M* → save transcript → summarize → export. The transcript is written before the summary, so a failed summary never costs the transcript and you can re-summarize in Document Studio later.
+
+### Live Recorder (v1.9.0 Phase C)
+
+The **Live Recorder** tab captures a meeting directly from this PC:
+
+- Choose **Dual Track**, **Mic Only** or **System Audio Only**, pick the WASAPI microphone and/or the loopback twin of the default output, and optionally run a 3-second **Test Audio**. No stream opens until you press Record or Test.
+- While recording, the privacy strip states *nothing is uploaded until you click Transcribe*; the timer, segment count and two level meters update in real time, and the topbar pill marks **REC** or **PAUSED** from every page.
+- **Pause** releases the hardware streams; **Stop** only finalizes the files. A crash-recovery banner offers **Recover** or **Discard** for interrupted sessions.
+- Select a finished session, set the title/participants/local speaker and preset, then **Transcribe & Generate MoM**. The microphone is labelled `You`, the loopback `Remote`/`Remote 1..N`, and the result lands in `Output/_Meetings/` like any other meeting. **Delete local recording after successful transcription** is opt-in (default off) and never runs after a partial or cancelled job.
 
 When a YouTube video has **no caption track**, the download worker uses the same STT provider automatically (toggle in Settings → Transcription). Public videos are sent as a Gemini URL with zero download; other cases download audio only and chunk it. Videos with captions keep the existing fast path, and a missing STT key skips the video with an actionable warning instead of failing the batch.
 
@@ -228,11 +244,11 @@ py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec
 py -3.12 scripts/package_portable.py
 ```
 
-The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.8.2-Portable-win64.zip`** without touching the v1.8.1/v1.8.0/v1.7.0/v1.6.0/v1.5.1/v1.5.0/v1.4.0/v1.3.2/v1.3.1/v1.3.0/v1.2.1/v1.2/v1.1 ZIPs.
+The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.9.0-Portable-win64.zip`** without touching the v1.8.2/v1.8.1/v1.8.0/v1.7.0/v1.6.0/v1.5.1/v1.5.0/v1.4.0/v1.3.2/v1.3.1/v1.3.0/v1.2.1/v1.2/v1.1 ZIPs.
 
-Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.8.2: **752/752 PASS**); the frontend state suite is `cd frontend; npm test` (**29/29 PASS**), plus `npm run typecheck` and `npm run build`. Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. The GitHub Actions `release.yml` workflow builds and publishes the portable ZIP from each `v*` tag.
+Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.9.0: **849/849 PASS**); the frontend state suite is `cd frontend; npm test` (**52/52 PASS**), plus `npm run typecheck` and `npm run build`. Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. The GitHub Actions `release.yml` workflow builds and publishes the portable ZIP from each `v*` tag.
 
-**Where is v1.8.2?** The release candidate on `feat/phase-b1-local-whisper`; its portable ZIP is built for the clean-room smoke test. Once approved, the tag-triggered workflow produces `YTTranscript-v1.8.2-Portable-win64.zip`. v1.8.1 remains the latest published release; the v1.8.1, v1.8.0, v1.7.0, v1.6.0, v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 tags and their ZIPs remain untouched.
+**Where is v1.9.0?** On `feat/phase-c-live-recorder`; its portable ZIP is built and audited for the manual clean-room hardware QA at `D:\WingAI\Cleanroom\YTTranscript\YTTranscript.exe`, and the tag-triggered workflow produces `YTTranscript-v1.9.0-Portable-win64.zip`. v1.8.2 is the previous released version on `main` (annotated tag `v1.8.2`, merge `acbaadf`); the v1.8.2/v1.8.1/v1.8.0/v1.7.0/v1.6.0/v1.5.1/v1.5.0/v1.4.0/v1.3.2/v1.3.1/v1.3.0/v1.2.1/v1.2/v1.1 tags and their ZIPs remain untouched.
 
 ---
 

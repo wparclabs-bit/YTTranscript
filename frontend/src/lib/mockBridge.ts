@@ -184,7 +184,7 @@ export class MockBridge implements Bridge {
   private recorderStatus: RecorderStatus = clone(MOCK_RECORDER_STATUS);
   private recorderTimer: number | null = null;
   private recorderTickCount = 0;
-  private recorderTestDuration = 3;
+  private recorderTestDuration = 10;
   private recorderTranscribingSession: string | null = null;
 
   subscribe(listener: (event: YtEvent) => void): () => void {
@@ -228,7 +228,18 @@ export class MockBridge implements Bridge {
   // -- Phase C mock recorder -------------------------------------------------
   private deviceRef(index: number | null | undefined, mics: boolean): RecorderDeviceRef | null {
     const pool = mics ? this.audioDevices.mics : this.audioDevices.loopbacks;
-    const device = pool.find((item) => item.index === index) ?? pool[0];
+    // Auto (null/omitted) resolves to the mock default device — the loopback
+    // twin of the active Windows output — not blindly to pool[0].
+    const defaultIndex = mics
+      ? this.audioDevices.default_mic_index
+      : this.audioDevices.default_loopback_index;
+    const device =
+      pool.find((item) => item.index === index) ??
+      (index == null
+        ? (pool.find((item) => item.index === defaultIndex) ??
+          pool.find((item) => item.is_default) ??
+          pool[0])
+        : pool[0]);
     if (!device) return null;
     return {
       index: device.index,
@@ -346,7 +357,7 @@ export class MockBridge implements Bridge {
     await delay(80);
     this.recorderStatus.recoverable_sessions = this.recoverableSessions();
     return ok({
-      version: "1.8.2",
+      version: "1.9.0",
       ytdlp_version: this.ytdlpVersion,
       ffmpeg_status: clone(this.ffmpegStatus),
       stt_key_statuses: clone(this.sttKeyStatuses),
@@ -1062,24 +1073,24 @@ export class MockBridge implements Bridge {
       // browser audit default view stays clean.
       return ok({
         status: "update_available",
-        current_version: "1.8.2",
-        latest_version: "1.9.0",
-        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.9.0",
+        current_version: "1.9.0",
+        latest_version: "1.10.0",
+        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.10.0",
         release_notes_excerpt: "Mock release notes: next workflow milestone preview.",
         published_at: "2026-12-11T10:00:00Z",
         checked_at,
-        message: "Update available: v1.9.0",
+        message: "Update available: v1.10.0",
       });
     }
     return ok({
       status: "up_to_date",
-      current_version: "1.8.2",
-      latest_version: "1.8.2",
-      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.8.2",
+      current_version: "1.9.0",
+      latest_version: "1.9.0",
+      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.9.0",
       release_notes_excerpt: "",
       published_at: "2026-12-11T10:00:00Z",
       checked_at,
-      message: "You are up to date (v1.8.2).",
+      message: "You are up to date (v1.9.0).",
     });
   }
 
@@ -1793,8 +1804,8 @@ export class MockBridge implements Bridge {
       return err("No system audio loopback was found");
     }
     this.recorderTestDuration = Math.max(
-      0.5,
-      Math.min(10, Number(payload?.duration_sec) || 3),
+      1,
+      Math.min(30, Number(payload?.duration_sec) || 10),
     );
     this.recorderStatus = {
       ...clone(MOCK_RECORDER_STATUS),

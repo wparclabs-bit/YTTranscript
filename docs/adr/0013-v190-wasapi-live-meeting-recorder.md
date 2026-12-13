@@ -1,8 +1,8 @@
 # v1.9.0 Phase C: WASAPI live meeting recorder (loopback + microphone dual track)
 
-Status: accepted for Slice C0 spike — `feat/phase-c-live-recorder` (based on
-`main` `acbaadf`, v1.8.2). Implementation slices C1–C3 pending hardware-spike
-results. No version bump or tag yet.
+Status: accepted — C0 spike plus C1–C3 implemented in **v1.9.0** on
+`feat/phase-c-live-recorder` (based on `main` `acbaadf`, v1.8.2). Hardware QA
+and merge/tag remain pending.
 
 ## Context
 
@@ -230,6 +230,26 @@ A read-only audit (2026-12-13) verified the candidate libraries on PyPI:
   the independent `RecorderController` in §7.
 - **Auto-transcribe on Stop:** convenient, but violates the explicit-action
   privacy rule — rejected by §5/§6.
+
+### Addendum (v1.9.0 finalisation): Auto loopback + idle PortAudio reinit
+
+- **Auto = `null`:** the loopback picker defaults to
+  `Auto (Active Windows Output)` and sends `loopback_device_index: null`.
+  The backend resolves `null` at Start/Test time to the twin of the
+  then-current default WASAPI output (§3); a concrete index is validated
+  against the enumerated list and used as-is. A concrete pick that vanishes
+  on refresh falls back to Auto (it is never silently reseeded).
+- **Idle reinit:** PortAudio caches the default output at
+  `Pa_Initialize()`, so a long-lived `PyAudio()` cannot see a
+  Headset ↔ Speakers/FxSound switch. `_refresh_backend_if_idle()` runs at the
+  start of `_cmd_list_devices`, `_cmd_start` and `_cmd_test_start` — only in
+  `idle`/`stopped`/`error` with no open stream handle — and re-initialises
+  via `terminate()` + `start()` (a fresh `PyAudio()`).
+  `recording`/`paused`/`testing` are no-ops: pause/resume keeps the stored
+  runtime devices and never re-resolves defaults. `terminate()` is
+  idempotent and `start()` leaves `_pa = None` on failure; a failed reinit
+  sets `backend_available = False` with the typed error (snapshot published,
+  worker survives) and a successful one resets availability/error.
 
 ## References
 

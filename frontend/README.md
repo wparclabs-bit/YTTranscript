@@ -1,13 +1,20 @@
-# YT Studio — v1.4 Frontend
+# YT Studio Frontend (v1.9.0 baseline; v1.10 UI/UX overhaul in progress)
 
 Warm editorial React shell for the PyWebView bridge (`src/ui_bridge.py`). Offline by design: fonts,
 icons and Mermaid are bundled, and there are no remote font, icon or script URLs.
+
+Typography: **Fog Sans** is the UI body face and **Doppio One** (single-weight 400 — always used
+with `font-normal`, never synthetic bold) is the display face for titles; **JetBrains Mono** stays
+for timers, dBFS, code and logs. Selects are Radix-based (`@radix-ui/react-select`) with a themed
+popup; checkboxes use the shared `Checkbox` primitive. Settings lives in
+`src/views/settings/` (one module per section) behind the accessible `Modal` primitive.
 
 ## Commands
 
 ```powershell
 cd frontend
 npm install
+npm test           # node:test state + token/source suites (84 tests)
 npm run dev        # Vite dev server, mock bridge
 npm run typecheck  # tsc --noEmit
 npm run build      # tsc --noEmit + vite build -> frontend/dist
@@ -22,7 +29,7 @@ npm run build      # tsc --noEmit + vite build -> frontend/dist
   py -3.12 src/web_app.py
   ```
   `web_app.py` serves `frontend/dist` from a loopback HTTP server (correct MIME types for ES modules, fonts and Mermaid lazy imports), pins storage to `data/webview`, and opens the native 1280×820 window.
-- **Browser/dev:** when PyWebView is absent, `src/lib/mockBridge.ts` provides **five** seeded library items (including an Indonesian export guide with Mermaid/tables/timestamps, an editorial-flowchart summary, and a legacy v1.0 item), all 6 presets, all 17 config keys, and simulated download/summary/update/AI jobs.
+- **Browser/dev:** when PyWebView is absent, `src/lib/mockBridge.ts` provides **five** seeded library items (including an Indonesian export guide with Mermaid/tables/timestamps, an editorial-flowchart summary, and a legacy v1.0 item), all 7 presets, the full config schema, and simulated download/summary/update/AI jobs.
 - **Dev URL:** `py -3.12 src/web_app.py --dev-url http://localhost:5173` (run `npm run dev` first).
 - **Roundtrip smoke:** `py -3.12 src/web_app.py --smoke 3.5` loads the real `dist`, waits for the real bridge, and prints `SMOKE_PROBE:{...}` (mode/ready/version/presets/library/configKeys/errors).
 

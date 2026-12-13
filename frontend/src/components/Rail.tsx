@@ -33,7 +33,7 @@ import type {
   ViewId,
 } from "../lib/types";
 import { formatRecorderDuration } from "../views/liveRecorderState";
-import { Badge, IconButton } from "./ui";
+import { Badge, IconButton, Select } from "./ui";
 
 type Theme = "dark" | "light";
 
@@ -179,13 +179,13 @@ function RailNav({
         <span className="min-w-0 flex-1 truncate text-left">{label}</span>
       )}
       {!collapsed && badge ? (
-        <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-accent px-1.5 py-[1px] text-[10px] font-semibold leading-[14px] tabular-nums text-on-accent">
+        <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-accent px-1.5 py-[1px] text-[11px] font-semibold leading-[14px] tabular-nums text-on-accent">
           {badge}
         </span>
       ) : null}
       {!collapsed && status ? (
         <span
-          className={`ml-auto inline-flex min-w-[72px] items-center justify-end gap-1 font-mono text-[10px] font-semibold tabular-nums ${toneClass}`}
+          className={`ml-auto inline-flex min-w-[72px] items-center justify-end gap-1 font-mono text-[11px] font-semibold tabular-nums ${toneClass}`}
         >
           {status.dot ? (
             <span className="recorder-pulse-dot h-1.5 w-1.5 rounded-full bg-current" />
@@ -196,7 +196,7 @@ function RailNav({
       {!collapsed && !status && recoveryCount > 0 ? (
         <span
           title={`${recoveryCount} interrupted recording${recoveryCount === 1 ? "" : "s"} to recover`}
-          className="ml-auto inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-[10px] font-semibold text-on-accent"
+          className="ml-auto inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-[11px] font-semibold text-on-accent"
         >
           {recoveryCount}
         </span>
@@ -269,12 +269,12 @@ function LibraryRow({
         <div className="min-w-0 flex-1">
           <div
             title={item.title}
-            className="line-clamp-2 text-[12.5px] font-medium leading-[1.35] text-ink"
+            className="line-clamp-2 text-[13px] font-medium leading-[1.35] text-ink"
           >
             {item.title}
           </div>
           <div className="mt-1 flex items-center justify-between gap-2">
-            <span className="truncate text-[10.5px] text-muted">
+            <span className="truncate text-[11px] text-muted">
               {item.channel} · {item.date}
             </span>
           </div>
@@ -402,19 +402,19 @@ export function Rail({
         {!collapsed ? (
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-ink">
+              <span className="truncate font-display text-[14px] font-normal tracking-[-0.015em] text-ink">
                 YT Studio
               </span>
               {bootstrap?.version ? (
                 <span
                   title={`YTTranscript v${bootstrap.version}`}
-                  className="shrink-0 rounded-full border border-subtle bg-input px-1.5 py-[1px] font-mono text-[9.5px] font-medium leading-[13px] tracking-[0.01em] text-muted"
+                  className="shrink-0 rounded-full border border-subtle bg-input px-1.5 py-[1px] font-mono text-[11px] font-medium leading-[13px] tracking-[0.01em] text-muted"
                 >
                   v{bootstrap.version}
                 </span>
               ) : null}
             </div>
-            <div className="truncate font-mono text-[10.5px] text-muted">
+            <div className="truncate font-mono text-[11px] text-muted">
               yt-dlp {bootstrap?.ytdlp_version ?? "…"}
             </div>
             {appUpdateVersion ? (
@@ -422,7 +422,7 @@ export function Rail({
                 type="button"
                 onClick={onOpenAppUpdate}
                 aria-label={`Update available: version ${appUpdateVersion}. Open App Updates in Settings.`}
-                className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent transition-colors duration-150 hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent transition-colors duration-150 hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
               >
                 <Download className="h-3.5 w-3.5 shrink-0" />
                 v{appUpdateVersion} available
@@ -458,7 +458,7 @@ export function Rail({
       {!collapsed ? (
         <div className="mt-4 flex min-h-0 flex-1 flex-col">
           <div className="flex items-center justify-between gap-2 px-4 pb-2">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.09em] text-muted">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">
               Library
             </span>
             <Badge className="px-1.5 py-0 font-mono tabular-nums">{library.length}</Badge>
@@ -474,19 +474,17 @@ export function Rail({
               />
             </div>
             {channels.length > 1 ? (
-              <select
+              <Select
                 aria-label="Filter by channel"
-                value={channel}
-                onChange={(event) => onChannelChange(event.target.value)}
-                className="h-8 w-[96px] min-w-0 rounded-lg border border-subtle bg-input px-2 text-[11.5px] text-secondary focus:border-accent focus:outline-none"
-              >
-                <option value="">All</option>
-                {channels.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
+                size="compact"
+                className="w-[96px] text-secondary"
+                value={channel || "__all__"}
+                onChange={(value) => onChannelChange(value === "__all__" ? "" : value)}
+                options={[
+                  { value: "__all__", label: "All" },
+                  ...channels.map((name) => ({ value: name, label: name })),
+                ]}
+              />
             ) : null}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -498,7 +496,7 @@ export function Rail({
                 <button
                   type="button"
                   onClick={onNewBatch}
-                  className="mt-2 text-[11.5px] font-medium text-accent transition-colors hover:text-accent-hover"
+                  className="mt-2 text-[12px] font-medium text-accent transition-colors hover:text-accent-hover"
                 >
                   Start a YouTube batch
                 </button>
@@ -546,7 +544,7 @@ export function Rail({
             ) : (
               <>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-accent">
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-accent">
                     {job?.paused ? (
                       <PauseCircle className="h-3.5 w-3.5" />
                     ) : (
@@ -554,11 +552,11 @@ export function Rail({
                     )}
                     {job?.paused ? "Paused" : "Active job"}
                   </span>
-                  <span className="font-mono text-[10px] text-secondary tabular-nums">
+                  <span className="font-mono text-[11px] text-secondary tabular-nums">
                     {job?.total ? `${job.active_index}/${job.total}` : ""}
                   </span>
                 </div>
-                <div className="mt-1 truncate text-[11.5px] font-medium text-ink">
+                <div className="mt-1 truncate text-[12px] font-medium text-ink">
                   {job?.stage_label}
                 </div>
                 <div className="mt-2 h-1 overflow-hidden rounded-full bg-black/15">
@@ -591,7 +589,7 @@ export function Rail({
             </IconButton>
           </div>
           {!collapsed ? (
-            <span className="flex items-center gap-1 text-[10.5px] text-muted">
+            <span className="flex items-center gap-1 text-[11px] text-muted">
               <ListVideo className="h-3.5 w-3.5" />
               {library.length}
             </span>

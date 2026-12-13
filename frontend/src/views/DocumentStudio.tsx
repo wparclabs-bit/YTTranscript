@@ -415,14 +415,14 @@ export function DocumentStudio({
                     Cancel
                   </Button>
                   {renameError ? (
-                    <p role="alert" className="w-full text-[11.5px] text-danger">
+                    <p role="alert" className="w-full text-[12px] text-danger">
                       {renameError}
                     </p>
                   ) : null}
                 </form>
               ) : (
                 <div className="flex items-start gap-1.5">
-                  <h1 className="font-serif text-[26px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+                  <h1 className="font-display text-[26px] font-normal leading-tight tracking-[-0.015em] text-ink">
                     {item.title}
                   </h1>
                   <IconButton label="Rename item" onClick={startRename} className="mt-1 shrink-0">
@@ -430,7 +430,7 @@ export function DocumentStudio({
                   </IconButton>
                 </div>
               )}
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-muted">
                 <span>{item.channel}</span>
                 <span className="text-border-strong">·</span>
                 <span className="font-mono tabular-nums">{item.date}</span>
@@ -519,7 +519,7 @@ export function DocumentStudio({
                           className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[12px] text-secondary transition-colors hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <span>{entry.label}</span>
-                          <span className="font-mono text-[10px] text-muted">{entry.hint}</span>
+                          <span className="font-mono text-[11px] text-muted">{entry.hint}</span>
                         </button>
                       ))}
                     </div>
@@ -584,8 +584,13 @@ export function DocumentStudio({
           ) : null}
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex rounded-lg border border-subtle bg-input p-0.5">
+            <div role="tablist" aria-label="Document" className="inline-flex rounded-lg border border-subtle bg-input p-0.5">
               <button
+                type="button"
+                role="tab"
+                id="doc-tab-summary"
+                aria-selected={tab === "summary"}
+                aria-controls="doc-panel"
                 onClick={() => setTab("summary")}
                 className={`rounded-md px-3 py-1 text-[12px] font-medium transition-colors duration-150 ${
                   tab === "summary" ? "bg-surface text-ink shadow-sm" : "text-secondary hover:text-ink"
@@ -594,6 +599,11 @@ export function DocumentStudio({
                 Summary
               </button>
               <button
+                type="button"
+                role="tab"
+                id="doc-tab-transcript"
+                aria-selected={tab === "transcript"}
+                aria-controls="doc-panel"
                 onClick={() => setTab("transcript")}
                 className={`rounded-md px-3 py-1 text-[12px] font-medium transition-colors duration-150 ${
                   tab === "transcript" ? "bg-surface text-ink shadow-sm" : "text-secondary hover:text-ink"
@@ -628,13 +638,12 @@ export function DocumentStudio({
           <div className="mx-auto flex w-full max-w-[900px] flex-wrap items-end gap-3">
             <label className="min-w-[190px] flex-1">
               <span className="mb-1 block text-[11px] font-medium text-secondary">Preset</span>
-              <Select value={rsPreset} onChange={setRsPreset}>
-                {presets.map((preset) => (
-                  <option key={preset.id} value={preset.id}>
-                    {preset.name}
-                  </option>
-                ))}
-              </Select>
+              <Select
+                aria-label="Preset"
+                value={rsPreset}
+                onChange={setRsPreset}
+                options={presets.map((preset) => ({ value: preset.id, label: preset.name }))}
+              />
             </label>
             <div className="flex items-center gap-4 pb-1">
               <Toggle checked={rsOverwrite} onChange={setRsOverwrite} label="Overwrite existing" />
@@ -656,7 +665,12 @@ export function DocumentStudio({
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        role="tabpanel"
+        id="doc-panel"
+        aria-labelledby={tab === "summary" ? "doc-tab-summary" : "doc-tab-transcript"}
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
         <div className="mx-auto w-full max-w-[740px] px-8 py-7">
           {tab === "summary" && item.summaries.length === 0 ? (
             <div className="rounded-xl border border-accent/30 bg-accent-soft px-5 py-4">
@@ -665,7 +679,7 @@ export function DocumentStudio({
                   <Sparkles className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-[13.5px] font-semibold text-ink">No summary yet for this transcript</h3>
+                  <h3 className="text-[14px] font-semibold text-ink">No summary yet for this transcript</h3>
                   <p className="mt-1 text-[12px] leading-relaxed text-secondary">
                     Generate a summary with any preset. The transcript stays unchanged and the summary is written to
                     the channel's Summary folder.
@@ -688,11 +702,11 @@ export function DocumentStudio({
               </div>
             </div>
           ) : loading ? (
-            <div className="flex items-center gap-2 text-[12.5px] text-muted">
+            <div className="flex items-center gap-2 text-[13px] text-muted">
               <RefreshCw className="h-4 w-4 animate-spin" /> Loading document…
             </div>
           ) : error ? (
-            <div className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-[12.5px] text-danger">
+            <div className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-[13px] text-danger">
               {error}
             </div>
           ) : markdown ? (

@@ -222,7 +222,7 @@ export function LivePipeline({
               {job.paused ? "Paused" : job.status}
             </Badge>
           </div>
-          <h2 className="mt-2 truncate font-serif text-[24px] font-semibold leading-tight text-ink">
+          <h2 className="mt-2 truncate font-display text-[20px] font-normal leading-tight tracking-[-0.015em] text-ink">
             {job.current_title || job.stage_label || "Preparing job"}
           </h2>
           <div className="mt-1 text-[12px] text-muted">
@@ -285,7 +285,7 @@ export function LivePipeline({
           role="alert"
           className="panel-enter mt-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3"
         >
-          <div className="text-[12.5px] font-semibold text-danger">Job failed</div>
+          <div className="text-[13px] font-semibold text-danger">Job failed</div>
           <p className="mt-0.5 text-[12px] leading-relaxed text-secondary">
             {job.message || "Open the technical activity log below for the full error."}
           </p>
@@ -316,7 +316,7 @@ export function LivePipeline({
                     </div>
                   </div>
                   <span
-                    className={`max-w-[120px] text-center text-[11.5px] leading-tight ${
+                    className={`max-w-[120px] text-center text-[12px] leading-tight ${
                       active ? "font-semibold text-ink" : complete ? "text-secondary" : "text-muted"
                     }`}
                   >
@@ -337,7 +337,7 @@ export function LivePipeline({
         </div>
 
         <div className="mt-5">
-          <div className="flex items-center justify-between text-[11.5px] text-muted">
+          <div className="flex items-center justify-between text-[12px] text-muted">
             <span className="flex items-center gap-2">
               {job.stage === "cooldown" ? (
                 <Badge tone="warning">Anti-429 cooldown active</Badge>
@@ -365,7 +365,7 @@ export function LivePipeline({
 
       <div className="mt-4 overflow-hidden rounded-xl border border-subtle bg-surface">
         <div className="flex items-center justify-between gap-2 border-b border-subtle px-4 py-2.5">
-          <button onClick={onToggleLogs} className="flex items-center gap-2 text-[12.5px] font-medium text-ink">
+          <button onClick={onToggleLogs} className="flex items-center gap-2 text-[13px] font-medium text-ink">
             {logsExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
             Activity Log
             {!logsExpanded && unread > 0 ? <Badge tone="accent">{unread} new</Badge> : null}
@@ -381,7 +381,7 @@ export function LivePipeline({
           </div>
         </div>
         {logsExpanded ? (
-          <div className="max-h-[260px] overflow-y-auto px-4 py-3 font-mono text-[11.5px] leading-relaxed">
+          <div className="max-h-[260px] overflow-y-auto px-4 py-3 font-mono text-[12px] leading-relaxed">
             {logs.length === 0 ? (
               <div className="text-muted">No activity yet.</div>
             ) : (

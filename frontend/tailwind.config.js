@@ -38,9 +38,10 @@ export default {
         strong: "var(--border-strong)",
       },
       fontFamily: {
-        sans: ["Host Grotesk", "Carlito", "Segoe UI", "sans-serif"],
+        sans: ["Fog Sans", "Host Grotesk", "Carlito", "Segoe UI", "sans-serif"],
+        display: ["Doppio One", "Fog Sans", "sans-serif"],
         mono: ["JetBrains Mono", "Consolas", "monospace"],
-        serif: ["Iowan Old Style", "Palatino Linotype", "Georgia", "serif"],
+        serif: ["Doppio One", "Fog Sans", "sans-serif"],
       },
       borderRadius: {
         card: "12px",

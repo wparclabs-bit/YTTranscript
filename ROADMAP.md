@@ -4,11 +4,11 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.9.0 - Phase C Live Meeting Audio Recorder** (on `feat/phase-c-live-recorder`) |
+| Current release | **v1.9.0 - Phase C Live Meeting Audio Recorder** (merge `7d0ad25` on `main`) |
 | Previous release | **v1.8.2 - Phase B Local Offline whisper.cpp STT** (annotated tag `v1.8.2`, main `acbaadf`, released 2026-12-12) |
 | Older release | **v1.8.1 - Sequential AI Provider Settings UX & CI Release Guard** (merge `eafdd46`, released 2026-12-12) |
-| Next milestone | **v1.9.0 Phase C** hardware QA + release (WASAPI live recorder, issue #7); Phase B Slice B2 (NVIDIA NIM Riva gRPC) is **Deferred** (ADR 0012 §7) |
-| Test baseline | **849/849** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **52/52** frontend state tests (`npm test`); 704 at v1.8.0 → 706 v1.8.1 → 752 v1.8.2 → 849 v1.9.0 |
+| Next milestone | **v1.10 UI/UX overhaul** (branch `feat/v1.10-ui-ux-overhaul`): Wave 1 left-rail/1-CTA/WCAG tokens, Wave 2 Live Recorder handoff + Library rename/delete, Wave 3 self-hosted Doppio One/Fog Sans, Radix Select migration, above-the-fold Live Recorder, SettingsModal split — unreleased, no version bump yet. Phase B Slice B2 (NVIDIA NIM Riva gRPC) remains **Deferred** (ADR 0012 §7); Phase C hardware QA is manual |
+| Test baseline | **859/859** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **84/84** frontend tests (`npm test`); 849 backend / 52 frontend at v1.9.0 → 859 / 84 during v1.10 Waves 2–3 |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser or network dependency for rendering/export; `ffmpeg.exe` is an **optional on-demand audio sidecar** (never bundled in the ZIP) |
 | Tag rule | `v1.8.2`, `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
@@ -35,8 +35,9 @@ local-only privacy banner, device pickers, Test Audio, dual level meters
 `REC`/`PAUSED` pill in the sidebar header. Artifact
 `dist/YTTranscript-v1.9.0-Portable-win64.zip` — 77,384,914 bytes,
 SHA-256 `d96b228e8596076be408918fd9ee66e94ed6ef332062fdcccc4a8860faf32305`; `_portaudiowpatch` present in `_internal/`, zero
-`numpy` and zero forbidden payload. Manual hardware QA pending before
-merge/tag.
+`numpy` and zero forbidden payload. Merged to `main` as `7d0ad25`;
+manual hardware QA (mic/headset/speaker/FxSound matrix) remains a
+pre-release checklist item.
 
 ---
 

@@ -1,5 +1,21 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { Loader2 } from "lucide-react";
+import {
+  Children,
+  isValidElement,
+  useEffect,
+  useId,
+  useRef,
+  type ButtonHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
+import { Check, ChevronDown, Loader2 } from "lucide-react";
+import * as RadixSelect from "@radix-ui/react-select";
+import { nextTrapIndex } from "../lib/a11yState";
+import {
+  fromRadixValue,
+  resolveSelectValue,
+  toRadixValue,
+} from "../lib/selectState";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
@@ -158,25 +174,217 @@ export const inputClass =
 export const textareaClass =
   "w-full rounded-lg border border-subtle bg-input px-3 py-2 text-[13px] text-ink placeholder:text-muted transition-colors duration-150 focus:border-accent focus:outline-none";
 
+export type SelectOption = { value: string; label: string; disabled?: boolean };
+
+type SelectProps = {
+  value: string;
+  onValueChange?: (value: string) => void;
+  onChange?: (value: string) => void;
+  options?: SelectOption[];
+  placeholder?: string;
+  disabled?: boolean;
+  className?: string;
+  size?: "default" | "compact";
+  "aria-label"?: string;
+  children?: ReactNode;
+};
+
+/**
+ * Radix-backed select: the trigger value truncates with a 12px gap before
+ * the chevron, and the popup inherits the warm-charcoal surface tokens in
+ * both themes instead of the OS-white native menu.
+ */
 export function Select({
   value,
+  onValueChange,
   onChange,
-  children,
+  options,
+  placeholder,
+  disabled = false,
   className = "",
-  ...props
-}: Omit<React.SelectHTMLAttributes<HTMLSelectElement>, "value" | "onChange"> & {
-  value: string;
-  onChange: (value: string) => void;
-}) {
+  size = "default",
+  children,
+  "aria-label": ariaLabel,
+}: SelectProps) {
+  const childOptions: SelectOption[] = [];
+  Children.forEach(children, (child) => {
+    if (isValidElement(child)) {
+      const props = child.props as { value?: string; disabled?: boolean; children?: ReactNode };
+      childOptions.push({
+        value: String(props.value ?? ""),
+        label: typeof props.children === "string" ? props.children : String(props.value ?? ""),
+        disabled: props.disabled,
+      });
+    }
+  });
+  const opts = options ?? childOptions;
+  const notifyChange = onValueChange ?? onChange;
+  const handleChange = (next: string) => notifyChange?.(fromRadixValue(next));
+  const padding = size === "compact" ? "px-2.5 py-1.5" : "px-3.5 py-2.5";
+  const radixValue = resolveSelectValue(value, opts, placeholder);
   return (
-    <select
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      className={`h-9 w-full appearance-none rounded-lg border border-subtle bg-input px-3 pr-8 text-[13px] text-ink transition-colors duration-150 focus:border-accent focus:outline-none ${className}`}
-      {...props}
+    <RadixSelect.Root
+      value={radixValue || undefined}
+      onValueChange={handleChange}
+      disabled={disabled}
     >
-      {children}
-    </select>
+      <RadixSelect.Trigger
+        aria-label={ariaLabel}
+        className={`inline-flex w-full min-w-0 items-center justify-between gap-3 overflow-hidden rounded-lg border border-subtle bg-input ${padding} text-[13px] text-ink transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+      >
+        <span className="min-w-0 flex-1 truncate text-left">
+          <RadixSelect.Value placeholder={placeholder} />
+        </span>
+        <RadixSelect.Icon className="shrink-0 text-muted">
+          <ChevronDown className="h-3.5 w-3.5" />
+        </RadixSelect.Icon>
+      </RadixSelect.Trigger>
+      <RadixSelect.Portal>
+        <RadixSelect.Content
+          position="popper"
+          sideOffset={6}
+          className="panel-enter z-[70] max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-subtle bg-surface text-ink shadow-xl"
+        >
+          <RadixSelect.Viewport className="p-1">
+            {opts.map((option) => (
+              <RadixSelect.Item
+                key={toRadixValue(option.value)}
+                value={toRadixValue(option.value)}
+                disabled={option.disabled}
+                className="relative flex cursor-pointer select-none items-center justify-between gap-3 rounded-lg px-3 py-2 text-[13px] outline-none data-[highlighted]:bg-accent-soft data-[highlighted]:text-ink data-[state=checked]:font-medium"
+              >
+                <RadixSelect.ItemText>
+                  <span className="min-w-0 flex-1 truncate text-left">{option.label}</span>
+                </RadixSelect.ItemText>
+                <RadixSelect.ItemIndicator className="shrink-0 text-accent">
+                  <Check className="h-3.5 w-3.5" />
+                </RadixSelect.ItemIndicator>
+              </RadixSelect.Item>
+            ))}
+          </RadixSelect.Viewport>
+        </RadixSelect.Content>
+      </RadixSelect.Portal>
+    </RadixSelect.Root>
+  );
+}
+
+/** Themed checkbox: warm input face, burnt-orange checked state. */
+export function Checkbox({
+  checked,
+  onCheckedChange,
+  onChange,
+  disabled = false,
+  ariaLabel,
+  className = "",
+}: {
+  checked: boolean;
+  onCheckedChange?: (checked: boolean) => void;
+  onChange?: (checked: boolean) => void;
+  disabled?: boolean;
+  ariaLabel?: string;
+  className?: string;
+}) {
+  const toggle = () => {
+    const next = !checked;
+    onCheckedChange?.(next);
+    onChange?.(next);
+  };
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      disabled={disabled}
+      onClick={toggle}
+      className={`inline-flex h-[18px] w-[18px] shrink-0 appearance-none items-center justify-center rounded-[5px] border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-not-allowed disabled:opacity-50 ${
+        checked ? "border-accent bg-accent text-on-accent" : "border-subtle bg-input text-transparent"
+      } ${className}`}
+    >
+      <Check className="h-3 w-3" strokeWidth={3} aria-hidden />
+    </button>
+  );
+}
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Accessible modal shell: dialog semantics, Tab focus trap, focus
+ * restoration on close, Escape and backdrop dismissal.
+ */
+export function Modal({
+  open,
+  onClose,
+  labelledBy,
+  children,
+  backdropClassName = "fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-5 backdrop-blur-sm",
+  panelClassName = "panel-enter flex max-h-[86vh] w-full max-w-[820px] flex-col overflow-hidden rounded-xl border border-strong bg-surface shadow-2xl",
+}: {
+  open: boolean;
+  onClose: () => void;
+  labelledBy?: string;
+  children: ReactNode;
+  backdropClassName?: string;
+  panelClassName?: string;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const restoreRef = useRef<Element | null>(null);
+  const generatedId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    restoreRef.current = document.activeElement;
+    const panel = panelRef.current;
+    const first = panel?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+    (first ?? panel)?.focus();
+    return () => {
+      const restore = restoreRef.current as HTMLElement | null;
+      if (restore && typeof restore.focus === "function") restore.focus();
+      restoreRef.current = null;
+    };
+  }, [open]);
+
+  if (!open) return null;
+
+  const handleKeyDown = (event: ReactKeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onClose();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const focusables = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+    if (focusables.length === 0) return;
+    const current = focusables.indexOf(document.activeElement as HTMLElement);
+    const next = nextTrapIndex(current, focusables.length, event.shiftKey);
+    if (next >= 0) {
+      event.preventDefault();
+      focusables[next].focus();
+    }
+  };
+
+  return (
+    <div
+      className={backdropClassName}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={labelledBy ?? generatedId}
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
+        className={`${panelClassName} focus-visible:outline-none`}
+      >
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -192,7 +400,7 @@ export function SectionHeading({
   return (
     <div className="mb-4 flex items-start justify-between gap-4">
       <div>
-        <h2 className="font-serif text-[22px] font-semibold leading-tight text-ink">{title}</h2>
+        <h2 className="font-display text-[20px] font-normal leading-tight tracking-[-0.015em] text-ink">{title}</h2>
         {description ? <p className="mt-1 text-[13px] leading-relaxed text-secondary">{description}</p> : null}
       </div>
       {action}
@@ -217,7 +425,7 @@ export function EmptyState({
         {icon}
       </div>
       <h3 className="text-[14px] font-semibold text-ink">{title}</h3>
-      <p className="mt-1 max-w-sm text-[12.5px] leading-relaxed text-muted">{description}</p>
+      <p className="mt-1 max-w-sm text-[13px] leading-relaxed text-muted">{description}</p>
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );
@@ -229,7 +437,7 @@ export function Toast({ message }: { message: string | null }) {
     <div
       role="status"
       aria-live="polite"
-      className="toast-enter pointer-events-none w-full rounded-lg border border-subtle bg-surface px-4 py-2.5 text-[12.5px] text-ink shadow-lg"
+      className="toast-enter pointer-events-none w-full rounded-lg border border-subtle bg-surface px-4 py-2.5 text-[13px] text-ink shadow-lg"
     >
       {message}
     </div>
@@ -240,7 +448,7 @@ export function CountChip({ label, value, tone }: { label: string; value: number
   return (
     <div className="flex min-w-[74px] flex-col rounded-lg border border-subtle bg-input px-3 py-2">
       <span className={`font-mono text-[16px] font-medium tabular-nums ${tone}`}>{value}</span>
-      <span className="text-[10.5px] uppercase tracking-wide text-muted">{label}</span>
+      <span className="text-[11px] uppercase tracking-wide text-muted">{label}</span>
     </div>
   );
 }

@@ -11,7 +11,7 @@ import {
 import { getBridge } from "../lib/bridge";
 import { watchlistPrimaryAction } from "../lib/navigationState";
 import type { Config, WatchItem, WatchVideo } from "../lib/types";
-import { Badge, Button, EmptyState, Field, SectionHeading, Toggle, inputClass } from "../components/ui";
+import { Badge, Button, Checkbox, EmptyState, Field, SectionHeading, Toggle, inputClass } from "../components/ui";
 
 type WatchlistProps = {
   config: Config;
@@ -300,10 +300,10 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
           className="panel-enter mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3"
         >
           <div className="min-w-0">
-            <div className="text-[12.5px] font-semibold text-danger">
+            <div className="text-[13px] font-semibold text-danger">
               Could not load the watchlist
             </div>
-            <p className="mt-0.5 text-[11.5px] text-secondary">{loadError}</p>
+            <p className="mt-0.5 text-[12px] text-secondary">{loadError}</p>
           </div>
           <Button size="sm" variant="secondary" onClick={() => setReloadToken((value) => value + 1)}>
             Retry
@@ -355,7 +355,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
             </Button>
           </div>
         </div>
-        <p className="mt-2 text-[11.5px] leading-relaxed text-muted">
+        <p className="mt-2 text-[12px] leading-relaxed text-muted">
           Private or unlisted sources (such as Watch Later) work when a cookies file is configured in
           Settings → Transcription.
         </p>
@@ -364,7 +364,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
       <div className="mt-6">
         <h3 className="mb-3 text-[13px] font-semibold text-ink">Watched sources</h3>
         {loadError ? null : loading ? (
-          <p className="text-[12.5px] text-muted">Loading watchlist…</p>
+          <p className="text-[13px] text-muted">Loading watchlist…</p>
         ) : items.length === 0 ? (
           <EmptyState
             icon={<Eye className="h-5 w-5" />}
@@ -378,7 +378,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                 <div className="flex flex-wrap items-start gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-[13.5px] font-semibold text-ink">{item.label}</span>
+                      <span className="truncate text-[14px] font-semibold text-ink">{item.label}</span>
                       <Badge tone={item.kind === "playlist" ? "accent" : "muted"}>
                         {item.kind === "playlist" ? "Playlist" : "Channel"}
                       </Badge>
@@ -389,7 +389,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                     <div className="mt-1 truncate font-mono text-[11px] text-muted" title={item.url}>
                       {item.url}
                     </div>
-                    <div className="mt-1 text-[11.5px] text-muted">
+                    <div className="mt-1 text-[12px] text-muted">
                       Last checked: {formatChecked(item.last_checked_at)} · lists up to {item.max_items} items
                     </div>
                   </div>
@@ -441,7 +441,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
         </div>
 
         {allNew.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-subtle px-4 py-6 text-center text-[12.5px] text-muted">
+          <p className="rounded-xl border border-dashed border-subtle px-4 py-6 text-center text-[13px] text-muted">
             No unseen videos yet. Run Check on a watched source to discover new uploads.
           </p>
         ) : (
@@ -452,18 +452,16 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                 const checked = selected.has(key);
                 return (
                   <li key={key} className="flex items-start gap-3 px-4 py-3">
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${entry.video.title}`}
+                    <Checkbox
+                      ariaLabel={`Select ${entry.video.title}`}
                       checked={checked}
                       disabled={!checked && atCap}
-                      onChange={() => toggleSelection(entry)}
-                      className="mt-1 h-4 w-4 shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-                      style={{ accentColor: "var(--accent)" }}
+                      onCheckedChange={() => toggleSelection(entry)}
+                      className="mt-1"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="text-[13px] font-medium leading-snug text-ink">{entry.video.title}</div>
-                      <div className="mt-0.5 text-[11.5px] text-muted">
+                      <div className="mt-0.5 text-[12px] text-muted">
                         {entry.video.channel || entry.item.label}
                         {entry.video.duration_sec !== null ? ` · ${formatDuration(entry.video.duration_sec)}` : ""}
                         {entry.video.upload_date ? ` · ${entry.video.upload_date}` : ""}
@@ -477,7 +475,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                 );
               })}
             </ul>
-            <p className="mt-2 text-[11.5px] text-muted">
+            <p className="mt-2 text-[12px] text-muted">
               Videos you leave unselected stay in this list for the next run — nothing is skipped silently.
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -501,7 +499,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
                 Download &amp; Summarize Selected
               </Button>
               {jobActive ? (
-                <span className="text-[11.5px] text-muted">Finish the active job before starting a download.</span>
+                <span className="text-[12px] text-muted">Finish the active job before starting a download.</span>
               ) : null}
             </div>
           </>

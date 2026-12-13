@@ -688,7 +688,7 @@ export default function App() {
             className="panel-enter pointer-events-auto rounded-xl border border-subtle bg-surface px-4 py-3 shadow-lg"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12.5px] text-ink">
+              <span className="text-[13px] text-ink">
                 Update available{" "}
                 <span className="font-mono font-medium tabular-nums">
                   v{appUpdate.latest_version}
@@ -716,7 +716,7 @@ export default function App() {
           <div className="panel-enter pointer-events-auto rounded-xl border border-subtle bg-surface px-4 py-3 shadow-lg">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-[12.5px] font-semibold text-ink">
+                <div className="text-[13px] font-semibold text-ink">
                   {completedJob.job === "recorder"
                     ? "Recording transcribed"
                     : completedJob.job === "summary"

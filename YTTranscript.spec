@@ -23,6 +23,11 @@ datas.append((str(frontend_dist), "frontend/dist"))
 binaries += collect_dynamic_libs("pymupdf")
 hiddenimports += ["pymupdf", "pymupdf.mupdf"]
 
+# Phase C WASAPI recorder (ADR 0013): PyAudioWPatch is a single extension
+# module (_portaudiowpatch.cp312-win_amd64.pyd, PortAudio statically linked);
+# no contrib hook exists, so name both modules explicitly. numpy stays excluded.
+hiddenimports += ["pyaudiowpatch", "_portaudiowpatch"]
+
 # Markdown extensions are loaded by name from strings; make them explicit.
 hiddenimports += [
     "markdown",

@@ -10,7 +10,8 @@ On-demand audio sidecars (`bin/ffmpeg.exe`, `bin/ffprobe.exe`) and audio temp
 state (`data/audio_tmp/`, `data/stt_checkpoints/`) are never packaged (ADR 0011).
 The Phase B local whisper sidecar (`bin/whisper/`), its GGML models
 (`data/models/`, `*.gguf`, `ggml-*.bin`) are likewise user state and never
-packaged (ADR 0012).
+packaged (ADR 0012). Phase C live recordings (`data/recordings/`, any raw
+`*.wav` under `data/`) are likewise rejected (ADR 0013).
 
 No user state ships: data/ and Output/ are created empty for local use and are
 omitted from the ZIP (the app regenerates them on first launch).
@@ -34,6 +35,8 @@ FORBIDDEN_DIRS = {
     "stt_checkpoints", "audio_tmp",
     # Phase B local whisper user state (ADR 0012): sidecar + downloaded models.
     "whisper", "models",
+    # Phase C live recordings (ADR 0013): raw session audio never ships.
+    "recordings",
 }
 FORBIDDEN_FILES = {
     "config.json", "prompts.json", "error.log", "archive.txt", "secrets.dat", "watchlist.json",
@@ -87,6 +90,13 @@ def audit() -> None:
     assert not (PORTABLE / "bin" / "ffprobe.exe").exists(), "on-demand ffprobe sidecar leaked"
     assert not (PORTABLE / "bin" / "whisper").exists(), "local whisper sidecar leaked"
     assert not (PORTABLE / "data" / "models").exists(), "whisper models leaked"
+    assert not (PORTABLE / "data" / "recordings").exists(), "live recordings leaked"
+    leaked_wavs = sorted(
+        str(path.relative_to(PORTABLE))
+        for path in PORTABLE.rglob("*.wav")
+        if path.is_file() and path.relative_to(PORTABLE).parts[:1] == ("data",)
+    )
+    assert not leaked_wavs, f"raw recording WAVs present in package: {leaked_wavs[:5]}"
     leaked_weights = sorted(
         str(path.relative_to(PORTABLE))
         for path in PORTABLE.rglob("*")
@@ -142,7 +152,7 @@ def audit_zip() -> None:
     forbidden_parts = (
         "/node_modules/", "/data/webview/", "/data/temp/", "/Output/",
         "/data/audio_tmp/", "/data/stt_checkpoints/",
-        "/bin/whisper/", "/data/models/",
+        "/bin/whisper/", "/data/models/", "/data/recordings/",
     )
     assert not any(part in name for name in names for part in forbidden_parts), "forbidden path in ZIP"
     forbidden_names = {
@@ -160,6 +170,11 @@ def audit_zip() -> None:
             and name.rsplit("/", 1)[-1].endswith(".bin"))
     ]
     assert not leaked_weights, f"whisper model weights in ZIP: {leaked_weights[:5]}"
+    leaked_wavs = [
+        name for name in names
+        if name.endswith(".wav") and "/data/" in name
+    ]
+    assert not leaked_wavs, f"raw recording WAVs in ZIP: {leaked_wavs[:5]}"
     stray_pyc = [name for name in names if name.endswith(".pyc") and "/_internal/" not in name]
     assert not stray_pyc, f"bytecode outside bundle in ZIP: {stray_pyc[:5]}"
 

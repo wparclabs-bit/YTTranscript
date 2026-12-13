@@ -20,6 +20,7 @@ data/temp/
 data/audio_tmp/
 data/stt_checkpoints/
 data/models/
+data/recordings/
 data/error.log
 error.log
 data/archive.txt

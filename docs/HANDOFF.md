@@ -1,4 +1,4 @@
-# HANDOFF — session checkpoints (v1.4.0 → v1.9.0)
+# HANDOFF — session checkpoints (v1.4.0 → v1.10.0)
 
 > **Consumed 2026-12-07:** v1.5.0 shipped (merge `24d6e08`, annotated tag `v1.5.0`). This document is
 > kept as the record of that session's plan; the "current state" block and the mission below are
@@ -7,13 +7,50 @@
 
 ---
 
-## v1.9.0 checkpoint — 2026-12-13 (current)
+## v1.10.0 checkpoint — RELEASED (2026-12-13; current)
 
-- **Release state:** prepared on `feat/phase-c-live-recorder`
-  (HEAD `458fc8a` + uncommitted version-bump/docs/build working tree). Not
-  merged, tagged, or pushed; v1.8.2 remains the previous released version on
-  `main` (tag `v1.8.2`, merge `acbaadf`).
-- **Scope:** Phase C (issue #7, ADR 0013) — dual-track Windows WASAPI live
+- **Release state:** released on `main` via `--no-ff` merge of
+  `feat/v1.10-ui-ux-overhaul` (Waves: `9f28c3d`, `e6db74a`, Wave 3 + Radix fix
+  + release prep). v1.9.0 remains the previous released version (merge
+  `7d0ad25`).
+- **Scope:** UI/UX overhaul - collapsible left rail + 1-CTA discipline +
+  WCAG AA tokens; Live Recorder 2-column handoff + noise cut; safe Library
+  rename/delete (traversal-proof, collision-checked); plain-language copy;
+  self-hosted Doppio One/Fog Sans; Radix Select migration (empty-value
+  sentinel, first-option fallback, `z-[70]`) + themed Checkbox; above-the-fold
+  Live Recorder; SettingsModal 2,684 -> 305 lines split into
+  `frontend/src/views/settings/` behind an accessible `Modal`; measured
+  typography scale.
+- **Version:** `1.10.0` in `src/updater.py`, `src/ui_bridge.py`,
+  `src/whisper_local.py` (user-agent), `frontend/package.json` +
+  `package-lock.json`, `frontend/src/lib/mockBridge.ts`,
+  `scripts/package_portable.py`, version-asserting tests, and active docs.
+- **Gates:** `py_compile` OK; **859/859** backend; `npm test` **90/90**;
+  `npm run typecheck` + `npm run build` PASS; PyInstaller +
+  `scripts/package_portable.py` PASS.
+- **Portable artifact:** `dist/YTTranscript-v1.10.0-Portable-win64.zip` -
+  **77,630,555 bytes** (74.03 MiB), 291 entries, `testzip()` clean, SHA-256
+  `1c91e82868087811e98066c439cf84b74af223928fc4b66113cde55cece80346`;
+  Doppio One/Fog Sans fonts and `_portaudiowpatch*.pyd` bundled, zero
+  forbidden payload.
+- **Clean-room:** extracted at
+  `D:\\WingAI\\Cleanroom\\YTTranscript\\YTTranscript.exe`;
+  `smoke-v110-final.json` exit 0, `version: "1.10.0"`, `ready: true`,
+  `errors: []`, no `error.log`. User visual confirmation of the Radix fixes
+  recorded before release. Phase C manual hardware QA remains a checklist
+  item.
+- **Next:** deferred-backlog planning (multi-video meta-summary, preset-pack
+  JSON import/export; NVIDIA NIM Riva gRPC Deferred, ADR 0012 §7).
+
+---
+
+## v1.9.0 checkpoint — RELEASED (2026-12-13; historical)
+
+- **Release state:** released on `main` (merge `7d0ad25`); prepared on
+  `feat/phase-c-live-recorder`. v1.8.2 remains the previous released version
+  at that time (tag `v1.8.2`, merge `acbaadf`).
+
+- **Scope (historical):** Phase C (issue #7, ADR 0013) — dual-track Windows WASAPI live
   recorder (`PyAudioWPatch`, zero runtime deps, `numpy` excluded), COM worker
   isolation, native multi-channel capture, wall-clock silence padding,
   crash-safe 60 s segments + manifest/WAV recovery, pause/resume, disk guard,
@@ -22,24 +59,9 @@
   fallback, chronological merge to `Output/_Meetings/` with `meeting_mom`,
   opt-in delete-after-success); Live Recorder UI (privacy banner, dual meters,
   recovery banner, handoff) and the persistent REC/PAUSED pill.
-- **Version:** `1.9.0` in `src/updater.py`, `src/ui_bridge.py`,
-  `src/whisper_local.py` (user-agent), `frontend/package.json` +
-  `package-lock.json`, `frontend/src/lib/mockBridge.ts`,
-  `scripts/package_portable.py`, version-asserting tests, and active docs.
-- **Gates:** `py_compile` OK; **849/849** backend; `npm test` **52/52**;
-  `npm run typecheck` + `npm run build` PASS; PyInstaller +
-  `scripts/package_portable.py` PASS.
-- **Portable artifact:** `dist/YTTranscript-v1.9.0-Portable-win64.zip` —
-  **77,384,914 bytes** (73.80 MiB), 288
-  entries, `testzip()` clean, SHA-256 `d96b228e8596076be408918fd9ee66e94ed6ef332062fdcccc4a8860faf32305`; positive
-  `_portaudiowpatch*.pyd` bundle check and zero `numpy`/Whisper/user state.
-- **Clean-room:** extracted at
-  `D:\WingAI\Cleanroom\YTTranscript\YTTranscript.exe` for
-  manual hardware QA (initial tree has no `data/`, no `bin/whisper/`, no
-  `secrets.dat`); hardware QA itself still pending.
-- **Next:** manual clean-room hardware QA (mic/headset/speaker/FxSound matrix)
-  → merge/tag only with explicit approval → Phase C release. Phase B Slice B2
-  (NVIDIA NIM Riva gRPC) remains Deferred (ADR 0012 §7).
+- **Portable artifact (historical):** `dist/YTTranscript-v1.9.0-Portable-win64.zip` -
+  **77,384,914 bytes**, SHA-256
+  `d96b228e8596076be408918fd9ee66e94ed6ef332062fdcccc4a8860faf32305`.
 
 ---
 

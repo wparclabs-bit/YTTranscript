@@ -1,9 +1,9 @@
 # Manual QA Checklist — Windows Portable
 
-Use this checklist before **every** portable Windows release. It is the manual counterpart to the automated suite and covers the `v1.7.0` baseline, the `v1.8.0` Audio & Meeting Engine, and the `v1.9.0` Phase C Live Recorder.
+Use this checklist before **every** portable Windows release. It is the manual counterpart to the automated suite and covers the `v1.7.0` baseline, the `v1.8.0` Audio & Meeting Engine, the `v1.9.0` Phase C Live Recorder, and the `v1.10.0` UI/UX overhaul.
 
-- **Branch used for this revision:** `feat/phase-c-live-recorder`
-- **App version string:** `1.9.0`; the clean-room smoke must report `version:"1.9.0"`.
+- **Branch used for this revision:** `feat/v1.10-ui-ux-overhaul` (release prep) -> `main`
+- **App version string:** `1.10.0`; the clean-room smoke must report `version:"1.10.0"`.
 - **Rule:** never print, paste into a ticket, or commit API keys, Notion tokens, or `data/secrets.dat`. Keys are write-only (DPAPI); only the 4-character hint may appear.
 - **Result legend:** mark `[x]` only when the item's **PASS** statement is true. Record failures with the exact toast, log line, and file path.
 
@@ -24,8 +24,8 @@ Session record:
 
 ### 1.1 Automated gate
 
-- [ ] Backend suite is green: `py -3.12 -m unittest discover -s tests -p "test*.py"` → `OK` (849 tests).
-- [ ] Frontend state tests are green: `cd frontend; npm test` → 52/52 pass (Node 22.18+ for built-in TypeScript test support).
+- [ ] Backend suite is green: `py -3.12 -m unittest discover -s tests -p "test*.py"` → `OK` (859 tests).
+- [ ] Frontend state tests are green: `cd frontend; npm test` → 90/90 pass (Node 22.18+ for built-in TypeScript test support).
 - [ ] Typecheck and production bundle are green: `cd frontend; npm run typecheck; npm run build`.
 - [ ] Working tree contains only the intended QA changes: `git status --porcelain` / `git diff --stat`.
 
@@ -446,6 +446,22 @@ Get-ChildItem $app -Recurse -Directory -Force |
 **PASS:** the frozen app captures and recovers live meetings self-contained beside the `.exe`, with no hardware-handle leak and no forbidden payload.
 
 **PASS:** the frozen app runs entirely self-contained beside the `.exe`, installs ffmpeg on demand, completes a real transcription, and leaks no user state into the ZIP, `%APPDATA%`, or the repo.
+
+---
+
+## 8. v1.10 UI/UX Overhaul Visual QA
+
+- [ ] **Radix Selects are never blank:** open Live Recorder (System audio shows `Auto (Active Windows Output)`), New Batch / Manual Summarize / Meetings & Media preset pickers, and every Settings dropdown - each shows a valid default label immediately, before any click; long labels truncate with `...` and never touch the chevron.
+- [ ] **Select popup layering:** open a dropdown inside Settings (modal) - the popup renders above the modal surface in both Dark and Light, highlights in burnt-orange soft, and shows the accent check on the current item.
+- [ ] **Themed checkbox:** the *Delete local recording after successful transcription* control is a dark themed box (burnt orange when checked), never a white native checkbox.
+- [ ] **Fonts:** page titles and the Rail brand render in Doppio One at normal weight (no synthetic bold); body text is Fog Sans; timers/levels/logs stay JetBrains Mono with tabular figures.
+- [ ] **Live Recorder above the fold (1280x820):** `Capture setup` and the top of `Local recordings` are both visible without resizing; mode segmented control is one row with one hint line; Dual Track shows Microphone and System audio side by side; Test Audio and Start Recording share the footer row.
+- [ ] **Stop handoff:** record briefly, Stop - the new session appears selected in the right-hand Review & Transcribe panel beside the capture stage (no scroll hunt); the form fields are ready for title/participants/preset.
+- [ ] **Library rename/delete:** in Document Studio, rename via the pencil (Enter saves, Escape cancels, empty title is rejected inline); delete via the two-step inline confirmation - the item disappears from the Rail, selection lands on the next item (or empty state), and unrelated items/files are untouched.
+- [ ] **Settings modal:** all five sections load and save; the footer toggles `Unsaved changes` / `All changes saved` without shifting layout; only one solid primary CTA is active per section; keyboard closes with Escape and focus returns to the invoking control.
+- [ ] **Small window:** at the 960x640 minimum size there is no horizontal overflow in Live Recorder, Document Studio or Settings.
+- [ ] **Reduced motion:** with OS reduced-motion on, panel/toast entrances do not animate.
+
 
 ---
 

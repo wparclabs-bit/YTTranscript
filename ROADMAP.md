@@ -4,13 +4,29 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.9.0 - Phase C Live Meeting Audio Recorder** (merge `7d0ad25` on `main`) |
-| Previous release | **v1.8.2 - Phase B Local Offline whisper.cpp STT** (annotated tag `v1.8.2`, main `acbaadf`, released 2026-12-12) |
-| Older release | **v1.8.1 - Sequential AI Provider Settings UX & CI Release Guard** (merge `eafdd46`, released 2026-12-12) |
-| Next milestone | **v1.10 UI/UX overhaul** (branch `feat/v1.10-ui-ux-overhaul`): Wave 1 left-rail/1-CTA/WCAG tokens, Wave 2 Live Recorder handoff + Library rename/delete, Wave 3 self-hosted Doppio One/Fog Sans, Radix Select migration, above-the-fold Live Recorder, SettingsModal split — unreleased, no version bump yet. Phase B Slice B2 (NVIDIA NIM Riva gRPC) remains **Deferred** (ADR 0012 §7); Phase C hardware QA is manual |
-| Test baseline | **859/859** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **84/84** frontend tests (`npm test`); 849 backend / 52 frontend at v1.9.0 → 859 / 84 during v1.10 Waves 2–3 |
+| Current release | **v1.10.0 - UI/UX Overhaul** (merge of `feat/v1.10-ui-ux-overhaul` to `main`) |
+| Previous release | **v1.9.0 - Phase C Live Meeting Audio Recorder** (merge `7d0ad25` on `main`, released 2026-12-13) |
+| Older release | **v1.8.2 - Phase B Local Offline whisper.cpp STT** (annotated tag `v1.8.2`, main `acbaadf`, released 2026-12-12) |
+| Next milestone | **Deferred backlog planning** (see below): multi-video meta-summary, preset packs JSON export/import; Phase B Slice B2 (NVIDIA NIM Riva gRPC) remains **Deferred** (ADR 0012 §7); Phase C hardware QA sign-off is manual |
+| Test baseline | **859/859** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **90/90** frontend tests (`npm test`); 849 backend / 52 frontend at v1.9.0 -> 859 / 90 at v1.10.0 |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser or network dependency for rendering/export; `ffmpeg.exe` is an **optional on-demand audio sidecar** (never bundled in the ZIP) |
 | Tag rule | `v1.8.2`, `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+
+---
+
+## v1.10.0 - 2026-12-13 (`feat/v1.10-ui-ux-overhaul`)
+
+UI/UX overhaul in three waves: Wave 1 collapsible left rail, one-CTA
+discipline, WCAG AA tokens and error states (`9f28c3d`); Wave 2 Live Recorder
+two-column handoff, safe Library rename/delete and copy cleanup (`e6db74a`);
+Wave 3 self-hosted Doppio One/Fog Sans, full Radix Select migration with the
+empty-value sentinel fix, above-the-fold Live Recorder layout, the 2,684 ->
+305 line SettingsModal split behind an accessible Modal, and the measured
+typography scale. Artifact `dist/YTTranscript-v1.10.0-Portable-win64.zip` -
+77,630,555 bytes, SHA-256 `1c91e82868087811e98066c439cf84b74af223928fc4b66113cde55cece80346`;
+291 entries, `testzip()` clean, `_portaudiowpatch` and both font families
+bundled, zero forbidden payload. Clean-room smoke `smoke-v110-final.json`:
+exit 0, `version: "1.10.0"`, `ready: true`, `errors: []`, no `error.log`.
 
 ---
 

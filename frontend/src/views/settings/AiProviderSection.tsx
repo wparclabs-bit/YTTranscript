@@ -828,7 +828,7 @@ export function AiProviderSection({
                                     className="inline-flex min-w-0 items-center gap-1 px-2 py-1 text-[11px] text-secondary transition-colors hover:text-ink"
                                   >
                                     {row.pinned ? (
-                                      <Pin className="h-3 w-3 shrink-0 text-accent" />
+                                      <Pin className="h-3 w-3 shrink-0 text-accent-text" />
                                     ) : null}
                                     <span className="max-w-[180px] truncate">{row.label}</span>
                                   </button>

@@ -82,7 +82,7 @@ export function AiModelSwitcher({ config, onConfigChanged, onOpenSettings, onToa
         onClick={() => setOpen((value) => !value)}
         className="flex h-9 w-full items-center gap-2 rounded-lg border border-subtle bg-input px-3 text-left text-[13px] text-ink transition-colors hover:border-strong disabled:opacity-50"
       >
-        <Bot className="h-4 w-4 shrink-0 text-accent" />
+        <Bot className="h-4 w-4 shrink-0 text-accent-text" />
         <span className="min-w-0 flex-1 truncate">
           {modelWarning
             ? t("aiSwitcher.noModelSelected", { profile: activeProfile.label })
@@ -117,7 +117,7 @@ export function AiModelSwitcher({ config, onConfigChanged, onOpenSettings, onToa
                     isActive ? "bg-accent-soft text-ink" : "text-secondary"
                   }`}
                 >
-                  {row.pinned ? <Pin className="h-3.5 w-3.5 shrink-0 text-accent" /> : null}
+                  {row.pinned ? <Pin className="h-3.5 w-3.5 shrink-0 text-accent-text" /> : null}
                   <span className="min-w-0 flex-1 truncate">{row.label}</span>
                   {row.pinned ? <Badge tone="accent">{t("aiSwitcher.pinned")}</Badge> : null}
                   {!row.pinned && row.recent ? <Badge>{t("aiSwitcher.recent")}</Badge> : null}
@@ -132,7 +132,7 @@ export function AiModelSwitcher({ config, onConfigChanged, onOpenSettings, onToa
               setOpen(false);
               onOpenSettings();
             }}
-            className="mt-1 flex w-full items-center gap-2 rounded-lg border-t border-subtle px-2.5 py-2 text-left text-[13px] text-accent transition-colors hover:bg-hover"
+            className="mt-1 flex w-full items-center gap-2 rounded-lg border-t border-subtle px-2.5 py-2 text-left text-[13px] text-accent-text transition-colors hover:bg-hover"
           >
             <Settings2 className="h-3.5 w-3.5" />
             {t("aiSwitcher.openAiSettings")}

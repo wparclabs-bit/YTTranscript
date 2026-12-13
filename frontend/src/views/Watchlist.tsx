@@ -332,7 +332,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
 
       <div className="rounded-xl border border-subtle bg-surface p-4">
         <div className="mb-3 flex items-center gap-2">
-          <Rss className="h-4 w-4 text-accent" />
+          <Rss className="h-4 w-4 text-accent-text" />
           <h3 className="text-[13px] font-semibold text-ink">{t("watchlist.addSourceTitle")}</h3>
         </div>
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_220px_110px_auto]">
@@ -458,7 +458,7 @@ export function Watchlist({ config, jobActive, onJobStarted, onWatchlistChanged,
       <div className="mt-8">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-            <ListVideo className="h-4 w-4 text-accent" />
+            <ListVideo className="h-4 w-4 text-accent-text" />
             {t("watchlist.newVideos")}
             {allNew.length > 0 ? <Badge tone="warning">{allNew.length}</Badge> : null}
           </h3>

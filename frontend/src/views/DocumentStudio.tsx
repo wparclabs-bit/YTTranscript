@@ -475,7 +475,7 @@ export function DocumentStudio({
                       href={item.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-accent hover:text-accent-hover"
+                      className="inline-flex items-center gap-1 text-accent-text hover:text-accent-text-hover"
                       onClick={(event) => {
                         event.preventDefault();
                         void bridge.open_external_url(item.url);
@@ -503,7 +503,7 @@ export function DocumentStudio({
                       href={notionPageUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-accent hover:text-accent-hover"
+                      className="inline-flex items-center gap-1 text-accent-text hover:text-accent-text-hover"
                       onClick={(event) => {
                         event.preventDefault();
                         void bridge.open_external_url(notionPageUrl);
@@ -667,7 +667,7 @@ export function DocumentStudio({
                     onClick={() => setSummaryIndex(index)}
                     className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 ${
                       index === summaryIndex
-                        ? "border-accent/40 bg-accent-soft text-accent"
+                        ? "border-accent/40 bg-accent-soft text-accent-text"
                         : "border-subtle bg-input text-secondary hover:text-ink"
                     }`}
                   >
@@ -775,7 +775,7 @@ export function DocumentStudio({
                 <ol className="mt-3 space-y-1.5 border-t border-subtle pt-3">
                   {item.meta.sources.map((source) => (
                     <li key={`${source.ref}-${source.id}`} className="flex items-start gap-2">
-                      <span className="mt-0.5 shrink-0 font-mono text-[11px] font-medium tabular-nums text-accent">
+                      <span className="mt-0.5 shrink-0 font-mono text-[11px] font-medium tabular-nums text-accent-text">
                         [{source.ref}]
                       </span>
                       <span className="min-w-0 flex-1">
@@ -801,7 +801,7 @@ export function DocumentStudio({
                               void bridge.open_external_url(source.url);
                             }
                           }}
-                          className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-accent transition-colors hover:text-accent-hover"
+                          className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-accent-text transition-colors hover:text-accent-text-hover"
                         >
                           {t("studio.openSource")} <ExternalLink className="h-3 w-3" />
                         </a>

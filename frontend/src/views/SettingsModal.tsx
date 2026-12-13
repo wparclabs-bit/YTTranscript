@@ -211,7 +211,7 @@ export function SettingsModal({
               aria-current={section === id ? "page" : undefined}
               onClick={() => onSectionChange(id)}
               className={`mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-medium transition-colors duration-150 ${
-                section === id ? "bg-accent-soft text-accent" : "text-secondary hover:bg-hover hover:text-ink"
+                section === id ? "bg-accent-soft text-accent-text" : "text-secondary hover:bg-hover hover:text-ink"
               }`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />

@@ -54,37 +54,52 @@
 
 :root,
 :root[data-theme="dark"] {
-  --bg-app: #191817;
-  --bg-app-rgb: 25 24 23;
-  --bg-rail: #141312;
-  --bg-rail-rgb: 20 19 18;
-  --bg-surface: #22201e;
-  --bg-surface-rgb: 34 32 30;
-  --bg-surface-elevated: #282522;
-  --bg-surface-elevated-rgb: 40 37 34;
-  --bg-card: #262320;
-  --bg-card-rgb: 38 35 32;
-  --bg-input: #1b1917;
-  --bg-input-rgb: 27 25 23;
-  --bg-hover: #2b2825;
-  --bg-hover-rgb: 43 40 37;
-  --border-subtle: rgba(255, 248, 238, 0.08);
-  --border-strong: rgba(255, 248, 238, 0.16);
-  --border-strong-rgb: 255 248 238;
+  /* Radix Colors v3 Mauve Dark neutrals + Tomato accent (v1.12.0).
+     Steps: 1 app canvas, 2 rail/input, 3 surface/card, 4 hover,
+     5 elevated, 11 secondary text, 12 primary ink. Borders keep the
+     translucent alpha architecture (Mauve-12 tint at 8%/16%), so every
+     Tailwind opacity utility keeps working unchanged. */
+  --bg-app: #121113;
+  --bg-app-rgb: 18 17 19;
+  --bg-rail: #1a191b;
+  --bg-rail-rgb: 26 25 27;
+  --bg-surface: #232225;
+  --bg-surface-rgb: 35 34 37;
+  --bg-surface-elevated: #323035;
+  --bg-surface-elevated-rgb: 50 48 53;
+  --bg-card: #232225;
+  --bg-card-rgb: 35 34 37;
+  --bg-input: #1a191b;
+  --bg-input-rgb: 26 25 27;
+  --bg-hover: #2b292d;
+  --bg-hover-rgb: 43 41 45;
+  --border-subtle: rgba(238, 238, 240, 0.08);
+  --border-strong: rgba(238, 238, 240, 0.16);
+  --border-strong-rgb: 238 238 240;
   --border-strong-alpha: 0.16;
-  --text-primary: #f3efea;
-  --text-primary-rgb: 243 239 234;
-  --text-secondary: #aba398;
-  --text-secondary-rgb: 171 163 152;
-  --text-muted: #968e84;
-  --text-muted-rgb: 150 142 132;
-  --accent: #d97757;
-  --accent-rgb: 217 119 87;
-  --accent-hover: #e48667;
-  --accent-hover-rgb: 228 134 103;
-  --accent-soft: rgba(217, 119, 87, 0.14);
-  --accent-soft-rgb: 217 119 87;
+  --text-primary: #eeeef0;
+  --text-primary-rgb: 238 238 240;
+  --text-secondary: #b5b2bc;
+  --text-secondary-rgb: 181 178 188;
+  /* Mauve 10<->11 interpolation: pure Mauve-10 text fails AA on elevated. */
+  --text-muted: #9c9aa4;
+  --text-muted-rgb: 156 154 164;
+  /* Tomato solid (focus/progress/CTA fills) + Tomato-11 text accent.
+     White on Tomato-9 is 3.87:1 (fail), so solid buttons pair the solid
+     with dark on-accent text (4.87:1); accent *text* uses Tomato-11,
+     which passes AA on every dark surface (Tomato-9 as text fails on
+     surface/elevated). */
+  --accent: #e54d2e;
+  --accent-rgb: 229 77 46;
+  --accent-hover: #ec6142;
+  --accent-hover-rgb: 236 97 66;
+  --accent-soft: rgba(229, 77, 46, 0.14);
+  --accent-soft-rgb: 229 77 46;
   --accent-soft-alpha: 0.14;
+  --accent-text: #ff977d;
+  --accent-text-rgb: 255 151 125;
+  --accent-text-hover: #fbd3cb;
+  --accent-text-hover-rgb: 251 211 203;
   /* Working orbit ring: neon green, high contrast against the dark terracotta accent. */
   --working-orbit-arc: #39ff14;
   --working-orbit-track: rgba(57, 255, 20, 0.22);
@@ -96,9 +111,9 @@
   --warning-rgb: 217 161 74;
   --danger: #dc6b63;
   --danger-rgb: 220 107 99;
-  --text-on-accent: #1b1310;
-  --text-on-accent-rgb: 27 19 16;
-  --shadow-card: 0 1px 0 rgba(255, 248, 238, 0.03);
+  --text-on-accent: #121113;
+  --text-on-accent-rgb: 18 17 19;
+  --shadow-card: 0 1px 0 rgba(238, 238, 240, 0.03);
   --log-ok: #8fc8a5;
   --log-warn: #e0b56c;
   --log-error: #ea8a82;
@@ -137,6 +152,12 @@
   --accent-soft: rgba(198, 97, 63, 0.1);
   --accent-soft-rgb: 198 97 63;
   --accent-soft-alpha: 0.1;
+  /* Accent *text* token (shared with dark): deeper Tomato steps so text
+     accents pass AA on light surfaces; solid accent stays #c6613f. */
+  --accent-text: #a44a2c;
+  --accent-text-rgb: 164 74 44;
+  --accent-text-hover: #8f3d1f;
+  --accent-text-hover-rgb: 143 61 31;
   /* Working orbit ring: vivid neon green tuned for the warm light surface. */
   --working-orbit-arc: #00d936;
   --working-orbit-track: rgba(0, 217, 54, 0.22);
@@ -196,7 +217,7 @@ input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 a:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: 2px;
 }
 
@@ -267,12 +288,12 @@ a:focus-visible {
   font-weight: 650;
 }
 .md-body a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
-  border-bottom: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent-text) 45%, transparent);
 }
 .md-body a:hover {
-  color: var(--accent-hover);
+  color: var(--accent-text-hover);
 }
 .md-body ul,
 .md-body ol {
@@ -535,8 +556,8 @@ a:focus-visible {
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--accent-soft);
-  color: var(--accent);
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  color: var(--accent-text);
+  border: 1px solid color-mix(in srgb, var(--accent-text) 28%, transparent);
   text-decoration: none;
 }
 .timestamp-pill:hover {

@@ -193,7 +193,7 @@ export function NewBatch({
             </Button>
             <button
               onClick={onConfigure}
-              className="mt-2 w-full text-center text-[12px] text-muted transition-colors hover:text-accent"
+              className="mt-2 w-full text-center text-[12px] text-muted transition-colors hover:text-accent-text"
             >
               {t("batch.configureTranscription")}
             </button>

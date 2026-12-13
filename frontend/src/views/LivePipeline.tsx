@@ -321,7 +321,7 @@ export function LivePipeline({
                         complete
                           ? "border-accent bg-accent text-on-accent"
                           : active
-                            ? "border-accent bg-accent-soft text-accent"
+                            ? "border-accent bg-accent-soft text-accent-text"
                             : "border-strong bg-input text-muted"
                       }`}
                     >

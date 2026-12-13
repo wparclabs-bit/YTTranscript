@@ -157,7 +157,7 @@ function RailNav({
     status?.tone === "warning"
       ? "text-warning"
       : status?.tone === "accent"
-        ? "text-accent"
+        ? "text-accent-text"
         : "text-danger";
   return (
     <button
@@ -176,7 +176,7 @@ function RailNav({
           className="absolute left-0 top-1/2 h-5 w-[2px] -translate-y-1/2 rounded-full bg-[var(--accent)]"
         />
       ) : null}
-      <span className={active ? "text-accent" : "text-current"}>{icon}</span>
+      <span className={active ? "text-accent-text" : "text-current"}>{icon}</span>
       {collapsed ? (
         status ? (
           <span
@@ -523,7 +523,7 @@ export function Rail({
             : "items-center gap-2.5 px-3"
         }`}
       >
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent-soft text-accent">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent-soft text-accent-text">
           <AudioLines className="h-4 w-4" />
         </div>
         {!collapsed ? (
@@ -549,7 +549,7 @@ export function Rail({
                 type="button"
                 onClick={onOpenAppUpdate}
                 aria-label={t("rail.updateAvailableAria", { version: appUpdateVersion })}
-                className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent transition-colors duration-150 hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-text transition-colors duration-150 hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
               >
                 <Download className="h-3.5 w-3.5 shrink-0" />
                 {t("rail.updateAvailable", { version: appUpdateVersion })}
@@ -596,7 +596,7 @@ export function Rail({
                 onClick={onToggleMetaSelectMode}
                 className={`inline-flex h-7 items-center rounded-lg border px-2 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${
                   metaSelectMode
-                    ? "border-accent/50 bg-card text-accent"
+                    ? "border-accent/50 bg-card text-accent-text"
                     : "border-subtle bg-transparent text-secondary hover:bg-hover hover:text-ink"
                 }`}
               >
@@ -637,7 +637,7 @@ export function Rail({
                 <button
                   type="button"
                   onClick={onNewBatch}
-                  className="mt-2 text-[12px] font-medium text-accent transition-colors hover:text-accent-hover"
+                  className="mt-2 text-[12px] font-medium text-accent-text transition-colors hover:text-accent-text-hover"
                 >
                   {t("rail.startYouTubeBatch")}
                 </button>
@@ -685,7 +685,7 @@ export function Rail({
                     type="button"
                     disabled={metaSelectedIds.length < 2}
                     onClick={onSynthesizeMeta}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-accent/50 bg-surface-elevated px-3 text-[12px] font-semibold text-accent transition-colors duration-150 hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-accent/50 bg-surface-elevated px-3 text-[12px] font-semibold text-accent-text transition-colors duration-150 hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     {metaStrings.synthesize}
@@ -710,7 +710,7 @@ export function Rail({
             }`}
           >
             {collapsed ? (
-              <span className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg text-accent">
+              <span className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg text-accent-text">
                 {job?.paused ? (
                   <PauseCircle className="h-4 w-4" />
                 ) : (
@@ -721,7 +721,7 @@ export function Rail({
             ) : (
               <>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-accent">
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-accent-text">
                     {job?.paused ? (
                       <PauseCircle className="h-3.5 w-3.5" />
                     ) : (

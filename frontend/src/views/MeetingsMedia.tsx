@@ -265,7 +265,7 @@ export function MeetingsMedia({
 
             {file ? (
               <div className="mt-4 flex items-center gap-3 rounded-lg border border-subtle bg-input px-3 py-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
                   <FileAudio className="h-4 w-4" />
                 </span>
                 <div className="min-w-0 flex-1">
@@ -287,7 +287,7 @@ export function MeetingsMedia({
                 disabled={picking || busy || jobActive}
                 className="mt-4 flex w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-strong bg-surface/60 px-4 py-8 text-center transition-colors duration-150 hover:border-accent/60 hover:bg-hover/40 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-accent-soft text-accent">
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-accent-soft text-accent-text">
                   <AudioLines className="h-5 w-5" />
                 </span>
                 <span className="text-[13px] font-medium text-ink">

@@ -830,7 +830,7 @@ export default function App() {
                   onClick={() => openMetaSummary(batchMetaCandidates)}
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-strong bg-surface-elevated px-3 text-[12px] font-semibold text-ink transition-colors duration-150 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
                 >
-                  <Sparkles className="h-3.5 w-3.5 text-accent" />
+                  <Sparkles className="h-3.5 w-3.5 text-accent-text" />
                   {metaStrings.metaSummaryCount(batchMetaCandidates.length)}
                 </button>
               ) : null}

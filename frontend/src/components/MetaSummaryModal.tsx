@@ -313,7 +313,7 @@ export function MetaSummaryModal({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-2">
-                        <span className="font-mono text-[11px] font-medium tabular-nums text-accent">
+                        <span className="font-mono text-[11px] font-medium tabular-nums text-accent-text">
                           [{source.source_ref}]
                         </span>
                         <span className="min-w-0 truncate text-[13px] font-medium text-ink" title={source.title}>

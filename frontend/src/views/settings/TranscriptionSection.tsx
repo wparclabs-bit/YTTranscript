@@ -424,7 +424,7 @@ export function TranscriptionSection({
                 </div>
                 <div className="rounded-lg border border-subtle bg-input p-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Mic className="h-3.5 w-3.5 shrink-0 text-accent" />
+                    <Mic className="h-3.5 w-3.5 shrink-0 text-accent-text" />
                     <div className="text-[12px] font-medium text-secondary">
                       {isLocalWhisper ? t("settingsStt.localHeading") : t("settingsStt.cloudHeading")}
                     </div>
@@ -615,7 +615,7 @@ export function TranscriptionSection({
                     <div className="mt-3 space-y-3 rounded-lg border border-subtle bg-surface/50 p-3">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <Cpu className="h-3.5 w-3.5 shrink-0 text-accent" />
+                          <Cpu className="h-3.5 w-3.5 shrink-0 text-accent-text" />
                           <span className="text-[12px] font-semibold text-secondary">
                             {t("settingsStt.runtimeHardware")}
                           </span>

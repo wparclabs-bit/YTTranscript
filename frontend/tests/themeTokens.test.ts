@@ -128,3 +128,83 @@ test("every referenced --*-rgb channel variable is defined as R G B in both them
     }
   }
 });
+
+// --- Radix Colors v3 dark palette (Mauve Dark + Tomato, v1.12.0) ----------
+// Solid Tomato-9 fails AA as *text* on dark surfaces, so accent text uses
+// the dedicated accent-text tokens (Tomato-11 dark / deep Tomato light)
+// while bg-accent keeps the solid step with dark on-accent button text.
+const DARK_SURFACES = [
+  "--bg-app-rgb",
+  "--bg-rail-rgb",
+  "--bg-input-rgb",
+  "--bg-surface-rgb",
+  "--bg-card-rgb",
+  "--bg-hover-rgb",
+  "--bg-surface-elevated-rgb",
+] as const;
+
+function assertContrast(
+  fg: [number, number, number],
+  bg: [number, number, number],
+  label: string,
+) {
+  const ratio = contrast(fg, bg);
+  assert.ok(ratio >= 4.5, `${label} contrast ${ratio.toFixed(2)} < 4.5`);
+}
+
+test("dark primary/secondary/muted text meets WCAG AA 4.5:1 on every dark surface", () => {
+  for (const textVar of ["--text-primary-rgb", "--text-secondary-rgb", "--text-muted-rgb"]) {
+    const fg = rgbFrom(darkBlock, textVar);
+    for (const surfaceVar of DARK_SURFACES) {
+      assertContrast(fg, rgbFrom(darkBlock, surfaceVar), `dark ${textVar} on ${surfaceVar}`);
+    }
+  }
+});
+
+test("dark accent text meets WCAG AA 4.5:1 on dark surfaces and accent-soft tints", () => {
+  const accentText = rgbFrom(darkBlock, "--accent-text-rgb");
+  const accentTextHover = rgbFrom(darkBlock, "--accent-text-hover-rgb");
+  const accent = rgbFrom(darkBlock, "--accent-rgb");
+  const softAlphaMatch = darkBlock.match(/--accent-soft-alpha:\s*([\d.]+)\s*;/);
+  assert.ok(softAlphaMatch, "dark theme is missing --accent-soft-alpha");
+  const softAlpha = Number(softAlphaMatch![1]);
+  for (const surfaceVar of DARK_SURFACES) {
+    assertContrast(accentText, rgbFrom(darkBlock, surfaceVar), `dark accent-text on ${surfaceVar}`);
+  }
+  for (const surfaceVar of ["--bg-surface-rgb", "--bg-surface-elevated-rgb"] as const) {
+    const tint = composite(accent, rgbFrom(darkBlock, surfaceVar), softAlpha);
+    assertContrast(accentText, tint, `dark accent-text on accent-soft tint over ${surfaceVar}`);
+  }
+  for (const surfaceVar of ["--bg-surface-rgb", "--bg-surface-elevated-rgb"] as const) {
+    assertContrast(
+      accentTextHover,
+      rgbFrom(darkBlock, surfaceVar),
+      `dark accent-text-hover on ${surfaceVar}`,
+    );
+  }
+});
+
+test("accent button text (on-accent on solid accent) meets WCAG AA 4.5:1", () => {
+  // Dark: dark Mauve-1 text on Tomato-9 / Tomato-10 hover.
+  const darkOnAccent = rgbFrom(darkBlock, "--text-on-accent-rgb");
+  assertContrast(darkOnAccent, rgbFrom(darkBlock, "--accent-rgb"), "dark on-accent on accent");
+  assertContrast(
+    darkOnAccent,
+    rgbFrom(darkBlock, "--accent-hover-rgb"),
+    "dark on-accent on accent-hover",
+  );
+  // Light: on-accent text on the light solid accent (resting state).
+  const lightOnAccent = rgbFrom(lightBlock, "--text-on-accent-rgb");
+  assertContrast(lightOnAccent, rgbFrom(lightBlock, "--accent-rgb"), "light on-accent on accent");
+});
+
+test("focus outline token (accent-text) meets WCAG AA 4.5:1 on app and surface in both themes", () => {
+  for (const [theme, block] of [
+    ["dark", darkBlock],
+    ["light", lightBlock],
+  ] as const) {
+    const focus = rgbFrom(block, "--accent-text-rgb");
+    assertContrast(focus, rgbFrom(block, "--bg-app-rgb"), `${theme} accent-text on bg-app`);
+    assertContrast(focus, rgbFrom(block, "--bg-surface-rgb"), `${theme} accent-text on bg-surface`);
+  }
+});

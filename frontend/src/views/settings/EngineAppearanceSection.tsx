@@ -285,7 +285,7 @@ export function EngineAppearanceSection({
                     <button
                       onClick={() => onThemeChange("dark")}
                       className={`flex flex-1 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-[12px] ${
-                        theme === "dark" ? "border-accent/40 bg-accent-soft text-accent" : "border-subtle text-secondary"
+                        theme === "dark" ? "border-accent/40 bg-accent-soft text-accent-text" : "border-subtle text-secondary"
                       }`}
                     >
                       <Moon className="h-3.5 w-3.5" /> {t("settingsGeneral.dark")}
@@ -293,7 +293,7 @@ export function EngineAppearanceSection({
                     <button
                       onClick={() => onThemeChange("light")}
                       className={`flex flex-1 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-[12px] ${
-                        theme === "light" ? "border-accent/40 bg-accent-soft text-accent" : "border-subtle text-secondary"
+                        theme === "light" ? "border-accent/40 bg-accent-soft text-accent-text" : "border-subtle text-secondary"
                       }`}
                     >
                       <Sun className="h-3.5 w-3.5" /> {t("settingsGeneral.light")}

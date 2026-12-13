@@ -124,7 +124,7 @@ function RecorderStatusBadge({ state }: { state: string }) {
   }
   if (state === "testing") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-accent">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-accent-text">
         <AudioLines className="h-3 w-3" />
         TEST
       </span>
@@ -754,7 +754,7 @@ export function LiveRecorderPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-subtle pb-3">
         <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] leading-snug text-secondary">
-          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-accent" />
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-accent-text" />
           <span>
             <span className="font-medium text-ink">{t("recorder.local101")}</span>{" "}
             {t("recorder.local101Desc")}
@@ -1044,7 +1044,7 @@ export function LiveRecorderPanel({
                   }`}
                 >
                   <span className="flex items-center justify-center gap-1.5">
-                    {selected ? <Check className="h-3.5 w-3.5 shrink-0 text-accent" /> : null}
+                    {selected ? <Check className="h-3.5 w-3.5 shrink-0 text-accent-text" /> : null}
                     {t(modeLabelKey(item.id))}
                   </span>
                 </button>
@@ -1185,7 +1185,7 @@ export function LiveRecorderPanel({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" />
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent-text" />
               <div className="min-w-0">
                 <div className="truncate text-[13px] font-medium text-ink">
                   {(job.stage ? formatStage(job.stage) : job.stage_label) ||
@@ -1467,7 +1467,7 @@ export function LiveRecorderPanel({
                     </span>
                     <button
                       type="button"
-                      className="shrink-0 font-medium text-accent hover:text-accent-hover"
+                      className="shrink-0 font-medium text-accent-text hover:text-accent-text-hover"
                       onClick={() => {
                         if (isLocalWhisper && !ffmpegAvailable) {
                           onOpenSettings("engine");

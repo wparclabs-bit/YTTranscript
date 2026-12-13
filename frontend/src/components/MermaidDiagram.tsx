@@ -9,20 +9,21 @@ import type { FlowchartDiagram as FlowchartDiagramData } from "../lib/types";
 type Theme = "dark" | "light";
 
 const THEMES: Record<Theme, Record<string, string>> = {
+  // Radix Mauve Dark + Tomato (mirrors the dark CSS tokens in index.css).
   dark: {
-    background: "#1b1917",
-    primaryColor: "#2b2825",
-    primaryTextColor: "#f3efea",
-    primaryBorderColor: "#d97757",
-    lineColor: "#aba398",
-    secondaryColor: "#22201e",
-    tertiaryColor: "#191817",
-    edgeLabelBackground: "#1b1917",
-    clusterBkg: "#22201e",
-    clusterBorder: "#3a352f",
-    nodeBorder: "#d97757",
-    mainBkg: "#2b2825",
-    textColor: "#f3efea",
+    background: "#1a191b",
+    primaryColor: "#2b292d",
+    primaryTextColor: "#eeeef0",
+    primaryBorderColor: "#e54d2e",
+    lineColor: "#b5b2bc",
+    secondaryColor: "#232225",
+    tertiaryColor: "#121113",
+    edgeLabelBackground: "#1a191b",
+    clusterBkg: "#232225",
+    clusterBorder: "#3c393f",
+    nodeBorder: "#e54d2e",
+    mainBkg: "#2b292d",
+    textColor: "#eeeef0",
   },
   light: {
     background: "#f7f5ee",

@@ -4,10 +4,10 @@
 
 No installer. No account. No cloud required.
 
-[![Download v1.13.0 Portable ZIP](https://img.shields.io/badge/Download-v1.13.0%20Portable%20ZIP-e54d2e?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.13.0)
+[![Download v1.14.0 Portable ZIP](https://img.shields.io/badge/Download-v1.14.0%20Portable%20ZIP-e54d2e?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.14.0)
 [![User Guide (English)](https://img.shields.io/badge/User%20Guide-English-232225?style=for-the-badge&logo=readthedocs&logoColor=white)](docs/USER_GUIDE.md)
 [![Panduan Pengguna (Indonesia)](https://img.shields.io/badge/Panduan%20Pengguna-Indonesia-232225?style=for-the-badge)](docs/USER_GUIDE.id.md)
-[![Changelog](https://img.shields.io/badge/Changelog-v1.13.0-b5b2bc?style=for-the-badge&logo=git&logoColor=white)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/Changelog-v1.14.0-b5b2bc?style=for-the-badge&logo=git&logoColor=white)](CHANGELOG.md)
 
 <p align="center">
   <img src="docs/screenshots/01-new-batch-dark.png" alt="The YTTranscript New Batch workspace in the Mauve Dark theme, with the left Rail, URL input and AI provider switcher" width="920">
@@ -18,11 +18,11 @@ No installer. No account. No cloud required.
 ## What You Can Do
 
 - **Save YouTube transcripts in bulk.** Paste videos, Shorts, playlists or channels; YTTranscript downloads the original-language captions one at a time with a polite anti-rate-limit queue, skips what you already have, and writes clean Markdown with clickable timestamps.
-- **Turn anything into an AI summary or diagram.** Seven ready presets (Exhaustive, Executive Brief, Study Notes, SOP, Minutes of Meeting, Editorial Flowchart, Custom) plus an editable prompt, automatic long-transcript splitting, and 18 editorial diagram styles rendered as crisp vector art.
+- **Turn anything into an AI summary or diagram.** Seven ready presets (Exhaustive, Executive Brief, Study Notes, SOP, Minutes of Meeting, Editorial Flowchart, Custom) plus an editable prompt, automatic long-transcript splitting, and 18 editorial diagram styles rendered as crisp vector art. Export your presets as a JSON Preset Pack and import them on another installation.
 - **Capture meetings as they happen.** Record microphone and system audio on separate tracks, pause safely, recover after a crash, then transcribe and generate Minutes of Meeting with decisions, action items, owners and deadlines.
 - **Transcribe offline when privacy matters.** Local Whisper runs entirely on your PC with no API key and no upload - CPU by default, NVIDIA CUDA if you have it. Or use one of four cloud speech-to-text providers when you need speed or speaker labels.
 - **Research across many sources.** Select 2-10 videos, meetings or documents and synthesize them into one cited Master Guide, Comparison Matrix, Playbook, Debate map or Study Pack.
-- **Take the results anywhere.** Export PDF, a self-contained HTML Reader, a Markdown bundle, Obsidian or Notion - and switch the whole interface between English and Bahasa Indonesia. Everything stays in one folder you can copy to a USB drive.
+- **Take the results anywhere.** Export PDF, a self-contained HTML Reader, a Markdown bundle, Obsidian or Notion - and switch the whole interface between English and Bahasa Indonesia. The offline User Guide opens in-app in your current language. Everything stays in one folder you can copy to a USB drive.
 
 ## Visual Tour
 
@@ -35,7 +35,7 @@ No installer. No account. No cloud required.
 
 ## Quick Start
 
-1. **Download and extract.** Grab `YTTranscript-v1.13.0-Portable-win64.zip` from [GitHub Releases](https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.13.0) and extract it to any folder or USB drive.
+1. **Download and extract.** Grab `YTTranscript-v1.14.0-Portable-win64.zip` from [GitHub Releases](https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.14.0) and extract it to any folder or USB drive.
 2. **Run `YTTranscript.exe`.** If SmartScreen warns because the app is unsigned, choose **More info → Run anyway**. On Windows 10, install the free WebView2 runtime once if prompted.
 3. **Paste a YouTube link - or start recording.** Drop URLs into **New Batch**, or open **Meetings & Media** to record a meeting or import an audio/video file. The first summary asks you to add an AI provider key in Settings.
 
@@ -78,7 +78,7 @@ The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` →
 the WebView2 native DLLs, with hidden imports for Markdown and the WebView2
 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a
 clean `dist/YTTranscript/`, audits user-state exclusions, and writes
-**`dist/YTTranscript-v1.13.0-Portable-win64.zip`** without touching earlier
+**`dist/YTTranscript-v1.14.0-Portable-win64.zip`** without touching earlier
 release ZIPs.
 
 Run the backend tests with `py -3.12 -m unittest discover -s tests -p "test*.py"`;
@@ -161,32 +161,33 @@ rationale and the atomic-slot PDF pipeline - is in
 | Dual-language UI | Instant English ↔ Bahasa Indonesia switching across workspace, Settings, toasts and errors; persists in the portable config | v1.12.0 |
 | Actual token usage | Provider-reported input/output/total tokens and call count in frontmatter, with a partial flag and one neutral pill in three surfaces | v1.13.0 |
 | Meta-Summary discoverability | Always-visible Rail entry with a bilingual 2-source explanation, compact collapsed-Rail icon, safe selection exit | v1.13.0 |
+| Preset Packs & custom presets | JSON export/import with schema validation, 512 KB / 50 / 64 caps, Custom badge, two-click delete; built-ins read-only | v1.14.0 |
+| In-app User Guide | Opens the offline EN/ID HTML guide from the Rail footer or Settings → Engine & Appearance | v1.14.0 |
+| Light-mode hover contrast | `accent-hover` tuned so on-accent text stays above WCAG AA (5.31:1), locked by a token test | v1.14.0 |
 
 </details>
 
 <details>
-<summary><strong>Artifact Checksum SHA-256 (v1.13.0)</strong></summary>
+<summary><strong>Artifact Checksum SHA-256 (v1.14.0)</strong></summary>
 
-Current release: **v1.13.0**, released on `main` at `64a88cb` and tagged
-`v1.13.0` (2026-12-14).
+Current release: **v1.14.0**, released on `main` at merge commit `3e26336`
+and tagged `v1.14.0` (2026-12-15).
 
 | Artifact | Value |
 |---|---|
-| File | `YTTranscript-v1.13.0-Portable-win64.zip` |
-| Size | 77,725,234 bytes |
-| SHA-256 | `447fce510cfd44e9c01d7189f4e50fa9a3db2ec6e5d964092072e69a61db0316` |
+| File | `YTTranscript-v1.14.0-Portable-win64.zip` |
+| Size | 97,900,802 bytes |
+| SHA-256 | `b248c7873470f880d6372bc7d9c11fed3e20159f3dfe36c6e0f61b40872321ca` |
 
 Verify after download with PowerShell:
 
 ```powershell
-Get-FileHash .\YTTranscript-v1.13.0-Portable-win64.zip -Algorithm SHA256
+Get-FileHash .\YTTranscript-v1.14.0-Portable-win64.zip -Algorithm SHA256
 ```
 
-The [GitHub Release](https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.13.0)
-publishes this artifact. The checksum above is the immutable v1.13.0 release ZIP;
-a local ZIP produced by `scripts/package_portable.py` today also bundles the
-offline `UserGuide/`, so it has its own size and checksum. All earlier tags and
-release artifacts are untouched.
+The [GitHub Release](https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.14.0)
+publishes this artifact together with the English and Indonesian User Guide
+PDFs. All earlier tags and release artifacts are untouched.
 
 </details>
 

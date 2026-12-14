@@ -2,12 +2,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, FolderOpen, Sparkles, X } from "lucide-react";
 import { Rail } from "./components/Rail";
 import { Button, IconButton, Toast } from "./components/ui";
+import { TokenUsagePill } from "./components/TokenUsagePill";
 import { getBridge } from "./lib/bridge";
 import { useI18n } from "./lib/I18nContext";
 import { mergeBootstrapStatus } from "./lib/bootstrapStatus";
 import { resolveSelectionAfterLibraryChange } from "./lib/libraryState";
 import { getMetaSummaryStrings } from "./lib/metaSummaryI18n";
 import {
+  META_MIN_SELECTION,
+  countEligibleMetaSources,
   getBatchMetaCandidateIds,
   pruneMetaSelection,
   toggleMetaSelection,
@@ -152,6 +155,16 @@ export default function App() {
   useEffect(() => {
     setMetaSelectedIds((current) => pruneMetaSelection(current, library));
   }, [library]);
+
+  const eligibleMetaCount = countEligibleMetaSources(library);
+
+  // A library that drops below 2 sources must leave select mode cleanly.
+  useEffect(() => {
+    if (metaSelectMode && eligibleMetaCount < META_MIN_SELECTION) {
+      setMetaSelectMode(false);
+      setMetaSelectedIds([]);
+    }
+  }, [eligibleMetaCount, metaSelectMode]);
 
   // A finished meta-summary becomes the preferred selection after refresh,
   // also when the modal was closed while the job was running.
@@ -539,6 +552,10 @@ export default function App() {
         }
         onClearMetaSelection={() => setMetaSelectedIds([])}
         onSynthesizeMeta={() => openMetaSummary(metaSelectedIds)}
+        onOpenMetaSelect={() => {
+          setRailCollapsed(false);
+          setMetaSelectMode(true);
+        }}
         onUiLanguageChanged={(nextLang) =>
           setBootstrap((current) =>
             current ? { ...current, config: { ...current.config, ui_language: nextLang } } : current,
@@ -814,6 +831,7 @@ export default function App() {
               </IconButton>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <TokenUsagePill usage={completedJob.token_usage} />
               {completedDocument ? (
                 <Button
                   size="sm"

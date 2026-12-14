@@ -420,6 +420,15 @@ export function thumbnailDataUrl(channel: string): string {
 }
 
 const INCOTERMS_SUMMARY = [
+  "---",
+  'ai_provider: "openai_compatible"',
+  'ai_model: "gpt-4o-mini"',
+  "input_tokens: 18230",
+  "output_tokens: 2840",
+  "total_tokens: 21070",
+  "ai_calls: 3",
+  "---",
+  "",
   "# Panduan Ekspor: Incoterms & Dokumen",
   "",
   "> **Rangkuman eksekutif** — Negosiasi ekspor yang aman bertumpu pada tiga hal: pemilihan Incoterm yang tepat, dokumen pembayaran yang lengkap, dan perhitungan biaya yang transparan.",
@@ -507,6 +516,16 @@ const INCOTERMS_TRANSCRIPT = [
 ].join("\n");
 
 const TECH_SUMMARY = [
+  "---",
+  'ai_provider: "anthropic"',
+  'ai_model: "claude-sonnet-4-5"',
+  "input_tokens: 12100",
+  "output_tokens: 2400",
+  "total_tokens: 14500",
+  "ai_calls: 2",
+  "usage_partial: true",
+  "---",
+  "",
   "# Designing Resilient Systems",
   "",
   "## Executive Summary",
@@ -770,6 +789,12 @@ export const META_DEMO_DOCUMENT = [
   'strategy: "direct"',
   "source_count: 2",
   "invalid_citations_stripped: 0",
+  'ai_provider: "openai_compatible"',
+  'ai_model: "gpt-4o-mini"',
+  "input_tokens: 24300",
+  "output_tokens: 3860",
+  "total_tokens: 28160",
+  "ai_calls: 3",
   "sources:",
   '  - ref: "S1"',
   '    id: "incoterms01"',

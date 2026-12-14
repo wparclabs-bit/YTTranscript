@@ -37,6 +37,17 @@ const EN = {
     clear: "Clear",
     browse: "Browse",
   },
+  usage: {
+    pillAria: "Token usage: {{tokens}}",
+    tooltipTitle: "Actual token usage reported by the provider",
+    input: "Input tokens",
+    output: "Output tokens",
+    total: "Total tokens",
+    calls: "AI calls",
+    model: "Model",
+    provider: "Provider",
+    partialNote: "Some AI calls did not report token usage, so this total is partial.",
+  },
   rail: {
     workspace: "Workspace",
     expandRail: "Expand Rail",
@@ -71,6 +82,8 @@ const EN = {
     languageSwitcher: "Interface language",
     toggleLanguage: "Switch interface language",
     language: "Language",
+    metaSelectAria: "Select Meta-Summary sources",
+    metaSelectNeedsTwo: "Add at least 2 transcripts or summaries to use Meta-Summary.",
   },
   app: {
     loadingWorkspace: "Loading YT Studio workspace…",
@@ -519,6 +532,7 @@ const EN = {
     cancelledMessage: "Meta-summary generation cancelled. No file was written.",
     metaBadge: "Meta",
     metaDisabledHint: "Meta-summaries cannot be used as meta-summary sources.",
+    synthesizeHint: "Select at least 2 items",
   },
   studio: {
     selectItemTitle: "Select a library item",
@@ -1110,6 +1124,18 @@ const ID: UiDictionary = {
     clear: "Bersihkan",
     browse: "Jelajahi",
   },
+  usage: {
+    pillAria: "Pemakaian token: {{tokens}}",
+    tooltipTitle: "Pemakaian token aktual dari penyedia AI",
+    input: "Token input",
+    output: "Token output",
+    total: "Total token",
+    calls: "Panggilan AI",
+    model: "Model",
+    provider: "Penyedia",
+    partialNote:
+      "Sebagian panggilan AI tidak melaporkan pemakaian token, jadi total ini parsial.",
+  },
   rail: {
     workspace: "Ruang Kerja",
     expandRail: "Perluas Rail",
@@ -1144,6 +1170,9 @@ const ID: UiDictionary = {
     languageSwitcher: "Bahasa antarmuka",
     toggleLanguage: "Ganti bahasa antarmuka",
     language: "Bahasa",
+    metaSelectAria: "Pilih sumber Ringkasan Meta",
+    metaSelectNeedsTwo:
+      "Tambahkan minimal 2 transkrip atau ringkasan untuk memakai Ringkasan Meta.",
   },
   app: {
     loadingWorkspace: "Memuat ruang kerja YT Studio…",
@@ -1584,6 +1613,7 @@ const ID: UiDictionary = {
     cancelledMessage: "Pembuatan ringkasan meta dibatalkan. Tidak ada file yang ditulis.",
     metaBadge: "Meta",
     metaDisabledHint: "Ringkasan meta tidak dapat dipakai sebagai sumber ringkasan meta.",
+    synthesizeHint: "Pilih minimal 2 item",
   },
   studio: {
     selectItemTitle: "Pilih item pustaka",

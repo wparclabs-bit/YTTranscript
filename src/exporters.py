@@ -58,6 +58,63 @@ def yaml_quote(value: Any) -> str:
     return f'"{text}"'
 
 
+# A leading ``---`` block is metadata, never document prose (Studio/PDF/HTML).
+LEADING_FRONTMATTER_RE = re.compile(
+    r"\A\ufeff?---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)",
+    re.MULTILINE | re.DOTALL,
+)
+
+
+def unquote_yaml_scalar(raw: Any) -> str:
+    """Decode a scalar written by :func:`yaml_quote` (double or single quoted)."""
+    text = str(raw or "").strip()
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        inner = text[1:-1]
+        out: list[str] = []
+        index = 0
+        escapes = {"n": "\n", "r": "\r", "t": "\t"}
+        while index < len(inner):
+            char = inner[index]
+            if char == "\\" and index + 1 < len(inner):
+                nxt = inner[index + 1]
+                out.append(escapes.get(nxt, nxt))
+                index += 2
+                continue
+            out.append(char)
+            index += 1
+        return "".join(out)
+    if len(text) >= 2 and text[0] == "'" and text[-1] == "'":
+        return text[1:-1].replace("''", "'")
+    return text
+
+
+def split_frontmatter(text: Any) -> tuple[dict[str, str], str]:
+    """Return ``(flat scalar keys, body)`` for one leading YAML block.
+
+    Nested lists (``sources:``) are skipped: only ``key: scalar`` lines belong
+    to the flat map. Documents without a closed leading block are returned
+    unchanged with an empty map.
+    """
+    raw = str(text or "")
+    match = LEADING_FRONTMATTER_RE.match(raw)
+    if not match:
+        return {}, raw
+    flat: dict[str, str] = {}
+    for line in match.group(1).splitlines():
+        if not line or line[0].isspace() or line.lstrip().startswith("-"):
+            continue
+        key, separator, value = line.partition(":")
+        if separator and key.strip():
+            flat[key.strip()] = unquote_yaml_scalar(value)
+    return flat, raw[match.end():]
+
+
+def strip_leading_frontmatter(text: Any) -> str:
+    """Drop a leading YAML frontmatter block before HTML/PDF rendering."""
+    return LEADING_FRONTMATTER_RE.sub("", str(text or ""), count=1)
+
+
+
 def sanitize_component(
     name: Any,
     *,

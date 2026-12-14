@@ -27,7 +27,12 @@ import diagram_dispatcher
 import flowchart_render
 import flowchart_spec
 from config_manager import atomic_write_text, resolve_output_dir
-from exporters import _ensure_within_root, build_summary_path, summary_metadata
+from exporters import (
+    _ensure_within_root,
+    build_summary_path,
+    strip_leading_frontmatter,
+    summary_metadata,
+)
 
 #: Everything between a ``` fence opener and its closer.
 FENCE_RE = re.compile(r"```(?P<lang>[A-Za-z0-9_-]+)[ \t]*\r?\n(?P<body>.*?)```", re.DOTALL)
@@ -554,6 +559,8 @@ def render_markdown_html(md_text: str, md_path: Path | str, theme: str = "light"
     """Render one summary Markdown document to a self-contained HTML string."""
     theme_name = _theme_name(theme)
     source = Path(md_path)
+    # A leading YAML block is metadata (usage, sources), never rendered prose.
+    md_text = strip_leading_frontmatter(md_text)
     meta = summary_metadata(md_text, source)
     body_text = _strip_summary_header(md_text)
     if flowchart_spec.is_flowchart_payload(md_text):

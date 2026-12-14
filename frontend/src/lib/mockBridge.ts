@@ -17,6 +17,8 @@ import {
   PRESETS,
   thumbnailDataUrl,
 } from "./mockData";
+import { stripLeadingYamlFrontmatter } from "./metaSummaryState";
+import { parseTokenUsageFromMarkdown } from "./tokenUsage";
 import type {
   AiConnectionPayload,
   AiProfile,
@@ -69,6 +71,7 @@ import type {
   TranscriptItem,
   TranscribeRecordingPayload,
   TranscribeRecordingResult,
+  TokenUsage,
   WatchItem,
   WatchItemPayload,
   WatchlistPayload,
@@ -433,7 +436,7 @@ export class MockBridge implements Bridge {
     await delay(80);
     this.recorderStatus.recoverable_sessions = this.recoverableSessions();
     return ok({
-      version: "1.12.0",
+      version: "1.13.0",
       ytdlp_version: this.ytdlpVersion,
       ffmpeg_status: clone(this.ffmpegStatus),
       stt_key_statuses: clone(this.sttKeyStatuses),
@@ -685,6 +688,16 @@ export class MockBridge implements Bridge {
                   .map((item) => item.id);
                 return [...new Set(byPath.length ? byPath : fallback)];
               })(),
+              // v1.13: terminal frame carries the actual reported usage.
+              token_usage: {
+                provider: "openai_compatible",
+                model: this.config.ai_active_model || "gpt-4o-mini",
+                input_tokens: 12_400 * Math.max(1, total),
+                output_tokens: 2_180 * Math.max(1, total),
+                total_tokens: 14_580 * Math.max(1, total),
+                calls: 2 * Math.max(1, total),
+                partial: false,
+              },
             }
           : {}),
       });
@@ -889,6 +902,15 @@ export class MockBridge implements Bridge {
     const fileTag = MOCK_META_FILE_TAGS[mode] ?? "Master Guide";
     const modeLabel = fileTag;
     const mdPath = `mock://_MetaSummaries/${dateStr} - ${safeTitle} [${fileTag}].md`;
+    const usage: TokenUsage = {
+      provider: "openai_compatible",
+      model: this.config.ai_active_model || "gpt-4o-mini",
+      input_tokens: 5_600 * total + 1_200,
+      output_tokens: 980 * total + 260,
+      total_tokens: 6_580 * total + 1_460,
+      calls: total + 1,
+      partial: false,
+    };
     const quote = (value: string) => `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
     const briefs = preflight.sources.map((source) => ({
       ref: source.source_ref,
@@ -910,6 +932,13 @@ export class MockBridge implements Bridge {
       `output_language: ${quote(resolvedLang)}`,
       `strategy: ${quote(preflight.strategy)}`,
       `source_count: ${briefs.length}`,
+      `ai_provider: ${quote(usage.provider)}`,
+      `ai_model: ${quote(usage.model)}`,
+      `input_tokens: ${usage.input_tokens}`,
+      `output_tokens: ${usage.output_tokens}`,
+      `total_tokens: ${usage.total_tokens}`,
+      `ai_calls: ${usage.calls}`,
+      ...(usage.partial ? ["usage_partial: true"] : []),
       "sources:",
       ...briefs.flatMap((brief) => [
         `  - ref: ${quote(brief.ref)}`,
@@ -988,6 +1017,7 @@ export class MockBridge implements Bridge {
       total, active_index: total, current_title: title, progress: 1,
       counts: { success: 1, skipped: 0, failed: 0, cancelled: 0 },
       result_path: mdPath, result_item_id: newId, created_item_ids: [newId],
+      token_usage: usage,
     });
     this.log("OK", "meta_summary", `Meta-summary saved: ${title}`);
     this.emit("library_updated", { reason: "meta_summary" });
@@ -1239,13 +1269,15 @@ export class MockBridge implements Bridge {
     );
     return ok({
       path,
-      text,
+      // Mirrors the v1.13 bridge: frontmatter is metadata, never Studio prose.
+      text: stripLeadingYamlFrontmatter(text),
       metadata: {
         title: item?.title ?? "Document",
         channel: item?.channel ?? "",
         date: item?.date ?? "",
         url: item?.url ?? "",
         video_id: item?.video_id ?? "",
+        usage: parseTokenUsageFromMarkdown(text),
       },
     });
   }
@@ -1516,24 +1548,24 @@ export class MockBridge implements Bridge {
       // browser audit default view stays clean.
       return ok({
         status: "update_available",
-        current_version: "1.12.0",
-        latest_version: "1.13.0",
-        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.13.0",
+        current_version: "1.13.0",
+        latest_version: "1.14.0",
+        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.14.0",
         release_notes_excerpt: "Mock release notes: next workflow milestone preview.",
         published_at: "2026-12-11T10:00:00Z",
         checked_at,
-        message: "Update available: v1.13.0",
+        message: "Update available: v1.14.0",
       });
     }
     return ok({
       status: "up_to_date",
-      current_version: "1.12.0",
-      latest_version: "1.12.0",
-      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.12.0",
+      current_version: "1.13.0",
+      latest_version: "1.13.0",
+      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.13.0",
       release_notes_excerpt: "",
       published_at: "2026-12-11T10:00:00Z",
       checked_at,
-      message: "You are up to date (v1.12.0).",
+      message: "You are up to date (v1.13.0).",
     });
   }
 

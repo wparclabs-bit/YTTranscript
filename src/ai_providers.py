@@ -10,9 +10,12 @@ URL — Gemini always uses the ``x-goog-api-key`` header, never ``?key=``.
 
 from __future__ import annotations
 
+import contextvars
+import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 import requests
 
@@ -71,6 +74,265 @@ class FetchModelsResult:
     models: list[str]
     message: str
     status_code: Optional[int] = None
+
+
+# ---------------------------------------------------------------------------
+# Actual token usage (v1.13.0): provider-reported counts only, never estimates
+# ---------------------------------------------------------------------------
+
+@dataclass
+class TokenUsage:
+    """Actual token counts reported by one or more provider calls."""
+
+    provider: str = ""
+    model: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+    calls: int = 1
+    partial: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        """JSON-safe payload shape shared by frontmatter, Studio and job_state."""
+        return {
+            "provider": str(self.provider or ""),
+            "model": str(self.model or ""),
+            "input_tokens": int(self.input_tokens),
+            "output_tokens": int(self.output_tokens),
+            "total_tokens": int(self.total_tokens),
+            "calls": int(self.calls),
+            "partial": bool(self.partial),
+        }
+
+
+_MISSING = object()
+
+
+def _non_negative_int(value: Any) -> Optional[int]:
+    """Strict int check: bools, floats, numeric strings and negatives fail."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if value >= 0 else None
+
+
+def _usage_int(mapping: dict[str, Any], key: str) -> Any:
+    """Return the int, ``None`` for an invalid value, or ``_MISSING``."""
+    if key not in mapping:
+        return _MISSING
+    return _non_negative_int(mapping.get(key))
+
+
+def _usage_totals(
+    input_tokens: Optional[int],
+    output_tokens: Optional[int],
+    total_tokens: Optional[int],
+    *,
+    provider: str,
+    model: str,
+) -> TokenUsage:
+    total = total_tokens if total_tokens is not None else int(input_tokens or 0) + int(output_tokens or 0)
+    return TokenUsage(
+        provider=str(provider or ""),
+        model=str(model or ""),
+        input_tokens=int(input_tokens or 0),
+        output_tokens=int(output_tokens or 0),
+        total_tokens=int(total),
+        calls=1,
+        partial=False,
+    )
+
+
+def _openai_usage(usage: Any, provider: str, model: str) -> Optional[TokenUsage]:
+    if not isinstance(usage, dict):
+        return None
+    prompt = _usage_int(usage, "prompt_tokens")
+    if prompt is _MISSING:
+        prompt = _usage_int(usage, "input_tokens")
+    completion = _usage_int(usage, "completion_tokens")
+    if completion is _MISSING:
+        completion = _usage_int(usage, "output_tokens")
+    total = _usage_int(usage, "total_tokens")
+    if prompt is _MISSING or completion is _MISSING:
+        return None
+    if prompt is None or completion is None:  # present but malformed/negative
+        return None
+    return _usage_totals(
+        prompt, completion, None if total in (_MISSING, None) else total,
+        provider=provider, model=model,
+    )
+
+
+def _ollama_usage(payload: dict[str, Any], provider: str, model: str) -> Optional[TokenUsage]:
+    prompt = _usage_int(payload, "prompt_eval_count")
+    completion = _usage_int(payload, "eval_count")
+    if prompt is _MISSING or completion is _MISSING or prompt is None or completion is None:
+        return None
+    return _usage_totals(prompt, completion, None, provider=provider, model=model)
+
+
+def _anthropic_usage(usage: Any, provider: str, model: str) -> Optional[TokenUsage]:
+    if not isinstance(usage, dict):
+        return None
+    prompt = _usage_int(usage, "input_tokens")
+    completion = _usage_int(usage, "output_tokens")
+    if prompt is _MISSING or completion is _MISSING or prompt is None or completion is None:
+        return None
+    # Cache writes and cache reads are billed as input tokens.
+    cached = 0
+    for key in ("cache_creation_input_tokens", "cache_read_input_tokens"):
+        extra = _usage_int(usage, key)
+        if extra is not _MISSING and extra is not None:
+            cached += int(extra)
+    return _usage_totals(prompt + cached, completion, None, provider=provider, model=model)
+
+
+def _gemini_usage(metadata: Any, provider: str, model: str) -> Optional[TokenUsage]:
+    if not isinstance(metadata, dict):
+        return None
+    prompt = _usage_int(metadata, "promptTokenCount")
+    completion = _usage_int(metadata, "candidatesTokenCount")
+    if prompt is _MISSING or completion is _MISSING or prompt is None or completion is None:
+        return None
+    # Reasoning/thinking tokens are billed as output tokens.
+    thoughts = _usage_int(metadata, "thoughtsTokenCount")
+    if thoughts is not _MISSING and thoughts is not None:
+        completion += int(thoughts)
+    total = _usage_int(metadata, "totalTokenCount")
+    return _usage_totals(
+        prompt, completion, None if total in (_MISSING, None) else total,
+        provider=provider, model=model,
+    )
+
+
+def extract_token_usage(kind: Any, payload: Any, model: Any = "") -> Optional[TokenUsage]:
+    """Extract real provider-reported usage; ``None`` when absent or malformed.
+
+    Never raises and never invents zeros: a provider that reports no usage
+    yields ``None`` so callers can keep the legacy document shape.
+    """
+    if not isinstance(payload, dict):
+        return None
+    provider = str(kind or "").strip()
+    label = str(model or "").strip()
+    try:
+        if provider == "anthropic":
+            return _anthropic_usage(payload.get("usage"), provider, label)
+        if provider == "gemini":
+            return _gemini_usage(payload.get("usageMetadata"), provider, label)
+        if provider == "openai_compatible":
+            return _openai_usage(payload.get("usage"), provider, label) or _ollama_usage(
+                payload, provider, label
+            )
+        return None
+    except Exception:  # defensive: usage extraction must never break a summary
+        return None
+
+
+class UsageAccumulator:
+    """Thread-safe sum of the usage reported by every call in one AI action."""
+
+    def __init__(self, provider: str = "", model: str = "") -> None:
+        self._lock = threading.Lock()
+        self.provider = str(provider or "")
+        self.model = str(model or "")
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.total_tokens = 0
+        self.calls_total = 0
+        self.calls_with_usage = 0
+        self._partial = False
+
+    def record(self, usage: Optional[TokenUsage], *, provider: str = "", model: str = "") -> None:
+        """Count one attempted call; ``usage=None`` marks the run partial."""
+        with self._lock:
+            self.calls_total += 1
+            if provider and not self.provider:
+                self.provider = str(provider)
+            if model:
+                self.model = str(model)
+            if usage is None:
+                self._partial = True
+                return
+            self.calls_with_usage += 1
+            self.input_tokens += int(usage.input_tokens)
+            self.output_tokens += int(usage.output_tokens)
+            self.total_tokens += int(usage.total_tokens)
+            if usage.provider and not self.provider:
+                self.provider = str(usage.provider)
+            if usage.model:
+                self.model = str(usage.model)
+
+    def merge(self, usage: Optional[TokenUsage]) -> None:
+        """Add an already-aggregated usage without counting an extra call."""
+        if usage is None:
+            return
+        with self._lock:
+            self.calls_total += max(0, int(usage.calls))
+            self.calls_with_usage += max(0, int(usage.calls))
+            self.input_tokens += int(usage.input_tokens)
+            self.output_tokens += int(usage.output_tokens)
+            self.total_tokens += int(usage.total_tokens)
+            self._partial = self._partial or bool(usage.partial)
+            if usage.provider and not self.provider:
+                self.provider = str(usage.provider)
+            if usage.model:
+                self.model = str(usage.model)
+
+    def snapshot(self) -> Optional[TokenUsage]:
+        """Totals for the whole action, or ``None`` when no call reported usage."""
+        with self._lock:
+            if self.calls_with_usage == 0:
+                return None
+            return TokenUsage(
+                provider=self.provider,
+                model=self.model,
+                input_tokens=self.input_tokens,
+                output_tokens=self.output_tokens,
+                total_tokens=self.total_tokens,
+                calls=self.calls_total,
+                partial=self._partial or 0 < self.calls_with_usage < self.calls_total,
+            )
+
+
+#: Context-local accumulator so parallel/threaded workers stay isolated.
+_ACTIVE_USAGE: contextvars.ContextVar[Optional[UsageAccumulator]] = contextvars.ContextVar(
+    "yt_active_token_usage", default=None
+)
+
+
+def begin_token_usage(accumulator: UsageAccumulator) -> contextvars.Token:
+    """Bind ``accumulator`` to the current context (pair with end_token_usage)."""
+    return _ACTIVE_USAGE.set(accumulator)
+
+
+def end_token_usage(token: contextvars.Token) -> None:
+    """Restore the previously bound accumulator (never raises)."""
+    try:
+        _ACTIVE_USAGE.reset(token)
+    except Exception:
+        pass
+
+
+@contextmanager
+def collect_token_usage(provider: str = "", model: str = "") -> Iterator[UsageAccumulator]:
+    """Collect the usage of every provider call made inside the block."""
+    accumulator = UsageAccumulator(provider=provider, model=model)
+    token = begin_token_usage(accumulator)
+    try:
+        yield accumulator
+    finally:
+        end_token_usage(token)
+
+
+def record_token_usage(
+    usage: Optional[TokenUsage], *, provider: str = "", model: str = ""
+) -> None:
+    """Record one call on the active collector; a silent no-op outside one."""
+    accumulator = _ACTIVE_USAGE.get()
+    if accumulator is None:
+        return
+    accumulator.record(usage, provider=provider, model=model)
+
 
 
 # ---------------------------------------------------------------------------
@@ -485,6 +747,13 @@ def chat_completion(
         max_retries=max_retries, backoff_sec=backoff_sec,
     )
     data = _parse_json(response, resolved, status_code)
+    # Actual usage is recorded only for a call that returned a JSON body; a
+    # network/429 retry that never succeeded is not counted.
+    record_token_usage(
+        extract_token_usage(resolved.kind, data, model=resolved.model),
+        provider=resolved.kind,
+        model=resolved.model,
+    )
     if resolved.kind == "anthropic":
         return _extract_anthropic_text(data, resolved, status_code)
     if resolved.kind == "gemini":
@@ -617,6 +886,9 @@ def test_connection(
 __all__ = [
     "ProviderError", "ProviderCancelled", "ResolvedProviderConfig",
     "ConnectionTestResult", "FetchModelsResult",
+    "TokenUsage", "UsageAccumulator", "extract_token_usage",
+    "collect_token_usage", "record_token_usage",
+    "begin_token_usage", "end_token_usage",
     "TRANSIENT_STATUSES", "FATAL_STATUSES",
     "SUMMARIZE_TIMEOUT", "PROBE_TIMEOUT", "MODELS_TIMEOUT", "PLANNER_TIMEOUT",
     "build_endpoint", "build_models_url", "resolve_provider_config",

@@ -17,7 +17,8 @@ import { useI18n } from "../lib/I18nContext";
 import { validateRenameTitle } from "../lib/libraryState";
 import { getMetaSummaryStrings, strategyLabel } from "../lib/metaSummaryI18n";
 import { stripLeadingYamlFrontmatter } from "../lib/metaSummaryState";
-import type { JobState, LibraryItem, Preset } from "../lib/types";
+import { isTokenUsage } from "../lib/tokenUsage";
+import type { JobState, LibraryItem, Preset, TokenUsage } from "../lib/types";
 import {
   Badge,
   Button,
@@ -28,6 +29,7 @@ import {
   inputClass,
 } from "../components/ui";
 import { MarkdownView } from "../components/MarkdownView";
+import { TokenUsagePill } from "../components/TokenUsagePill";
 
 type Theme = "dark" | "light";
 
@@ -55,6 +57,7 @@ export function DocumentStudio({
   const [tab, setTab] = useState<"summary" | "transcript">("summary");
   const [summaryIndex, setSummaryIndex] = useState(0);
   const [markdown, setMarkdown] = useState<string | null>(null);
+  const [usage, setUsage] = useState<TokenUsage | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resummarizeOpen, setResummarizeOpen] = useState(false);
@@ -98,17 +101,24 @@ export function DocumentStudio({
   useEffect(() => {
     if (!docPath) {
       setMarkdown(null);
+      setUsage(null);
       return;
     }
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setUsage(null);
     bridge
       .read_library_document(docPath)
       .then((result) => {
         if (cancelled) return;
-        if (result.ok) setMarkdown(result.data?.text ?? "");
-        else setError(formatError(result, t("studio.couldNotRead")));
+        if (result.ok) {
+          setMarkdown(result.data?.text ?? "");
+          const metadataUsage = result.data?.metadata?.usage;
+          setUsage(isTokenUsage(metadataUsage) ? metadataUsage : null);
+        } else {
+          setError(formatError(result, t("studio.couldNotRead")));
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -486,6 +496,7 @@ export function DocumentStudio({
                   </>
                 ) : null}
                 {pdfPath ? <Badge tone="warning">{t("studio.pdfReady")}</Badge> : null}
+                <TokenUsagePill usage={usage} />
                 {isMeta && item.meta?.mode_label ? (
                   <Badge tone="accent" className="px-1.5 py-0">
                     {item.meta.mode_label}

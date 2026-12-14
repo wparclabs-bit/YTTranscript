@@ -18,7 +18,7 @@ from typing import Any, Callable
 
 import ai_providers
 import library_index
-from ai_providers import ProviderCancelled, chat_completion, resolve_provider_config
+from ai_providers import ProviderCancelled, TokenUsage, chat_completion, resolve_provider_config
 from config_manager import atomic_write_text
 from exporters import sanitize_component, yaml_quote
 from secret_safety import sanitize as _scrub_secret
@@ -771,6 +771,7 @@ def _build_frontmatter(
     source_count: int,
     invalid_citations_stripped: int,
     sources: list[dict[str, Any]],
+    usage: TokenUsage | None = None,
 ) -> str:
     lines = [
         "---",
@@ -784,8 +785,20 @@ def _build_frontmatter(
         f"strategy: {yaml_quote(strategy)}",
         f"source_count: {int(source_count)}",
         f"invalid_citations_stripped: {int(invalid_citations_stripped)}",
-        "sources:",
     ]
+    if usage is not None:
+        # Actual provider-reported usage (never estimated); see summarizer.
+        lines.extend([
+            f"ai_provider: {yaml_quote(usage.provider)}",
+            f"ai_model: {yaml_quote(usage.model)}",
+            f"input_tokens: {int(usage.input_tokens)}",
+            f"output_tokens: {int(usage.output_tokens)}",
+            f"total_tokens: {int(usage.total_tokens)}",
+            f"ai_calls: {int(usage.calls)}",
+        ])
+        if usage.partial:
+            lines.append("usage_partial: true")
+    lines.append("sources:")
     for source in sources:
         brief = {
             "ref": str(source.get("source_ref") or ""),
@@ -874,65 +887,77 @@ def generate_meta_summary(
     synthesis_system = _build_synthesis_system_prompt(mode_key, focus, resolved_lang, str(custom_instructions or ""), total)
     raw_synthesis: str
 
-    if strategy == "direct":
-        _emit_progress(
-            progress_cb, stage="synthesizing", progress=0.5,
-            active_index=total, total=total,
-            current_title=str(sources[-1].get("title", "")) if sources else "",
-        )
-        _check_cancelled(cancel_event)
-        user_text = (
-            f"Synthesize the following {total} sources into one {mode_spec['label']} document.\n\n"
-            + _format_source_packages(sources)
-        )
-        raw_synthesis = _chat_or_raise(resolved_provider, synthesis_system, user_text, cancel_event=cancel_event)
-        _check_cancelled(cancel_event)
-    else:
-        map_system = _build_map_system_prompt(focus, resolved_lang)
-        char_limit = int(preflight.get("char_limit") or 30000)
-        briefs: list[str] = []
-        for position, source in enumerate(sources, start=1):
+    # Every provider call in this meta-summary goes through chat_completion, so
+    # one accumulator captures direct/map-reduce usage (and any retries).
+    usage_acc = ai_providers.UsageAccumulator(
+        provider=str(getattr(resolved_provider, "kind", "") or ""),
+        model=str(getattr(resolved_provider, "model", "") or ""),
+    )
+    usage_token = ai_providers.begin_token_usage(usage_acc)
+    try:
+        if strategy == "direct":
+            _emit_progress(
+                progress_cb, stage="synthesizing", progress=0.5,
+                active_index=total, total=total,
+                current_title=str(sources[-1].get("title", "")) if sources else "",
+            )
+            _check_cancelled(cancel_event)
+            user_text = (
+                f"Synthesize the following {total} sources into one {mode_spec['label']} document.\n\n"
+                + _format_source_packages(sources)
+            )
+            raw_synthesis = _chat_or_raise(resolved_provider, synthesis_system, user_text, cancel_event=cancel_event)
+            _check_cancelled(cancel_event)
+        else:
+            map_system = _build_map_system_prompt(focus, resolved_lang)
+            char_limit = int(preflight.get("char_limit") or 30000)
+            briefs: list[str] = []
+            for position, source in enumerate(sources, start=1):
+                _check_cancelled(cancel_event)
+                _emit_progress(
+                    progress_cb,
+                    stage="analyzing_source",
+                    progress=0.05 + 0.65 * (position - 1) / total if total else 0.05,
+                    active_index=position,
+                    total=total,
+                    current_title=str(source.get("title", "")),
+                )
+                _log(log_cb, f"Analyzing source {position}/{total}: {source.get('title', '')}")
+                body = str(source.get("body_text") or "")
+                if body and len(body) > char_limit:
+                    chunks = chunk_text(body, char_limit) or [body]
+                elif body:
+                    chunks = [body]
+                else:
+                    chunks = [""]
+                chunk_briefs: list[str] = []
+                for chunk in chunks:
+                    _check_cancelled(cancel_event)
+                    chunk_user = (
+                        "Analyze exactly ONE source (one chunk of it). Return only the structured brief.\n\n"
+                        + _format_source_package(source, body=chunk)
+                    )
+                    chunk_brief = _chat_or_raise(resolved_provider, map_system, chunk_user, cancel_event=cancel_event)
+                    _check_cancelled(cancel_event)
+                    chunk_briefs.append(str(chunk_brief).strip())
+                briefs.append("\n\n".join(part for part in chunk_briefs if part))
+
             _check_cancelled(cancel_event)
             _emit_progress(
-                progress_cb,
-                stage="analyzing_source",
-                progress=0.05 + 0.65 * (position - 1) / total if total else 0.05,
-                active_index=position,
-                total=total,
-                current_title=str(source.get("title", "")),
+                progress_cb, stage="synthesizing", progress=0.75,
+                active_index=total, total=total,
+                current_title=str(sources[-1].get("title", "")) if sources else "",
             )
-            _log(log_cb, f"Analyzing source {position}/{total}: {source.get('title', '')}")
-            body = str(source.get("body_text") or "")
-            if body and len(body) > char_limit:
-                chunks = chunk_text(body, char_limit) or [body]
-            elif body:
-                chunks = [body]
-            else:
-                chunks = [""]
-            chunk_briefs: list[str] = []
-            for chunk in chunks:
-                _check_cancelled(cancel_event)
-                chunk_user = (
-                    "Analyze exactly ONE source (one chunk of it). Return only the structured brief.\n\n"
-                    + _format_source_package(source, body=chunk)
-                )
-                chunk_brief = _chat_or_raise(resolved_provider, map_system, chunk_user, cancel_event=cancel_event)
-                _check_cancelled(cancel_event)
-                chunk_briefs.append(str(chunk_brief).strip())
-            briefs.append("\n\n".join(part for part in chunk_briefs if part))
+            pass2_user = (
+                f"Synthesize the following per-source briefs into one {mode_spec['label']} document.\n\n"
+                + _format_source_packages(sources, briefs=briefs)
+            )
+            raw_synthesis = _chat_or_raise(resolved_provider, synthesis_system, pass2_user, cancel_event=cancel_event)
+            _check_cancelled(cancel_event)
+    finally:
+        ai_providers.end_token_usage(usage_token)
 
-        _check_cancelled(cancel_event)
-        _emit_progress(
-            progress_cb, stage="synthesizing", progress=0.75,
-            active_index=total, total=total,
-            current_title=str(sources[-1].get("title", "")) if sources else "",
-        )
-        pass2_user = (
-            f"Synthesize the following per-source briefs into one {mode_spec['label']} document.\n\n"
-            + _format_source_packages(sources, briefs=briefs)
-        )
-        raw_synthesis = _chat_or_raise(resolved_provider, synthesis_system, pass2_user, cancel_event=cancel_event)
-        _check_cancelled(cancel_event)
+    usage = usage_acc.snapshot()
 
     _emit_progress(progress_cb, stage="finalizing", progress=0.9, active_index=total, total=total, current_title="")
     _check_cancelled(cancel_event)
@@ -958,6 +983,7 @@ def generate_meta_summary(
         source_count=total,
         invalid_citations_stripped=int(invalid_stripped),
         sources=sources,
+        usage=usage,
     )
     document = f"{frontmatter}# {title_text}\n\n{final_body}"
     if not document.endswith("\n"):
@@ -1021,4 +1047,5 @@ def generate_meta_summary(
         "sources": _brief_sources(sources),
         "preflight": preflight_public,
         "item": scanned_item,
+        "usage": usage.to_dict() if usage is not None else None,
     }

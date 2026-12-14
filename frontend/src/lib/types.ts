@@ -3,6 +3,20 @@ export type AiProviderKind = "openai_compatible" | "anthropic" | "gemini";
 /** v1.12.0 Wave 1: application interface language only (never content language). */
 export type UiLanguage = "en" | "id";
 
+/**
+ * v1.13.0 Wave 1 contract: actual token counts reported by the provider.
+ * Never estimated; `partial` means some calls reported no usage.
+ */
+export type TokenUsage = {
+  provider: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  calls: number;
+  partial: boolean;
+};
+
 export type AiApiKeyStatus = "configured" | "missing" | "locked_other_pc";
 
 /** Non-secret Provider Profile metadata. Keys never appear here (ADR 0009). */
@@ -604,6 +618,8 @@ export type JobState = {
   message?: string;
   /** Phase B: refreshed whisper status riding the done job_state event. */
   whisper_status?: WhisperStatusPayload;
+  /** v1.13.0: actual usage of the finished job (done frame only, when known). */
+  token_usage?: TokenUsage | null;
 };
 
 export type LogEvent = {
@@ -687,10 +703,20 @@ export type DeleteLibraryItemResult = {
   removed_files: number;
 };
 
+/** Studio metadata for one opened document; `usage` is null on legacy files. */
+export type DocumentMetadata = {
+  title?: string;
+  channel?: string;
+  date?: string;
+  url?: string;
+  video_id?: string;
+  usage?: TokenUsage | null;
+};
+
 export type DocumentResponse = {
   path: string;
   text: string;
-  metadata: Record<string, string>;
+  metadata: DocumentMetadata;
   flowchart?: boolean;
   diagram_count?: number;
 };

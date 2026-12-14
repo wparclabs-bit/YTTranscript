@@ -1,5 +1,62 @@
 # Changelog
 
+## v1.13.0 - 2026-12-14
+
+Minor release: **Actual Token Usage Tracking & Meta-Summary Discoverability**
+(`feat/v1.13-token-usage-meta-ux`). Every AI summary and meta-summary now
+records the actual usage reported by the provider (never an estimate), so
+the Studio, the completion banner, and the live pipeline can show what each
+document consumed. The Meta-Summary entry is also discoverable from the
+collapsed rail and explains its 2-source minimum instead of disappearing.
+Security invariants (single-job lock, DPAPI write-only vault, portable
+storage, path containment) are unchanged, and there are no new runtime
+dependencies.
+
+### Added
+- **Provider-reported token usage** (`src/ai_providers.py`): pure parsers for
+  OpenAI-compatible (including Ollama), Anthropic, and Gemini responses
+  extract input, output, and total tokens; cached Anthropic input tokens are
+  included. A thread-safe multi-call accumulator sums every map/reduce call
+  and records `partial: true` when any call reports no usage, so the UI never
+  presents an incomplete total as exact.
+- **Portable usage metadata** (`src/summarizer.py`, `src/meta_summarizer.py`,
+  `src/exporters.py`): summaries persist `ai_provider`, `ai_model`,
+  `input_tokens`, `output_tokens`, `total_tokens`, and `ai_calls` in the
+  leading YAML block, plus `usage_partial` only when the total is incomplete.
+  Legacy documents without these keys remain fully valid.
+- **Bridge contract** (`src/ui_bridge.py`, `src/library_index.py`):
+  `read_library_document` returns `metadata.usage` (provider, model, input,
+  output, total, calls, partial) and the terminal `done` `job_state` frame
+  carries `token_usage` when usage is known. Both fields are omitted or null
+  for legacy output and for jobs that never reported usage.
+- **Token usage pills** (`frontend/src/components/TokenUsagePill.tsx`,
+  `frontend/src/lib/tokenUsage.ts`): one neutral, read-only pill in the
+  Document Studio metadata row, the job completion banner, and the Live
+  Pipeline `done` header. Numbers use JetBrains Mono `tabular-nums`; a `*`
+  marks a partial total; the full provider/model/input/output/calls detail is
+  available in the tooltip and `aria-label`. The pill renders nothing when
+  usage is absent, so legacy documents stay clutter-free.
+- **Meta-Summary discoverability** (`frontend/src/components/Rail.tsx`,
+  `frontend/src/App.tsx`): the expanded Select entry is always visible and
+  disables itself with a bilingual tooltip below 2 eligible sources; the
+  collapsed 60px rail exposes one compact Meta-Summary icon that expands the
+  rail and enters selection mode. Synthesize explains the 2-item minimum, and
+  select mode exits safely if the library drops below 2 eligible sources.
+- **Full EN/ID copy** (`frontend/src/lib/i18n.ts`): every new usage label,
+  tooltip, hint, and aria-label ships in both English and Bahasa Indonesia.
+
+### Changed
+- Token counts are always exact grouped decimals (for example `1,420`) with
+  no locale-dependent separators, keeping the mono pill width stable.
+- The mock bridge mirrors the real contract: demo summaries carry usage
+  frontmatter (including one partial example), meta-summary runs write usage
+  metadata, and terminal job frames include `token_usage`.
+
+### Verification
+- Backend: **968/968 PASS** (`py -3.12 -m unittest discover -s tests -p "test*.py"`); `py_compile` OK.
+- Frontend: **142/142 PASS** (`npm test`, incl. new token-usage and i18n tests); `npm run typecheck` and `npm run build` PASS; zero exact `bg-accent` tokens in `Rail.tsx`.
+- Portable artifact: `dist/YTTranscript-v1.13.0-Portable-win64.zip` (built by `scripts/package_portable.py` after PyInstaller; audited for zero forbidden payload).
+
 ## v1.12.0 - 2026-12-14
 
 Minor release: **UI Dual-Language EN <-> ID** (`feat/v1.12-ui-dual-language`).

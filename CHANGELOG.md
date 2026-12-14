@@ -1,5 +1,56 @@
 # Changelog
 
+## v1.14.0 - 2026-12-15
+
+Minor release: **Preset Packs, In-App User Guide & Light-mode Hover Contrast**
+(`feat/v1.14.0`). Custom prompt presets move between installations as a
+bounded, schema-validated JSON Preset Pack; the offline User Guide opens from
+the app in the active interface language; and the Light theme's accent hover now
+meets WCAG AA. Security invariants (single-job lock, DPAPI write-only vault,
+portable storage, path containment) are unchanged, and there are no new runtime
+dependencies.
+
+### Added
+- **Preset Packs JSON export/import** (`src/prompt_manager.py`,
+  `src/ui_bridge.py`): `build_preset_pack`, `export_preset_pack`,
+  `parse_preset_pack_bytes` and `import_preset_pack` exchange a versioned
+  `{schema_version: 1, app: "YTTranscript", presets: [...]}` document. Import is
+  bounded (512 KB, 50 entries per pack, 64 presets total, 80/40/16000 character
+  field limits, strict id regex, duplicate-id rejection) and merges safely:
+  unmodified built-ins from a pack are skipped, customized built-ins update,
+  custom presets update or append. Everything is written atomically.
+- **Custom preset lifecycle** (`src/prompt_manager.py`,
+  `src/ui_bridge.py`): `delete_custom_preset` + bridge `delete_preset` remove a
+  user preset (built-ins are read-only), and an active selection falls back to
+  `exhaustive`. `reset_all_presets` now restores the seven built-ins while
+  keeping custom presets.
+- **In-app User Guide launcher** (`src/ui_bridge.py`): `open_user_guide(lang?)`
+  resolves `UserGuide/YTTranscript-User-Guide-{EN,ID}.html` (frozen) or
+  `dist/guide/...` (dev) with a symlink-safe containment guard, then opens the
+  file in the default browser. Reachable from the Rail footer and from
+  Settings → Engine & Appearance.
+- **Bilingual copy**: the eight new bridge error codes and every new UI string
+  ship in English and Bahasa Indonesia.
+
+### Changed
+- `ai_selected_preset` now accepts a built-in id or a valid custom preset id
+  present in `prompts.json`; unknown or deleted ids still fall back to
+  `exhaustive`.
+- Custom presets are normalized to the allowlisted keys (`id`, `name`,
+  `file_tag`, `system_prompt`, `customized`), dropping hand-edited extras.
+- `update_preset` enforces the name/file-tag/prompt length limits and rejects an
+  empty system prompt.
+
+### Fixed
+- **Light mode hover contrast** (`frontend/src/index.css`): `--accent-hover`
+  changed from `#b35434` to `#d46d4a`, raising `text-on-accent` contrast from
+  3.69:1 to 5.31:1 (WCAG AA) and locked by `themeTokens.test.ts`.
+
+### Verification
+- Backend: **1020/1020 PASS** (`py -3.12 -m unittest discover -s tests -p "test*.py"`); `py_compile` OK.
+- Frontend: **156/156 PASS** (`npm test`); `npm run typecheck` and `npm run build` PASS; zero exact `bg-accent` tokens in `Rail.tsx`.
+- Portable artifact: `dist/YTTranscript-v1.14.0-Portable-win64.zip` — **97,900,802 bytes**, 295 ZIP entries, SHA-256 `b248c7873470f880d6372bc7d9c11fed3e20159f3dfe36c6e0f61b40872321ca` (built by `scripts/package_portable.py` after PyInstaller; audited for zero forbidden payload and 4/4 non-empty User Guide files; clean-room smoke exit 0).
+
 ## v1.13.0 - 2026-12-14
 
 Minor release: **Actual Token Usage Tracking & Meta-Summary Discoverability**

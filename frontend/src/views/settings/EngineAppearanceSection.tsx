@@ -1,6 +1,7 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import {
   Bot,
+  BookOpen,
   CheckCircle2,
   Cpu,
   Database,
@@ -130,6 +131,15 @@ export function EngineAppearanceSection({
         ? t("settingsGeneral.updateRequested")
         : formatError(result, t("settingsGeneral.updateFailed")),
     );
+  };
+
+  const openUserGuide = async () => {
+    const result = await bridge.open_user_guide(
+      draft.ui_language === "id" ? "id" : "en",
+    );
+    if (!result.ok) {
+      onToast(formatError(result, t("settingsGeneral.couldNotOpenUserGuide")));
+    }
   };
 
   return (
@@ -298,6 +308,26 @@ export function EngineAppearanceSection({
                     >
                       <Sun className="h-3.5 w-3.5" /> {t("settingsGeneral.light")}
                     </button>
+                  </div>
+                </div>
+                <div className="rounded-lg border border-subtle bg-input p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="text-[12px] font-medium text-secondary">
+                        {t("settingsGeneral.userGuide")}
+                      </div>
+                      <p className="mt-1 max-w-[430px] text-[11px] leading-relaxed text-muted">
+                        {t("settingsGeneral.userGuideHint")}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="shrink-0 whitespace-nowrap"
+                      icon={<BookOpen className="h-3.5 w-3.5 shrink-0" />}
+                      onClick={() => void openUserGuide()}
+                    >
+                      {t("settingsGeneral.openUserGuide")}
+                    </Button>
                   </div>
                 </div>
                 <div className="rounded-lg border border-subtle bg-input px-3 py-2.5 text-[12px] leading-relaxed text-muted">

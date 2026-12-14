@@ -1,4 +1,4 @@
-# AGENTS.md — YTTranscript (v1.13.0)
+# AGENTS.md — YTTranscript (v1.14.0)
 
 Portable Windows 11 YouTube transcript + AI summary desktop app. This file is the first thing an agent should read; [`ROADMAP.md`](ROADMAP.md) is the canonical forward plan.
 
@@ -10,7 +10,7 @@ Portable Windows 11 YouTube transcript + AI summary desktop app. This file is th
 - **Serving:** PyWebView's built-in local HTTP server (`http_server=True`) serves the bundled `frontend/dist`; keep this path unless you re-verify frozen mode.
 - **Backend modules:** `config_manager`, `ytdlp_engine`, `audio_engine`, `stt_engine`, `whisper_local`, `meeting_intake`, `audio_recorder`, `meeting_recorder_pipeline`, `caption_parser`, `exporters`, `summarizer`, `ai_providers`, `secret_vault`, `pdf_exporter`, `orchestration`, `library_index`, `prompt_manager`, `updater`, `error_log`, `secret_safety`, `obsidian_exporter`, `notion_exporter`, `watchlist_manager`.
 - **Diagram engine (v1.4.0):** `diagram_skills`, `diagram_dispatcher`, `mermaid_to_flowchart`, `editorial_svg`, `flowchart_spec`, `flowchart_render`, and `diagram_family_{flow,hierarchy,structural,interaction,schema,quant}`.
-- **Artifacts:** v1.13.0 (actual token usage tracking + Meta-Summary discoverability) is released on `main` at `64a88cb` and tagged `v1.13.0` (portable ZIP built by the mandatory release chain; see [`CHANGELOG.md`](CHANGELOG.md)). v1.12.0 (UI dual-language EN ↔ ID), v1.11.0 (multi-video meta-summary), v1.10.0 (UI/UX overhaul), v1.9.0 (Phase C live recorder), v1.8.2 (`acbaadf`), v1.8.1, v1.8.0, v1.7.0, v1.6.0, v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 are immutable.
+- **Artifacts:** v1.14.0 (Preset Packs, in-app User Guide launcher, Light hover contrast) is release prep on `feat/v1.14.0` — portable ZIP built and clean-room smoke-tested, **not merged or tagged** pending user visual verification. v1.13.0 (actual token usage tracking + Meta-Summary discoverability) is released on `main` at `64a88cb` and tagged `v1.13.0` (portable ZIP built by the mandatory release chain; see [`CHANGELOG.md`](CHANGELOG.md)). v1.12.0 (UI dual-language EN ↔ ID), v1.11.0 (multi-video meta-summary), v1.10.0 (UI/UX overhaul), v1.9.0 (Phase C live recorder), v1.8.2 (`acbaadf`), v1.8.1, v1.8.0, v1.7.0, v1.6.0, v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1, v1.3.0, v1.2.1, v1.2 and v1.1 are immutable.
 - **Full module map and data flow:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## 2. Removed legacy code
@@ -55,7 +55,7 @@ py -3.12 src/web_app.py --dev-url http://localhost:5173
 # Live smoke (real bridge, React probe)
 py -3.12 src/web_app.py --smoke 3.5
 
-# Compile + full backend suite (v1.13.0 baseline: 968 tests)
+# Compile + full backend suite (v1.14.0 baseline: 1020 tests)
 py -3.12 -c "import glob, py_compile; [py_compile.compile(f, doraise=True) for f in glob.glob('src/*.py')]"
 py -3.12 -m unittest discover -s tests -p "test*.py"
 
@@ -99,4 +99,4 @@ py -3.12 scripts/package_portable.py
 
 ## 7. Next tasks
 
-See [`ROADMAP.md`](ROADMAP.md). **v1.13.0 is released** (actual token usage tracking + Meta-Summary discoverability; backend **968/968**, frontend **147/147** after the User Guide audit tests, typecheck/build PASS). The current milestone is the **User Guide & Visual Walkthrough** (`docs/USER_GUIDE.md` + `docs/screenshots/` + `scripts/capture_user_guide_screens.mjs`), tracked in GitHub issue #12 / Project #3. After that: the deferred backlog (preset packs JSON import/export; Phase B Slice B2 NVIDIA NIM Riva gRPC stays **Deferred** per ADR 0012 §7) and manual Phase C hardware QA. Do not move the released tags.
+See [`ROADMAP.md`](ROADMAP.md). **v1.14.0 is release prep on `feat/v1.14.0`** (Preset Packs, in-app User Guide launcher, Light hover contrast; backend **1020/1020**, frontend **156/156**, typecheck/build PASS, portable ZIP + clean-room smoke done) and waits for the user's visual verification before merge/tag/release. v1.13.0 remains the latest released version. After that: the deferred backlog (Phase B Slice B2 NVIDIA NIM Riva gRPC stays **Deferred** per ADR 0012 §7) and manual Phase C hardware QA. Do not move the released tags.

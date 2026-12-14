@@ -7,10 +7,30 @@
 | Current release | **v1.13.0 - Actual Token Usage & Meta-Summary Discoverability** (`feat/v1.13-token-usage-meta-ux`, merged to `main` as `64a88cb`, tagged `v1.13.0`, released 2026-12-14) |
 | Previous release | **v1.12.0 - UI Dual-Language EN/ID** (merge `27116f7` on `main`, released 2026-12-14) |
 | Older release | **v1.11.0 - Multi-Video Meta-Summary** (merge `2dd316b` on `main`, released 2026-12-14) |
-| Next milestone | **User Guide & Visual Walkthrough** (`docs/USER_GUIDE.md` + deterministic screenshots — planned, see below), then the deferred backlog: preset packs JSON export/import; Phase B Slice B2 (NVIDIA NIM Riva gRPC) remains **Deferred** (ADR 0012 §7); Phase C hardware QA sign-off is manual |
-| Test baseline | **968/968** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **142/142** frontend tests (`npm test`); 929 backend / 124 frontend at v1.12.0 -> 968 / 142 at v1.13.0 |
+| Next milestone | **v1.14.0 - Preset Packs, In-App User Guide & Light Hover Contrast** (`feat/v1.14.0`, portable ZIP built and clean-room smoke-tested; pending user visual verification, tag and release), then the deferred backlog: Phase B Slice B2 (NVIDIA NIM Riva gRPC) remains **Deferred** (ADR 0012 §7); Phase C hardware QA sign-off is manual |
+| Test baseline | **1020/1020** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **156/156** frontend tests (`npm test`); 968 backend / 147 frontend at v1.13.0 -> 1020 / 156 on `feat/v1.14.0` |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser or network dependency for rendering/export; `ffmpeg.exe` is an **optional on-demand audio sidecar** (never bundled in the ZIP) |
 | Tag rule | `v1.13.0`, `v1.12.0`, `v1.11.0`, `v1.10.0`, `v1.9.0`, `v1.8.2`, `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+
+---
+
+## v1.14.0 - 2026-12-15 (`feat/v1.14.0`, not tagged yet)
+
+Preset Packs, In-App User Guide and Light-mode Hover Contrast in three waves:
+Wave 1 backend (bounded Preset Pack JSON export/import, custom preset delete,
+`ai_selected_preset` accepting valid custom ids, symlink-safe User Guide path
+resolution and `open_user_guide`); Wave 2 frontend (Preset Packs toolbar,
+Custom/Delete lifecycle with 2-click confirm, User Guide buttons in the Rail and
+Engine & Appearance, bilingual copy, and the WCAG AA Light `accent-hover`
+token); Wave 3 version bump, bilingual docs, refreshed 17 screenshots and
+regenerated guides, PyInstaller + portable packaging, and the clean-room smoke
+test. The portable artifact is built by `scripts/package_portable.py` from the
+PyInstaller output; it is not merged to `main` and carries no tag until the user
+verifies the visuals. Local artifact: `dist/YTTranscript-v1.14.0-Portable-win64.zip`
+— 97,900,802 bytes, 295 entries, SHA-256
+`b248c7873470f880d6372bc7d9c11fed3e20159f3dfe36c6e0f61b40872321ca`; the
+clean-room smoke at `D:\WingAI\Cleanroom\YTTranscript\YTTranscript.exe` exited 0
+with `mode:"real"`, `ready:true`, `version:"1.14.0"` and `errors:[]`.
 
 ---
 

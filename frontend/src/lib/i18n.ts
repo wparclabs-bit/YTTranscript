@@ -72,6 +72,8 @@ const EN = {
     switchToDark: "Switch to Dark",
     openOutputFolder: "Open Output folder",
     settings: "Settings",
+    userGuide: "User Guide",
+    couldNotOpenUserGuide: "Could not open the User Guide",
     exportPdf: "Export PDF",
     exportHtml: "Export HTML",
     noSummaryToExport: "No summary to export yet",
@@ -149,6 +151,10 @@ const EN = {
     checkOnStartupHint:
       "Silent when offline; dismissing a version hides its banner until a newer one ships.",
     couldNotOpenRelease: "Could not open the release page",
+    userGuide: "User Guide",
+    userGuideHint: "Opens the offline guide for this app in your default browser.",
+    openUserGuide: "Open User Guide",
+    couldNotOpenUserGuide: "Could not open the User Guide",
     portableNoteStart: "WebView2 profile and cache live in",
     portableNoteMid: "beside the executable. Config, prompts, archive, output and",
     portableNoteEnd:
@@ -386,7 +392,10 @@ const EN = {
     title: "Prompt presets",
     subtitle: "Five built-ins; edits are preserved across upgrades.",
     resetAll: "Reset All",
+    resetAllHint:
+      "Reset All only restores the built-in presets; imported custom presets are kept.",
     customBadge: "Custom",
+    builtinBadge: "Built-in",
     presetName: "Preset name",
     fileTag: "File tag",
     fileTagHint: "Appended to summary filenames.",
@@ -395,6 +404,16 @@ const EN = {
     saved: "Saved",
     allReset: "All prompts reset to defaults",
     couldNotResetAll: "Could not reset presets",
+    importPack: "Import Pack",
+    exportPack: "Export Pack",
+    deletePreset: "Delete",
+    deleteConfirm: "Confirm delete",
+    exportSuccess: "Exported {{count}} presets",
+    importSuccess: "Imported {{imported}}, updated {{updated}}, skipped {{skipped}}",
+    deleteSuccess: "Custom preset deleted",
+    couldNotExport: "Could not export presets",
+    couldNotImport: "Could not import presets",
+    couldNotDelete: "Could not delete preset",
   },
   settingsExports: {
     title: "Exports",
@@ -1107,6 +1126,16 @@ const EN = {
     META_CANCELLED: "Meta-summary generation was cancelled.",
     META_PROVIDER_ERROR:
       "The AI provider could not complete the request. Check Settings and try again.",
+    PRESET_BUILTIN_READONLY: "Built-in presets cannot be deleted.",
+    PRESET_NOT_FOUND: "The preset could not be found.",
+    PRESET_PACK_TOO_LARGE: "That preset pack is too large (maximum 512 KB).",
+    PRESET_PACK_INVALID: "That file is not a valid YTTranscript preset pack.",
+    PRESET_LIMIT_EXCEEDED:
+      "Preset limit reached (maximum 64). Delete a custom preset first.",
+    PRESET_PACK_PATH_BLOCKED:
+      "Choose another folder: app data files cannot be overwritten.",
+    USER_GUIDE_NOT_FOUND: "The User Guide file was not found in this installation.",
+    USER_GUIDE_OPEN_FAILED: "Could not open the User Guide in your browser.",
   },
 };
 
@@ -1160,6 +1189,8 @@ const ID: UiDictionary = {
     switchToDark: "Beralih ke Gelap",
     openOutputFolder: "Buka folder Output",
     settings: "Pengaturan",
+    userGuide: "Panduan Pengguna",
+    couldNotOpenUserGuide: "Tidak dapat membuka Panduan Pengguna",
     exportPdf: "Ekspor PDF",
     exportHtml: "Ekspor HTML",
     noSummaryToExport: "Belum ada ringkasan untuk diekspor",
@@ -1238,6 +1269,10 @@ const ID: UiDictionary = {
     checkOnStartupHint:
       "Senyap saat offline; menutup suatu versi menyembunyikan banner-nya sampai versi yang lebih baru terbit.",
     couldNotOpenRelease: "Tidak dapat membuka halaman rilis",
+    userGuide: "Panduan Pengguna",
+    userGuideHint: "Membuka panduan offline aplikasi ini di browser default Anda.",
+    openUserGuide: "Buka Panduan Pengguna",
+    couldNotOpenUserGuide: "Tidak dapat membuka Panduan Pengguna",
     portableNoteStart: "Profil dan cache WebView2 berada di",
     portableNoteMid: "di samping executable. Config, prompt, arsip, output, dan",
     portableNoteEnd: "tidak pernah menyentuh %APPDATA%, LocalAppData, ProgramData, atau registri.",
@@ -1469,7 +1504,10 @@ const ID: UiDictionary = {
     title: "Preset prompt",
     subtitle: "Lima preset bawaan; editan tetap terjaga saat upgrade.",
     resetAll: "Reset Semua",
+    resetAllHint:
+      "Reset Semua hanya memulihkan preset bawaan; preset kustom hasil impor tetap disimpan.",
     customBadge: "Khusus",
+    builtinBadge: "Bawaan",
     presetName: "Nama preset",
     fileTag: "Tag file",
     fileTagHint: "Ditambahkan ke nama file ringkasan.",
@@ -1478,6 +1516,16 @@ const ID: UiDictionary = {
     saved: "Tersimpan",
     allReset: "Semua prompt direset ke default",
     couldNotResetAll: "Tidak dapat mereset preset",
+    importPack: "Impor Pack",
+    exportPack: "Ekspor Pack",
+    deletePreset: "Hapus",
+    deleteConfirm: "Konfirmasi hapus",
+    exportSuccess: "{{count}} preset diekspor",
+    importSuccess: "Diimpor {{imported}}, diperbarui {{updated}}, dilewati {{skipped}}",
+    deleteSuccess: "Preset kustom dihapus",
+    couldNotExport: "Tidak dapat mengekspor preset",
+    couldNotImport: "Tidak dapat mengimpor preset",
+    couldNotDelete: "Tidak dapat menghapus preset",
   },
   settingsExports: {
     title: "Ekspor",
@@ -2188,6 +2236,16 @@ const ID: UiDictionary = {
     META_CANCELLED: "Pembuatan ringkasan meta dibatalkan.",
     META_PROVIDER_ERROR:
       "Penyedia AI tidak dapat menyelesaikan permintaan. Periksa Pengaturan lalu coba lagi.",
+    PRESET_BUILTIN_READONLY: "Preset bawaan tidak dapat dihapus.",
+    PRESET_NOT_FOUND: "Preset tidak ditemukan.",
+    PRESET_PACK_TOO_LARGE: "Pack preset itu terlalu besar (maksimum 512 KB).",
+    PRESET_PACK_INVALID: "File itu bukan pack preset YTTranscript yang valid.",
+    PRESET_LIMIT_EXCEEDED:
+      "Batas preset tercapai (maksimum 64). Hapus preset kustom dulu.",
+    PRESET_PACK_PATH_BLOCKED:
+      "Pilih folder lain: file data aplikasi tidak boleh ditimpa.",
+    USER_GUIDE_NOT_FOUND: "File Panduan Pengguna tidak ditemukan di instalasi ini.",
+    USER_GUIDE_OPEN_FAILED: "Tidak dapat membuka Panduan Pengguna di browser Anda.",
   },
 };
 

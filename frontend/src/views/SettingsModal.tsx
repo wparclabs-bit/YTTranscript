@@ -40,6 +40,7 @@ type SettingsModalProps = {
   onClose: () => void;
   onSaved: (config: Config, readiness?: SttReadinessMap) => void;
   onPresetsChanged: (presets: Preset[]) => void;
+  onActivePresetChanged: (presetId: string) => void;
   onArchiveChanged: (count: number) => void;
   onThemeChange: (theme: Theme) => void;
   onToast: (message: string) => void;
@@ -70,6 +71,7 @@ export function SettingsModal({
   onClose,
   onSaved,
   onPresetsChanged,
+  onActivePresetChanged,
   onArchiveChanged,
   onThemeChange,
   onToast,
@@ -255,6 +257,7 @@ export function SettingsModal({
             <PresetsSection
               presets={presets}
               onPresetsChanged={onPresetsChanged}
+              onActivePresetChanged={onActivePresetChanged}
               onToast={onToast}
             />
           </div>

@@ -26,10 +26,26 @@ import { useI18n } from "../../lib/I18nContext";
 type PresetsSectionProps = {
   presets: Preset[];
   onPresetsChanged: (presets: Preset[]) => void;
+  onActivePresetChanged: (presetId: string) => void;
   onToast: (message: string) => void;
 };
 
-export function PresetsSection({ presets, onPresetsChanged, onToast }: PresetsSectionProps) {
+const BUILTIN_PRESET_IDS = new Set([
+  "exhaustive",
+  "brief",
+  "study",
+  "sop",
+  "meeting_mom",
+  "flowchart",
+  "custom",
+]);
+
+export function PresetsSection({
+  presets,
+  onPresetsChanged,
+  onActivePresetChanged,
+  onToast,
+}: PresetsSectionProps) {
   const bridge = getBridge();
   const { t, formatError } = useI18n();
   const [presetId, setPresetId] = useState(presets[0]?.id ?? "exhaustive");
@@ -37,17 +53,20 @@ export function PresetsSection({ presets, onPresetsChanged, onToast }: PresetsSe
   const [presetName, setPresetName] = useState(presets[0]?.name ?? "");
   const [presetTag, setPresetTag] = useState(presets[0]?.file_tag ?? "");
   const [busy, setBusy] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const selectedPreset = useMemo(
     () => presets.find((preset) => preset.id === presetId) ?? presets[0],
     [presets, presetId],
   );
+  const selectedIsCustom = Boolean(selectedPreset) && !BUILTIN_PRESET_IDS.has(selectedPreset.id);
 
   useEffect(() => {
     if (!selectedPreset) return;
     setPromptText(selectedPreset.system_prompt);
     setPresetName(selectedPreset.name);
     setPresetTag(selectedPreset.file_tag);
+    setConfirmDeleteId(null);
   }, [selectedPreset?.id, selectedPreset?.system_prompt, selectedPreset?.name, selectedPreset?.file_tag]);
 
   const presetDirty =
@@ -94,6 +113,55 @@ export function PresetsSection({ presets, onPresetsChanged, onToast }: PresetsSe
     }
   };
 
+  const exportPack = async () => {
+    setBusy("export");
+    const result = await bridge.export_presets_pack();
+    setBusy(null);
+    if (!result.ok || !result.data) {
+      onToast(formatError(result, t("settingsPresets.couldNotExport")));
+      return;
+    }
+    if (result.data.cancelled) return;
+    onToast(t("settingsPresets.exportSuccess", { count: result.data.count }));
+  };
+
+  const importPack = async () => {
+    setBusy("import");
+    const result = await bridge.import_presets_pack();
+    setBusy(null);
+    if (!result.ok || !result.data) {
+      onToast(formatError(result, t("settingsPresets.couldNotImport")));
+      return;
+    }
+    if (result.data.cancelled) return;
+    onPresetsChanged(result.data.presets);
+    onToast(
+      t("settingsPresets.importSuccess", {
+        imported: result.data.imported,
+        updated: result.data.updated,
+        skipped: result.data.skipped,
+      }),
+    );
+  };
+
+  const deletePreset = async () => {
+    if (confirmDeleteId !== presetId) {
+      setConfirmDeleteId(presetId);
+      return;
+    }
+    setBusy("delete");
+    const result = await bridge.delete_preset(presetId);
+    setBusy(null);
+    setConfirmDeleteId(null);
+    if (result.ok && result.data) {
+      onPresetsChanged(result.data.presets);
+      onActivePresetChanged(result.data.ai_selected_preset);
+      onToast(t("settingsPresets.deleteSuccess"));
+    } else {
+      onToast(formatError(result, t("settingsPresets.couldNotDelete")));
+    }
+  };
+
   return (
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-3">
@@ -105,6 +173,27 @@ export function PresetsSection({ presets, onPresetsChanged, onToast }: PresetsSe
                     {t("settingsPresets.resetAll")}
                   </Button>
                 </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    busy={busy === "import"}
+                    onClick={() => void importPack()}
+                  >
+                    {t("settingsPresets.importPack")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    busy={busy === "export"}
+                    onClick={() => void exportPack()}
+                  >
+                    {t("settingsPresets.exportPack")}
+                  </Button>
+                </div>
+                <p className="text-[11px] leading-relaxed text-muted">
+                  {t("settingsPresets.resetAllHint")}
+                </p>
                 <div className="grid grid-cols-2 gap-1.5">
                   {presets.map((preset) => (
                     <button
@@ -117,9 +206,23 @@ export function PresetsSection({ presets, onPresetsChanged, onToast }: PresetsSe
                       }`}
                     >
                       <span className="truncate">{preset.name}</span>
-                      {preset.customized ? <Badge tone="warning">{t("settingsPresets.customBadge")}</Badge> : null}
+                      {!BUILTIN_PRESET_IDS.has(preset.id) ? (
+                        <Badge tone="accent">{t("settingsPresets.customBadge")}</Badge>
+                      ) : preset.customized ? (
+                        <Badge tone="warning">{t("settingsPresets.builtinBadge")}</Badge>
+                      ) : null}
                     </button>
                   ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[12px] font-medium text-secondary">
+                    {selectedIsCustom
+                      ? t("settingsPresets.customBadge")
+                      : t("settingsPresets.builtinBadge")}
+                  </span>
+                  {presetDirty ? (
+                    <span className="text-[11px] text-warning">{t("settingsPresets.unsavedEdits")}</span>
+                  ) : null}
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <label className="block">
@@ -148,12 +251,25 @@ export function PresetsSection({ presets, onPresetsChanged, onToast }: PresetsSe
                   spellCheck={false}
                 />
                 <div className="flex items-center gap-2">
-                  <Button size="sm" busy={busy === "prompt"} onClick={savePrompt}>
+                  <Button size="sm" busy={busy === "prompt"} onClick={() => void savePrompt()}>
                     {t("manual.savePrompt")}
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={resetPrompt}>
-                    {t("manual.resetDefault")}
-                  </Button>
+                  {selectedIsCustom ? (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      busy={busy === "delete"}
+                      onClick={() => void deletePreset()}
+                    >
+                      {confirmDeleteId === presetId
+                        ? t("settingsPresets.deleteConfirm")
+                        : t("settingsPresets.deletePreset")}
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="ghost" onClick={() => void resetPrompt()}>
+                      {t("manual.resetDefault")}
+                    </Button>
+                  )}
                   <span className="ml-auto text-[11px] text-muted">
                     {presetDirty ? t("settingsPresets.unsavedEdits") : t("settingsPresets.saved")}
                   </span>

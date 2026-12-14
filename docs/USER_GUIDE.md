@@ -2,7 +2,7 @@
 
 **English (Current)** | [Bahasa Indonesia](USER_GUIDE.id.md)
 
-**Applies to YTTranscript v1.13.0 · Windows 10 (1809+) / Windows 11, 64-bit**
+**Applies to YTTranscript v1.14.0 · Windows 10 (1809+) / Windows 11, 64-bit**
 
 YTTranscript is a portable Windows studio for YouTube transcripts, AI summaries,
 meeting recordings and document exports. Download captions from YouTube, record a
@@ -14,7 +14,7 @@ Everything lives in one folder beside `YTTranscript.exe` - your settings, keys,
 recordings and output - so you can copy it to a USB drive and keep working on
 another PC. Nothing is written to AppData or the Windows registry.
 
-This guide walks through the shipped v1.13.0 interface one workflow at a time.
+This guide walks through the shipped v1.14.0 interface one workflow at a time.
 All screenshots come from the offline demo mode, so they contain no API keys,
 personal paths or real documents. Bahasa Indonesia readers can switch to the
 [full Indonesian edition](USER_GUIDE.id.md).
@@ -45,8 +45,8 @@ personal paths or real documents. Bahasa Indonesia readers can switch to the
 
 ### 1.1 Extract and run
 
-1. Download `YTTranscript-v1.13.0-Portable-win64.zip` from the
-   [GitHub Releases page](https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.13.0).
+1. Download `YTTranscript-v1.14.0-Portable-win64.zip` from the
+   [GitHub Releases page](https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.14.0).
 2. Extract the ZIP to a normal folder or a USB drive. Keep all extracted files
    together - do not run the executable from inside a build folder.
 3. Double-click `YTTranscript.exe`. On first launch the app creates its settings
@@ -101,10 +101,10 @@ Meta-summaries are kept separately in `Output/_MetaSummaries/`.
 ![The same workspace in Light mode](screenshots/02-new-batch-light.png)
 
 The Rail on the left is your main navigation: New Batch, Live Pipeline, Document
-Studio, Manual Summarize, Watchlist and Meetings & Media. The theme toggle and the
-EN/ID language switcher sit in the Rail; Settings opens from the gear at its
-bottom. Both choices apply instantly and are remembered in your portable folder.
-See chapter 12 for details.
+Studio, Manual Summarize, Watchlist and Meetings & Media. The theme toggle, the
+EN/ID language switcher and the **User Guide** button sit in the Rail; Settings
+opens from the gear at its bottom. Both choices apply instantly and are
+remembered in your portable folder. See chapter 12 for details.
 
 > **Tip:** the interface language (EN/ID) only changes the menus and labels. It
 > never changes the language of the transcripts or summaries you produce.
@@ -381,8 +381,19 @@ is never translated.
 
 ![Settings → Prompt Presets](screenshots/14-settings-presets.png)
 
-Settings → Prompt Presets is the editor for the same seven presets, with
-**Customized** badges, Save, Reset Default and Reset All.
+Settings → Prompt Presets is the editor for the same seven built-in presets,
+with **Customized** badges, Save, Reset Default and Reset All. Reset All only
+restores the built-ins; imported custom presets are kept.
+
+**Preset Packs (JSON export/import):** use **Export Pack** to save every preset
+to a `.json` file and **Import Pack** to bring presets from another installation.
+A pack is schema-validated before it is applied (version, entry count, per-field
+length limits and a 512 KB cap); a pack never overwrites an unmodified built-in
+unless it is marked as customized. Imported presets appear in the same list with
+a **Custom** badge and can be edited like any other preset. Select a custom preset
+and click **Delete** twice (the button asks for confirmation) to remove it;
+built-in presets cannot be deleted. If the deleted preset was active, the app
+falls back to Exhaustive Analyst.
 
 ---
 
@@ -518,6 +529,10 @@ Markdown. A PDF failure never changes the `.md` summary.
 - **Archive:** view or clear the download archive (two-step clear) so previously
   downloaded videos can be fetched again.
 - **Output folder:** open it from the Rail or from the completion banner.
+- **User Guide:** the book icon in the Rail footer (or **Open User Guide** in
+  Settings → Engine & Appearance) opens the offline HTML guide for your current
+  interface language (EN or ID) in your default browser. The files live in the
+  `UserGuide` folder next to the executable; nothing is downloaded.
 
 ---
 

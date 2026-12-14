@@ -467,6 +467,31 @@ export type Preset = {
   customized?: boolean;
 };
 
+export type PresetDeleteResult = {
+  presets: Preset[];
+  ai_selected_preset: string;
+};
+
+export type PresetPackExportResult =
+  | { cancelled: true }
+  | { cancelled: false; path: string; count: number; schema_version: number };
+
+export type PresetPackImportResult =
+  | { cancelled: true }
+  | {
+      cancelled: false;
+      imported: number;
+      updated: number;
+      skipped: number;
+      total: number;
+      presets: Preset[];
+    };
+
+export type UserGuideOpenResult = {
+  path: string;
+  lang: "en" | "id";
+};
+
 export type LibrarySummary = {
   preset_tag: string;
   md_path: string;
@@ -834,6 +859,10 @@ export type Bridge = {
   ): Promise<Envelope<{ preset: Preset | null; presets: Preset[] }>>;
   reset_preset(presetId: string): Promise<Envelope<{ preset: Preset | null; presets: Preset[] }>>;
   reset_all_presets(): Promise<Envelope<{ presets: Preset[] }>>;
+  delete_preset(preset_id: string): Promise<Envelope<PresetDeleteResult>>;
+  export_presets_pack(): Promise<Envelope<PresetPackExportResult>>;
+  import_presets_pack(): Promise<Envelope<PresetPackImportResult>>;
+  open_user_guide(lang?: "en" | "id"): Promise<Envelope<UserGuideOpenResult>>;
   get_library(query?: string, channel?: string): Promise<Envelope<LibraryResponse>>;
   rename_library_item(
     itemId: string,

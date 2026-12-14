@@ -2,7 +2,34 @@
 
 **Purpose:** survive interruptions. This file is the authoritative record of what has been done, what is in flight, and exactly where to resume. It is updated at the end of every stage and immediately on any interruption.
 
-**Last updated:** 2026-12-14 — v1.13.0 released (`main` @ `64a88cb`, tag `v1.13.0`) and the User Guide & Visual Walkthrough milestone in progress. The most recent release block is at the top; older entries are archival.
+**Last updated:** 2026-12-15 — v1.14.0 release prep on `feat/v1.14.0` (backend + frontend + docs + packaging + clean-room smoke). The most recent block is at the top; older entries are archival.
+
+**2026-12-15 - v1.14.0 RELEASE PREP (`feat/v1.14.0`, not tagged yet)**
+Preset Packs, In-App User Guide and Light-mode Hover Contrast in three waves.
+**Wave 1 backend** (commit `2789e40`): `prompt_manager` Preset Pack
+export/import with strict bounds (512 KB, 50/pack, 64 total, id regex,
+allowlisted keys), `delete_custom_preset`, `reset_all_presets` keeping custom
+presets, `update_preset` limits, `config_manager.known_preset_ids()` so
+`ai_selected_preset` accepts valid custom ids, bridge `delete_preset`,
+`export_presets_pack`, `import_presets_pack`, Save-dialog support, and
+symlink-safe `open_user_guide`. New isolated suites
+`tests/test_preset_packs.py` (27) and `tests/test_user_guide_launcher.py` (11).
+**Wave 2 frontend** (commit `778d44a`): Preset Packs toolbar + Custom badge +
+2-click Delete in Settings → Presets, User Guide button in the Rail footer and
+Engine & Appearance, EN/ID copy for every new string and the 8 error codes,
+`onActivePresetChanged` syncing the selected preset through `App.tsx`, and the
+Light `--accent-hover` fix `#b35434 -> #d46d4a` (3.69:1 -> 5.31:1) locked by
+`themeTokens.test.ts`; new `frontend/tests/presetPacksAndGuide.test.ts`.
+**Wave 3** bumps the version to 1.14.0 in the bridge/updater/frontend/package
+script, updates the bilingual User Guides, CHANGELOG, ROADMAP and this file,
+refreshes the 17 screenshots, regenerates `dist/guide/`, builds the portable
+ZIP (`dist/YTTranscript-v1.14.0-Portable-win64.zip`, 97,900,802 bytes, 295
+entries, SHA-256 `b248c787…321ca`) and runs the clean-room smoke test at
+`D:\WingAI\Cleanroom\YTTranscript\YTTranscript.exe` (`smoke-v114-rc.json`,
+exit 0, `ready:true`, `version:"1.14.0"`, `errors:[]`).
+**Resume here: wait for the user's visual verification, then merge `feat/v1.14.0`
+to `main`, tag `v1.14.0`, push and create the GitHub Release. Do not move any
+released tag.**
 
 **2026-12-14 - v1.13.0 RELEASED + User Guide & Visual Walkthrough in progress**
 v1.13.0 (Actual Token Usage Tracking & Meta-Summary Discoverability) is on

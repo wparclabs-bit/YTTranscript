@@ -30,7 +30,7 @@ const VIEWPORT = { width: 1280, height: 820 };
 const PREFERRED_DPR = 1.5;
 const FALLBACK_DPR = 1;
 const MAX_PNG_BYTES = 350 * 1024;
-const FIXTURE_VERSION = "mockData@v1.13.0";
+const FIXTURE_VERSION = "mockData@v1.14.0";
 
 const EDGE_CANDIDATES = [
   process.env.EDGE_PATH,

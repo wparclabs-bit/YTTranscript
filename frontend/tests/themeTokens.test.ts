@@ -196,6 +196,11 @@ test("accent button text (on-accent on solid accent) meets WCAG AA 4.5:1", () =>
   // Light: on-accent text on the light solid accent (resting state).
   const lightOnAccent = rgbFrom(lightBlock, "--text-on-accent-rgb");
   assertContrast(lightOnAccent, rgbFrom(lightBlock, "--accent-rgb"), "light on-accent on accent");
+  assertContrast(
+    lightOnAccent,
+    rgbFrom(lightBlock, "--accent-hover-rgb"),
+    "light on-accent on accent-hover",
+  );
 });
 
 test("focus outline token (accent-text) meets WCAG AA 4.5:1 on app and surface in both themes", () => {

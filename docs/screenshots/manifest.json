@@ -1,8 +1,8 @@
 {
   "generated_by": "scripts/capture_user_guide_screens.mjs",
-  "app_version": "1.13.0",
-  "app_commit": "7fd80b72bd7506c5328acccb0b939db4e6383c92",
-  "fixture_version": "mockData@v1.13.0",
+  "app_version": "1.14.0",
+  "app_commit": "778d44a6f8393633c74ff451ff3c93a33e54746d",
+  "fixture_version": "mockData@v1.14.0",
   "viewport": {
     "width": 1280,
     "height": 820
@@ -10,7 +10,7 @@
   "device_scale_factor": 1.5,
   "theme": "dark unless the route overrides it",
   "language": "en unless ?lang=id",
-  "captured_at": "2026-12-14T06:19:06.080Z",
+  "captured_at": "2026-12-14T20:56:48.229Z",
   "screens": [
     {
       "id": "new-batch-dark",
@@ -19,9 +19,9 @@
       "route_params": "?view=batch&theme=dark",
       "width": 1920,
       "height": 1230,
-      "bytes": 219007,
+      "bytes": 219261,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:18:03.923Z"
+      "captured_at": "2026-12-14T20:55:44.687Z"
     },
     {
       "id": "new-batch-light",
@@ -30,9 +30,9 @@
       "route_params": "?view=batch&theme=light",
       "width": 1920,
       "height": 1230,
-      "bytes": 220451,
+      "bytes": 220693,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:18:07.083Z"
+      "captured_at": "2026-12-14T20:55:47.935Z"
     },
     {
       "id": "new-batch-bahasa-indonesia",
@@ -41,9 +41,9 @@
       "route_params": "?view=batch&theme=dark&lang=id",
       "width": 1920,
       "height": 1230,
-      "bytes": 211310,
+      "bytes": 211562,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:18:10.211Z"
+      "captured_at": "2026-12-14T20:55:51.167Z"
     },
     {
       "id": "live-pipeline-token-usage",
@@ -52,9 +52,9 @@
       "route_params": "?demo=summary&logs=1&view=pipeline",
       "width": 1920,
       "height": 1230,
-      "bytes": 201916,
+      "bytes": 203052,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:18:18.213Z"
+      "captured_at": "2026-12-14T20:55:59.268Z"
     },
     {
       "id": "document-studio-diagram",
@@ -63,9 +63,9 @@
       "route_params": "?view=document&theme=dark",
       "width": 1920,
       "height": 1230,
-      "bytes": 231045,
+      "bytes": 231278,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:18:22.948Z"
+      "captured_at": "2026-12-14T20:56:04.063Z"
     },
     {
       "id": "meta-summary-modal",
@@ -74,9 +74,9 @@
       "route_params": "?demo=meta&theme=dark",
       "width": 1920,
       "height": 1230,
-      "bytes": 293562,
+      "bytes": 294284,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:18:26.799Z"
+      "captured_at": "2026-12-14T20:56:08.074Z"
     },
     {
       "id": "live-recorder",
@@ -85,9 +85,9 @@
       "route_params": "?view=meetings&demo=recorder&theme=dark",
       "width": 1920,
       "height": 1230,
-      "bytes": 296290,
+      "bytes": 296595,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:18:30.110Z"
+      "captured_at": "2026-12-14T20:56:11.473Z"
     },
     {
       "id": "import-media",
@@ -96,9 +96,9 @@
       "route_params": "?view=meetings&theme=dark",
       "width": 1920,
       "height": 1230,
-      "bytes": 280731,
+      "bytes": 280967,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:18:33.325Z"
+      "captured_at": "2026-12-14T20:56:14.846Z"
     },
     {
       "id": "watchlist",
@@ -107,9 +107,9 @@
       "route_params": "?view=watchlist&theme=dark",
       "width": 1920,
       "height": 1230,
-      "bytes": 273963,
+      "bytes": 274198,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:18:36.652Z"
+      "captured_at": "2026-12-14T20:56:18.142Z"
     },
     {
       "id": "manual-summarize",
@@ -118,9 +118,9 @@
       "route_params": "?view=manual&theme=dark",
       "width": 1920,
       "height": 1230,
-      "bytes": 308198,
+      "bytes": 308391,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:18:39.859Z"
+      "captured_at": "2026-12-14T20:56:21.470Z"
     },
     {
       "id": "settings-ai-profiles",
@@ -129,9 +129,9 @@
       "route_params": "?settings=ai&theme=dark",
       "width": 1920,
       "height": 1230,
-      "bytes": 304797,
+      "bytes": 305584,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:18:43.284Z"
+      "captured_at": "2026-12-14T20:56:24.992Z"
     },
     {
       "id": "settings-transcription",
@@ -140,9 +140,9 @@
       "route_params": "?settings=transcription&theme=dark",
       "width": 1920,
       "height": 1230,
-      "bytes": 329808,
+      "bytes": 330600,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:18:46.794Z"
+      "captured_at": "2026-12-14T20:56:28.587Z"
     },
     {
       "id": "settings-whisper-local",
@@ -151,9 +151,9 @@
       "route_params": "?settings=transcription&theme=dark",
       "width": 1920,
       "height": 1230,
-      "bytes": 319719,
+      "bytes": 320524,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:18:52.030Z"
+      "captured_at": "2026-12-14T20:56:33.934Z"
     },
     {
       "id": "settings-presets",
@@ -162,9 +162,9 @@
       "route_params": "?settings=presets&theme=dark",
       "width": 1920,
       "height": 1230,
-      "bytes": 296865,
+      "bytes": 309031,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:18:55.489Z"
+      "captured_at": "2026-12-14T20:56:37.480Z"
     },
     {
       "id": "settings-engine-appearance",
@@ -173,9 +173,9 @@
       "route_params": "?settings=engine&theme=dark",
       "width": 1920,
       "height": 1230,
-      "bytes": 293553,
+      "bytes": 294163,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:18:58.984Z"
+      "captured_at": "2026-12-14T20:56:41.072Z"
     },
     {
       "id": "settings-exports",
@@ -184,9 +184,9 @@
       "route_params": "?settings=exports&theme=dark",
       "width": 1920,
       "height": 1230,
-      "bytes": 298410,
+      "bytes": 299175,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:19:02.432Z"
+      "captured_at": "2026-12-14T20:56:44.562Z"
     },
     {
       "id": "library-collapsed-rail",
@@ -195,9 +195,9 @@
       "route_params": "?view=document&theme=dark",
       "width": 1920,
       "height": 1230,
-      "bytes": 146091,
+      "bytes": 146419,
       "device_scale_factor": 1.5,
-      "captured_at": "2026-12-14T06:19:06.080Z"
+      "captured_at": "2026-12-14T20:56:48.229Z"
     }
   ]
 }

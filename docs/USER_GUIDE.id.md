@@ -2,7 +2,7 @@
 
 [English](USER_GUIDE.md) | **Bahasa Indonesia (Aktif)**
 
-**Berlaku untuk YTTranscript v1.13.0 · Windows 10 (1809+) / Windows 11, 64-bit**
+**Berlaku untuk YTTranscript v1.14.0 · Windows 10 (1809+) / Windows 11, 64-bit**
 
 YTTranscript adalah studio portabel untuk Windows yang menggabungkan transkrip
 YouTube, ringkasan AI, perekaman rapat, dan ekspor dokumen. Unduh subtitle dari
@@ -16,7 +16,7 @@ kunci, rekaman, dan hasil kerja - sehingga Anda bisa menyalinnya ke flashdisk da
 melanjutkan pekerjaan di PC lain. Tidak ada yang ditulis ke AppData atau registry
 Windows.
 
-Panduan ini mengikuti antarmuka v1.13.0 yang benar-benar dirilis, satu alur kerja
+Panduan ini mengikuti antarmuka v1.14.0 yang benar-benar dirilis, satu alur kerja
 per bab. Semua tangkapan layar berasal dari mode demo offline, jadi tidak memuat
 API key, path pribadi, atau dokumen asli.
 
@@ -51,8 +51,8 @@ Settings → Engine & Appearance.*
 
 ### 1.1 Ekstrak dan jalankan
 
-1. Unduh `YTTranscript-v1.13.0-Portable-win64.zip` dari
-   [halaman GitHub Releases](https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.13.0).
+1. Unduh `YTTranscript-v1.14.0-Portable-win64.zip` dari
+   [halaman GitHub Releases](https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.14.0).
 2. Ekstrak ZIP ke folder biasa atau flashdisk. Pertahankan semua file hasil
    ekstrak dalam satu folder - jangan jalankan executable dari dalam folder build.
 3. Klik dua kali `YTTranscript.exe`. Pada peluncuran pertama, aplikasi membuat
@@ -107,10 +107,10 @@ Meta-summary disimpan terpisah di `Output/_MetaSummaries/`.
 ![Workspace yang sama dalam mode Light](screenshots/02-new-batch-light.png)
 
 Rail di sebelah kiri adalah navigasi utama: New Batch, Live Pipeline, Document
-Studio, Manual Summarize, Watchlist, dan Meetings & Media. Tombol tema dan
-pengalih bahasa EN/ID ada di Rail; Settings dibuka dari ikon gear di bagian
-bawahnya. Kedua pilihan langsung berlaku dan diingat di folder portabel Anda.
-Lihat bab 12 untuk detailnya.
+Studio, Manual Summarize, Watchlist, dan Meetings & Media. Tombol tema, pengalih
+bahasa EN/ID dan tombol **Panduan Pengguna** ada di Rail; Settings dibuka dari
+ikon gear di bagian bawahnya. Kedua pilihan langsung berlaku dan diingat di folder
+portabel Anda. Lihat bab 12 untuk detailnya.
 
 > **Tips:** bahasa antarmuka (EN/ID) hanya mengubah menu dan label. Bahasa
 > transkrip atau ringkasan yang Anda hasilkan tidak ikut berubah.
@@ -398,8 +398,19 @@ dalam Bahasa Inggris. Teks tidak pernah diterjemahkan.
 
 ![Settings → Prompt Presets](screenshots/14-settings-presets.png)
 
-Settings → Prompt Presets adalah editor untuk tujuh preset yang sama, dengan
-badge **Customized**, Save, Reset Default, dan Reset All.
+Settings → Prompt Presets adalah editor untuk tujuh preset bawaan yang sama,
+dengan badge **Customized**, Save, Reset Default, dan Reset All. Reset All hanya
+memulihkan preset bawaan; preset kustom hasil impor tetap disimpan.
+
+**Preset Pack (ekspor/impor JSON):** gunakan **Export Pack** untuk menyimpan semua
+preset ke file `.json` dan **Import Pack** untuk membawa preset dari instalasi lain.
+Pack divalidasi skemanya sebelum diterapkan (versi, jumlah entri, batas panjang per
+field dan batas 512 KB); pack tidak menimpa preset bawaan yang belum dimodifikasi
+kecuali ditandai sebagai customized. Preset hasil impor muncul di daftar yang sama
+dengan badge **Custom** dan bisa diedit seperti preset lain. Pilih preset kustom
+lalu klik **Delete** dua kali (tombol meminta konfirmasi) untuk menghapusnya; preset
+bawaan tidak bisa dihapus. Jika preset yang dihapus sedang aktif, aplikasi kembali
+ke Exhaustive Analyst.
 
 ---
 
@@ -536,6 +547,10 @@ merusak Markdown sumber. Kegagalan PDF tidak mengubah ringkasan `.md`.
 - **Archive:** melihat atau menghapus arsip unduhan (penghapusan dua langkah) agar
   video lama bisa diunduh lagi.
 - **Output folder:** membuka folder hasil dari Rail atau banner penyelesaian.
+- **Panduan Pengguna:** ikon buku di footer Rail (atau **Open User Guide** di
+  Settings → Engine & Appearance) membuka panduan HTML offline sesuai bahasa
+  antarmuka Anda (EN atau ID) di browser default. File-nya ada di folder
+  `UserGuide` di samping executable; tidak ada yang diunduh.
 
 ---
 

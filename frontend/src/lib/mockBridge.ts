@@ -16,9 +16,9 @@ import {
   MOCK_WHISPER_STATUS,
   PRESETS,
   thumbnailDataUrl,
-} from "./mockData";
-import { stripLeadingYamlFrontmatter } from "./metaSummaryState";
-import { parseTokenUsageFromMarkdown } from "./tokenUsage";
+} from "./mockData.ts";
+import { stripLeadingYamlFrontmatter } from "./metaSummaryState.ts";
+import { parseTokenUsageFromMarkdown } from "./tokenUsage.ts";
 import type {
   AiConnectionPayload,
   AiProfile,
@@ -54,6 +54,9 @@ import type {
   NotionTokenResult,
   ObsidianExportResult,
   Preset,
+  PresetDeleteResult,
+  PresetPackExportResult,
+  PresetPackImportResult,
   RecoverRecordingResult,
   RecorderDeviceRef,
   RecorderLevelEvent,
@@ -72,6 +75,7 @@ import type {
   TranscribeRecordingPayload,
   TranscribeRecordingResult,
   TokenUsage,
+  UserGuideOpenResult,
   WatchItem,
   WatchItemPayload,
   WatchlistPayload,
@@ -436,7 +440,7 @@ export class MockBridge implements Bridge {
     await delay(80);
     this.recorderStatus.recoverable_sessions = this.recoverableSessions();
     return ok({
-      version: "1.13.0",
+      version: "1.14.0",
       ytdlp_version: this.ytdlpVersion,
       ffmpeg_status: clone(this.ffmpegStatus),
       stt_key_statuses: clone(this.sttKeyStatuses),
@@ -1208,6 +1212,77 @@ export class MockBridge implements Bridge {
     return ok({ presets: clone(this.presets) });
   }
 
+  async delete_preset(presetId: string): Promise<Envelope<PresetDeleteResult>> {
+    await delay(70);
+    if (PRESETS.some((item) => item.id === presetId)) {
+      return errWithCode(
+        `Built-in preset cannot be deleted: ${presetId}`,
+        "PRESET_BUILTIN_READONLY",
+      );
+    }
+    const index = this.presets.findIndex((item) => item.id === presetId);
+    if (index < 0) return errWithCode(`Unknown preset: ${presetId}`, "PRESET_NOT_FOUND");
+    this.presets.splice(index, 1);
+    if (this.config.ai_selected_preset === presetId) {
+      this.config.ai_selected_preset = "exhaustive";
+    }
+    this.log("OK", "presets", `Deleted custom preset ${presetId}.`);
+    return ok({
+      presets: clone(this.presets),
+      ai_selected_preset: this.config.ai_selected_preset,
+    });
+  }
+
+  async export_presets_pack(): Promise<Envelope<PresetPackExportResult>> {
+    await delay(70);
+    const path = "mock://yttranscript-presets.json";
+    this.log("OK", "presets", `Exported ${this.presets.length} presets to ${path}.`);
+    return ok({
+      cancelled: false,
+      path,
+      count: this.presets.length,
+      schema_version: 1,
+    });
+  }
+
+  async import_presets_pack(): Promise<Envelope<PresetPackImportResult>> {
+    await delay(90);
+    const existing = this.presets.find((item) => item.id === "mock-imported");
+    let imported = 0;
+    let updated = 0;
+    if (existing) {
+      existing.name = "Imported Prompt (updated)";
+      existing.system_prompt = "Updated mock instructions from the imported pack.";
+      existing.customized = true;
+      updated = 1;
+    } else {
+      this.presets.push({
+        id: "mock-imported",
+        name: "Imported Prompt",
+        file_tag: "Imported",
+        system_prompt: "Mock instructions from an imported Preset Pack.",
+        customized: true,
+      });
+      imported = 1;
+    }
+    this.log("OK", "presets", `Imported Preset Pack (${imported} new, ${updated} updated).`);
+    return ok({
+      cancelled: false,
+      imported,
+      updated,
+      skipped: 0,
+      total: this.presets.length,
+      presets: clone(this.presets),
+    });
+  }
+
+  async open_user_guide(lang?: "en" | "id"): Promise<Envelope<UserGuideOpenResult>> {
+    const normalized: "en" | "id" =
+      String(lang ?? "").trim().toLowerCase() === "id" ? "id" : "en";
+    const path = `UserGuide/YTTranscript-User-Guide-${normalized === "id" ? "ID" : "EN"}.html`;
+    return ok({ path, lang: normalized });
+  }
+
   async get_library(query = "", channel = ""): Promise<Envelope<LibraryResponse>> {
     await delay(60);
     const needle = query.trim().toLowerCase();
@@ -1558,24 +1633,24 @@ export class MockBridge implements Bridge {
       // browser audit default view stays clean.
       return ok({
         status: "update_available",
-        current_version: "1.13.0",
-        latest_version: "1.14.0",
-        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.14.0",
+        current_version: "1.14.0",
+        latest_version: "1.15.0",
+        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.15.0",
         release_notes_excerpt: "Mock release notes: next workflow milestone preview.",
         published_at: "2026-12-11T10:00:00Z",
         checked_at,
-        message: "Update available: v1.14.0",
+        message: "Update available: v1.15.0",
       });
     }
     return ok({
       status: "up_to_date",
-      current_version: "1.13.0",
-      latest_version: "1.13.0",
-      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.13.0",
+      current_version: "1.14.0",
+      latest_version: "1.14.0",
+      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.14.0",
       release_notes_excerpt: "",
       published_at: "2026-12-11T10:00:00Z",
       checked_at,
-      message: "You are up to date (v1.13.0).",
+      message: "You are up to date (v1.14.0).",
     });
   }
 

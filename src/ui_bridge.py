@@ -47,6 +47,7 @@ from caption_parser import build_paragraphs, parse_caption_file
 from config_manager import (
     ARCHIVE_PATH,
     PROVIDER_KINDS,
+    app_root,
     atomic_write_text,
     ensure_layout,
     load_config,
@@ -142,10 +143,47 @@ def _token_usage_payload(usages: Any) -> dict[str, Any] | None:
     return snapshot.to_dict() if snapshot is not None else None
 
 
+# User Guide editions shipped in UserGuide/ (next to the exe) or dist/guide/.
+USER_GUIDE_LANGUAGES = {
+    "en": "YTTranscript-User-Guide-EN.html",
+    "id": "YTTranscript-User-Guide-ID.html",
+}
+
+
+def normalize_user_guide_lang(lang: Any) -> str:
+    """Map any language value to a shipped guide edition (``en`` | ``id``)."""
+    return "id" if str(lang or "").strip().lower() == "id" else "en"
+
+
+def resolve_user_guide_path(lang: Any = None) -> Path | None:
+    """Resolve a shipped User Guide HTML inside app_root(), symlink-safe.
+
+    Both roots are contained: the resolved candidate must stay under the
+    resolved root, be a non-empty ``.html`` regular file.
+    """
+    filename = USER_GUIDE_LANGUAGES[normalize_user_guide_lang(lang)]
+    for root in (app_root() / "UserGuide", app_root() / "dist" / "guide"):
+        try:
+            root_resolved = root.resolve()
+            candidate = (root_resolved / filename).resolve(strict=False)
+        except OSError:
+            continue
+        if not candidate.is_relative_to(root_resolved):
+            continue
+        if candidate.suffix.lower() != ".html":
+            continue
+        try:
+            if candidate.is_file() and candidate.stat().st_size > 0:
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
 class UiBridge:
     """JS-facing API object passed to ``webview.create_window(js_api=...)``."""
 
-    VERSION = "1.13.0"
+    VERSION = "1.14.0"
 
     def __init__(
         self,
@@ -2038,6 +2076,82 @@ class UiBridge:
         except Exception as exc:
             return self._settings_err(exc)
 
+    def delete_preset(self, preset_id: str) -> dict[str, Any]:
+        """Delete one custom preset (built-ins are read-only)."""
+        try:
+            presets = prompt_manager.delete_custom_preset(preset_id)
+            target_id = str(preset_id or "").strip()
+            active = str(self.config.get("ai_selected_preset") or "").strip().lower()
+            if active == target_id.lower():
+                self.config["ai_selected_preset"] = "exhaustive"
+                self._persist_config()
+            return self._ok(
+                {
+                    "presets": presets,
+                    "ai_selected_preset": self.config.get("ai_selected_preset"),
+                }
+            )
+        except prompt_manager.PresetError as exc:
+            return self._err_code(str(exc), exc.code)
+        except Exception as exc:
+            return self._settings_err(exc)
+
+    def export_presets_pack(self) -> dict[str, Any]:
+        """Save all presets as a JSON Preset Pack through a native Save dialog."""
+        try:
+            selected = self._dialog(
+                "json", save=True, save_filename="yttranscript-presets.json"
+            )
+            path = self._first(selected)
+            if not path:
+                return self._ok({"cancelled": True})
+            dest = Path(str(path))
+            if dest.suffix.lower() != ".json":
+                dest = dest.with_suffix(".json")
+            resolved = dest.resolve()
+            data_root = config_manager.DATA_DIR.resolve()
+            if resolved == data_root or data_root in resolved.parents:
+                return self._err_code(
+                    f"Refusing to overwrite app data with a preset pack: {resolved}",
+                    "PRESET_PACK_PATH_BLOCKED",
+                )
+            result = prompt_manager.export_preset_pack(resolved)
+            return self._ok(
+                {
+                    "cancelled": False,
+                    "path": result["path"],
+                    "count": result["count"],
+                    "schema_version": result["schema_version"],
+                }
+            )
+        except prompt_manager.PresetError as exc:
+            return self._err_code(str(exc), exc.code)
+        except Exception as exc:
+            return self._settings_err(exc)
+
+    def import_presets_pack(self) -> dict[str, Any]:
+        """Merge a JSON Preset Pack picked through a native Open dialog."""
+        try:
+            selected = self._dialog("json")
+            path = self._first(selected)
+            if not path:
+                return self._ok({"cancelled": True})
+            result = prompt_manager.import_preset_pack(path)
+            return self._ok(
+                {
+                    "cancelled": False,
+                    "imported": result["imported"],
+                    "updated": result["updated"],
+                    "skipped": result["skipped"],
+                    "total": result["total"],
+                    "presets": result["presets"],
+                }
+            )
+        except prompt_manager.PresetError as exc:
+            return self._err_code(str(exc), exc.code)
+        except Exception as exc:
+            return self._settings_err(exc)
+
     # -- library -------------------------------------------------------------
     def get_library(self, query: str = "", channel: str = "") -> dict[str, Any]:
         try:
@@ -2890,6 +3004,37 @@ class UiBridge:
         except Exception as exc:
             return self._err(exc)
 
+    def open_user_guide(self, lang: str | None = None) -> dict[str, Any]:
+        """Open the offline User Guide HTML for the active UI language."""
+        try:
+            requested = str(lang or "").strip().lower()
+            if requested in USER_GUIDE_LANGUAGES:
+                normalized = requested
+            else:
+                normalized = normalize_user_guide_lang(
+                    load_config()[0].get("ui_language")
+                )
+            resolved = resolve_user_guide_path(normalized)
+            if resolved is None:
+                return self._err_code(
+                    "User Guide file not found.", "USER_GUIDE_NOT_FOUND"
+                )
+            try:
+                opened = webbrowser.open(resolved.as_uri())
+            except Exception as exc:
+                return self._err_code(
+                    f"Could not open the User Guide: {exc}",
+                    "USER_GUIDE_OPEN_FAILED",
+                )
+            if not opened:
+                return self._err_code(
+                    "Could not open the User Guide in the default browser.",
+                    "USER_GUIDE_OPEN_FAILED",
+                )
+            return self._ok({"path": str(resolved), "lang": normalized})
+        except Exception as exc:
+            return self._err(exc)
+
     def read_clipboard(self) -> dict[str, Any]:
         """Read the Windows clipboard without tkinter (Win32 ctypes fallback)."""
         if os.name != "nt":
@@ -2935,22 +3080,28 @@ class UiBridge:
         return value
 
     @staticmethod
-    def _dialog_type(*, folder: bool = False) -> Any:
+    def _dialog_type(*, folder: bool = False, save: bool = False) -> Any:
         """Resolve the pywebview 6 FileDialog enum with a safe legacy fallback."""
         try:
             import webview
 
             enum = getattr(webview, "FileDialog", None)
             if enum is not None:
-                return enum.FOLDER if folder else enum.OPEN
-            return getattr(webview, "FOLDER_DIALOG", 20) if folder else getattr(webview, "OPEN_DIALOG", 10)
+                if folder:
+                    return enum.FOLDER
+                return enum.SAVE if save else enum.OPEN
+            if folder:
+                return getattr(webview, "FOLDER_DIALOG", 20)
+            return getattr(webview, "SAVE_DIALOG", 30) if save else getattr(webview, "OPEN_DIALOG", 10)
         except Exception:
-            return 20 if folder else 10
+            return 20 if folder else 30 if save else 10
 
     @staticmethod
     def _file_types(kind: str, folder: bool) -> tuple[str, ...]:
         if folder:
             return ()
+        if kind == "json":
+            return ("JSON Preset Packs (*.json)",)
         if kind == "url_txt":
             return ("Text files (*.txt)",)
         if kind == "cookies":
@@ -2964,16 +3115,28 @@ class UiBridge:
             )
         return ("All files (*.*)",)
 
-    def _dialog(self, kind: str, *, multiple: bool = False, folder: bool = False) -> Any:
+    def _dialog(
+        self,
+        kind: str,
+        *,
+        multiple: bool = False,
+        folder: bool = False,
+        save: bool = False,
+        save_filename: str = "",
+    ) -> Any:
         if self._dialog_handler is not None:
             return self._dialog_handler(kind)
         if self._window is None:
             return None
         try:
+            options: dict[str, Any] = {"file_types": self._file_types(kind, folder)}
+            if save:
+                options["save_filename"] = save_filename
+            else:
+                options["allow_multiple"] = multiple
             result = self._window.create_file_dialog(
-                self._dialog_type(folder=folder),
-                allow_multiple=multiple,
-                file_types=self._file_types(kind, folder),
+                self._dialog_type(folder=folder, save=save),
+                **options,
             )
             return result
         except Exception:

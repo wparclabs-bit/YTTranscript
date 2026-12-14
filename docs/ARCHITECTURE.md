@@ -1,6 +1,6 @@
-# ARCHITECTURE - YTTranscript (v1.13.0 released)
+# ARCHITECTURE - YTTranscript (v1.14.0 in progress)
 
-**Status:** v1.13.0 released on `main` at `64a88cb` and tagged `v1.13.0` (2026-12-14; token usage tracking + Meta-Summary discoverability). v1.12.0 (dual-language UI), v1.11.0 (multi-video Meta-Summary), v1.10.0 (UI/UX overhaul) and v1.9.0 (Phase C live recorder) are the preceding releases. End-user workflows are documented in [`USER_GUIDE.md`](USER_GUIDE.md); the forward plan lives in
+**Status:** v1.14.0 release prep on `feat/v1.14.0` (Preset Packs, in-app User Guide launcher, Light hover contrast; portable ZIP + clean-room smoke done, pending user visual verification). v1.13.0 is the latest released version (`main` @ `64a88cb`, tagged `v1.13.0`, 2026-12-14; token usage tracking + Meta-Summary discoverability). v1.12.0 (dual-language UI), v1.11.0 (multi-video Meta-Summary), v1.10.0 (UI/UX overhaul) and v1.9.0 (Phase C live recorder) are the preceding releases. End-user workflows are documented in [`USER_GUIDE.md`](USER_GUIDE.md); the forward plan lives in
 [`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage
 history in [`PROGRESS.md`](PROGRESS.md).
 
@@ -215,12 +215,12 @@ fallback) only when the block is unsupported or malformed.
 | Bootstrap / settings | `get_bootstrap`, `save_settings`, `report_probe` |
 | Download | `inspect_urls`, `start_download_batch`, `toggle_pause_download`, `cancel_active_job` |
 | Summarise | `discover_transcripts_from_paths`, `start_summary_batch`, `test_ai_connection`, `fetch_ai_models` |
-| Presets | `list_presets`, `save_preset`, `reset_preset`, `reset_all_presets` |
+| Presets | `list_presets`, `save_preset`, `reset_preset`, `reset_all_presets`, `delete_preset`, `export_presets_pack`, `import_presets_pack` (v1.14.0: bounded JSON packs; built-ins read-only) |
 | Library / Studio | `get_library`, `read_library_document`, `get_thumbnail_data_url`, `rename_library_item`, `delete_library_item` (output-root contained, collision-checked) |
 | Diagrams | `render_flowchart`, `render_mermaid_editorial`, `export_flowchart_svg`, `export_flowchart_html` |
 | Export | `export_single_pdf`, `export_markdown_to_html`, `export_document_bundle` |
 | Exports (v1.7.0) | `pick_obsidian_vault_dir`, `export_summary_to_obsidian`, `set_notion_token`, `clear_notion_token`, `test_notion_connection`, `export_summary_to_notion` (exports synchronous under the `summary` job lock, returning the vault path / Notion page URL in `data`) |
-| Shell / OS | `open_output_folder`, `open_result_folder`, `open_archive_file`, `open_path`, `reveal_in_explorer`, `open_external_url`, `read_clipboard`, `pick_url_txt_file`, `pick_cookies_file`, `pick_transcript_files`, `pick_transcript_folder` |
+| Shell / OS | `open_output_folder`, `open_result_folder`, `open_archive_file`, `open_path`, `reveal_in_explorer`, `open_external_url`, `open_user_guide(lang?)` (contained to `app_root()/UserGuide` or `dist/guide`), `read_clipboard`, `pick_url_txt_file`, `pick_cookies_file`, `pick_transcript_files`, `pick_transcript_folder` |
 | Maintenance | `update_ytdlp`, `clear_archive`, `emit`, `set_window`, `shutdown` |
 | Audio engine (v1.8.0) | `get_ffmpeg_status`, `install_ffmpeg` (runs under the same `"update"` engine lock as `update_ytdlp`; status also rides `get_bootstrap()` as `ffmpeg_status`) |
 | Cloud STT (v1.8.0) | `set_stt_api_key`, `clear_stt_api_key`, `test_stt_connection` (write-only; `stt_key_statuses` + STT config ride `get_bootstrap()`/`save_settings`) |
@@ -229,7 +229,7 @@ fallback) only when the block is unsupported or malformed.
 | App updates (v1.7.0) | `check_app_update`, `dismiss_app_update` (`open_external_url` is hardened: http(s) only, no embedded credentials/whitespace) |
 | Watchlist (v1.7.0) | `list_watchlist`, `add_watch_item`, `update_watch_item`, `delete_watch_item`, `dismiss_watch_videos`, `sync_watchlist(item_id?)` (sync synchronous under the `sync` job lock; state also rides `get_bootstrap()` as `watchlist`/`watchlist_new_count`) |
 
-Every method returns the `{"ok": bool, "data"?: …, "error"?: str}` envelope and every path argument
+Every method returns the `{"ok": bool, "data"?: …, "error"?: str, "error_code"?: str}` envelope and every path argument
 is validated against the configured `Output/` root (or an explicitly picked root) before reading or
 writing.
 

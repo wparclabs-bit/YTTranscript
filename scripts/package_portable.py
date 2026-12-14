@@ -4,7 +4,7 @@ Build first, then run: py -3.12 scripts/package_portable.py
 
 The script creates dist/YTTranscript/ from the PyInstaller output plus only
 the files a shipped app needs, audits exclusions, and writes
-dist/YTTranscript-v1.13.0-Portable-win64.zip with a top-level YTTranscript/ folder.
+dist/YTTranscript-v1.14.0-Portable-win64.zip with a top-level YTTranscript/ folder.
 The frozen v1.12.0/v1.11.0/v1.10.0/v1.9.0/v1.8.2/v1.8.1/v1.8.0/v1.7.0/v1.6.0/v1.5.1/v1.5.0/v1.4.0/v1.3.2/v1.3.1/v1.3.0/v1.2.1/v1.2/v1.1 ZIPs are never touched.
 On-demand audio sidecars (`bin/ffmpeg.exe`, `bin/ffprobe.exe`) and audio temp
 state (`data/audio_tmp/`, `data/stt_checkpoints/`) are never packaged (ADR 0011).
@@ -34,7 +34,7 @@ from build_user_guide import build_all_guides  # noqa: E402  (import path set ab
 
 DIST = ROOT / "dist"
 PORTABLE = DIST / "YTTranscript"
-ARCHIVE = DIST / "YTTranscript-v1.13.0-Portable-win64.zip"
+ARCHIVE = DIST / "YTTranscript-v1.14.0-Portable-win64.zip"
 USER_GUIDE_FILES = (
     "YTTranscript-User-Guide-EN.html",
     "YTTranscript-User-Guide-ID.html",

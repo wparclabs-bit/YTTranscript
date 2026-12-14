@@ -821,13 +821,13 @@ def _draw_cover(page: "fitz.Page", lang: str, version: str) -> None:
     lines = (
         [
             "14 chapters · setup, every workflow, exports, privacy and troubleshooting",
-            "17 screenshots of the shipped v1.13.0 interface",
+            f"17 screenshots of the shipped v{version} interface",
             "Full English and Bahasa Indonesia editions",
         ]
         if lang == "en"
         else [
             "14 bab · persiapan, setiap alur kerja, ekspor, privasi dan troubleshooting",
-            "17 tangkapan layar antarmuka v1.13.0 yang dirilis",
+            f"17 tangkapan layar antarmuka v{version} yang dirilis",
             "Edisi lengkap Bahasa Inggris dan Bahasa Indonesia",
         ]
     )

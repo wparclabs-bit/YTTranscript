@@ -1,4 +1,4 @@
-# YT Studio Frontend (v1.13.0 baseline)
+# YT Studio Frontend (v1.14.0 baseline)
 
 Warm editorial React shell for the PyWebView bridge (`src/ui_bridge.py`). Offline by design: fonts,
 icons and Mermaid are bundled, and there are no remote font, icon or script URLs. The end-user

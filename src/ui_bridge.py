@@ -183,7 +183,7 @@ def resolve_user_guide_path(lang: Any = None) -> Path | None:
 class UiBridge:
     """JS-facing API object passed to ``webview.create_window(js_api=...)``."""
 
-    VERSION = "1.13.0"
+    VERSION = "1.14.0"
 
     def __init__(
         self,

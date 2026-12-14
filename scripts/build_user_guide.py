@@ -24,6 +24,7 @@ import argparse
 import base64
 import html
 import io
+import json
 import mimetypes
 import re
 from pathlib import Path
@@ -41,8 +42,30 @@ SCREENSHOTS = DOCS / "screenshots"
 OUT_DIR = ROOT / "dist" / "guide"
 WEB_FONTS = ROOT / "frontend" / "src" / "assets" / "fonts"
 PDF_FONTS = ROOT / "assets" / "fonts"
+UI_BRIDGE_SOURCE = ROOT / "src" / "ui_bridge.py"
+FRONTEND_PACKAGE = ROOT / "frontend" / "package.json"
 
-VERSION = "1.13.0"
+_BRIDGE_VERSION_RE = re.compile(r'^\s*VERSION\s*=\s*"([^"]+)"', re.M)
+
+
+def resolve_app_version() -> str:
+    """Return the app version from ``UiBridge.VERSION`` (single source of truth).
+
+    Falls back to ``frontend/package.json`` when the bridge source is not
+    readable, and raises a clear error when neither source yields a version.
+    """
+    try:
+        match = _BRIDGE_VERSION_RE.search(UI_BRIDGE_SOURCE.read_text(encoding="utf-8"))
+    except OSError:
+        match = None
+    if match:
+        return match.group(1)
+    try:
+        return str(json.loads(FRONTEND_PACKAGE.read_text(encoding="utf-8"))["version"])
+    except (OSError, ValueError, KeyError) as exc:
+        raise RuntimeError(
+            f"Cannot resolve the app version from {UI_BRIDGE_SOURCE} or {FRONTEND_PACKAGE}"
+        ) from exc
 
 LANGS = {
     "en": {
@@ -52,11 +75,11 @@ LANGS = {
         "badge": "English edition",
         "lede": (
             "Every workflow in one place - from your first YouTube link to an "
-            "exported, cited document. Written for the shipped v1.13.0 interface."
+            "exported, cited document. Written for the shipped interface."
         ),
         "description": (
-            "Task-oriented YTTranscript v1.13.0 user guide: YouTube transcripts, "
-            "AI summaries, meeting recording, offline Whisper, diagrams and exports."
+            "Task-oriented YTTranscript user guide: YouTube transcripts, AI "
+            "summaries, meeting recording, offline Whisper, diagrams and exports."
         ),
     },
     "id": {
@@ -66,12 +89,11 @@ LANGS = {
         "badge": "Edisi Bahasa Indonesia",
         "lede": (
             "Semua alur kerja di satu tempat - dari tautan YouTube pertama sampai "
-            "dokumen yang diekspor dan disitasi. Ditulis untuk antarmuka v1.13.0 "
-            "yang dirilis."
+            "dokumen yang diekspor dan disitasi. Ditulis untuk antarmuka yang dirilis."
         ),
         "description": (
-            "Panduan pengguna YTTranscript v1.13.0 berbahasa Indonesia: transkrip "
-            "YouTube, ringkasan AI, perekaman rapat, Whisper offline, diagram dan ekspor."
+            "Panduan pengguna YTTranscript berbahasa Indonesia: transkrip YouTube, "
+            "ringkasan AI, perekaman rapat, Whisper offline, diagram dan ekspor."
         ),
     },
 }
@@ -465,7 +487,7 @@ __CSS__
     <div class="sidebar-head">
       <a class="brand" href="#top">
         <span class="brand-mark" aria-hidden="true">YT</span>
-        <span><strong>YTTranscript</strong><small>User Guide · v1.13.0</small></span>
+        <span><strong>YTTranscript</strong><small>User Guide · v__VERSION__</small></span>
       </a>
       <button id="theme-toggle" class="icon-btn" type="button" aria-pressed="true">Light mode</button>
     </div>
@@ -477,12 +499,12 @@ __TOC__
     </nav>
     <div class="sidebar-foot">
       <a href="__OTHER_HREF__">__OTHER_LABEL__</a>
-      <span>v1.13.0 · Windows</span>
+      <span>v__VERSION__ · Windows</span>
     </div>
   </aside>
   <main id="content">
     <header class="cover" id="top">
-      <p class="eyebrow">YTTranscript · User Guide · v1.13.0</p>
+      <p class="eyebrow">YTTranscript · User Guide · v__VERSION__</p>
       <h1>__TITLE__</h1>
       <p class="lede">__LEDE__</p>
       <div class="meta-row">
@@ -608,12 +630,14 @@ def web_fonts_css() -> str:
     return "\n".join(face for face in faces if face)
 
 
-def render_html_document(body: str, toc: str, lang: str) -> str:
+def render_html_document(body: str, toc: str, lang: str, version: str | None = None) -> str:
     spec = LANGS[lang]
+    version = version or resolve_app_version()
     other_lang = "id" if lang == "en" else "en"
     other = LANGS[other_lang]
     replacements = {
         "__LANG__": lang,
+        "__VERSION__": html.escape(version),
         "__TITLE__": html.escape(spec["title"]),
         "__DESCRIPTION__": html.escape(spec["description"]),
         "__LEDE__": html.escape(spec["lede"]),
@@ -631,13 +655,13 @@ def render_html_document(body: str, toc: str, lang: str) -> str:
     return document
 
 
-def build_html(md_path: Path, out_path: Path, lang: str) -> Path:
+def build_html(md_path: Path, out_path: Path, lang: str, version: str | None = None) -> Path:
     """Render one guide to a single-file, fully self-contained HTML page."""
     body = markdown_to_html(strip_navigation(md_path.read_text(encoding="utf-8")))
     body = classify_callouts(body)
     body = wrap_tables(body)
     body = embed_screenshots(body, md_path.parent)
-    document = render_html_document(body, toc_markup(extract_toc(body)), lang)
+    document = render_html_document(body, toc_markup(extract_toc(body)), lang, version)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(document, encoding="utf-8")
     return out_path
@@ -766,9 +790,9 @@ def _text_box(page: "fitz.Page", rect: "fitz.Rect", text: str, *,
     )
 
 
-def _draw_cover(page: "fitz.Page", lang: str) -> None:
+def _draw_cover(page: "fitz.Page", lang: str, version: str) -> None:
     page.draw_rect(fitz.Rect(0, 0, PAGE_W, 12), color=None, fill=TOMATO)
-    _text(page, MARGIN_X, 68, "YTTRANSCRIPT  ·  USER GUIDE  ·  V1.13.0",
+    _text(page, MARGIN_X, 68, f"YTTRANSCRIPT  ·  USER GUIDE  ·  V{version}",
           size=8.5, font="mono", color=TOMATO)
 
     title = "YTTranscript User Guide" if lang == "en" else "Panduan Pengguna YTTranscript"
@@ -843,11 +867,12 @@ def _draw_toc(page: "fitz.Page", chapters: list[str], lang: str) -> None:
               note, size=9.5, color=MUTED, lineheight=1.35)
 
 
-def _draw_running_marks(page: "fitz.Page", lang: str, number: int, total: int) -> None:
+def _draw_running_marks(page: "fitz.Page", lang: str, number: int, total: int,
+                        version: str) -> None:
     header = (
-        f"YTTranscript User Guide  ·  v{VERSION}"
+        f"YTTranscript User Guide  ·  v{version}"
         if lang == "en"
-        else f"Panduan Pengguna YTTranscript  ·  v{VERSION}"
+        else f"Panduan Pengguna YTTranscript  ·  v{version}"
     )
     _text(page, MARGIN_X, 34, header, size=7.5, color=MUTED)
     edition = "English" if lang == "en" else "Bahasa Indonesia"
@@ -913,9 +938,9 @@ def _render_story(html_text: str, archive: "fitz.Archive") -> bytes:
     return buffer.getvalue()
 
 
-def _compose_pdf(content_pdf: bytes, lang: str, chapters: list[str]) -> bytes:
+def _compose_pdf(content_pdf: bytes, lang: str, chapters: list[str], version: str) -> bytes:
     document = fitz.open()
-    _draw_cover(document.new_page(width=PAGE_W, height=PAGE_H), lang)
+    _draw_cover(document.new_page(width=PAGE_W, height=PAGE_H), lang, version)
     _draw_toc(document.new_page(width=PAGE_W, height=PAGE_H), chapters, lang)
 
     content = fitz.open("pdf", content_pdf)
@@ -924,13 +949,13 @@ def _compose_pdf(content_pdf: bytes, lang: str, chapters: list[str]) -> bytes:
 
     total = document.page_count - 1  # the cover is not numbered
     for index in range(1, document.page_count):
-        _draw_running_marks(document[index], lang, index, total)
+        _draw_running_marks(document[index], lang, index, total, version)
 
     _repair_ligature_extraction(document)
 
     spec = LANGS[lang]
     document.set_metadata({
-        "title": f"{spec['title']} · v{VERSION}",
+        "title": f"{spec['title']} · v{version}",
         "author": "YTTranscript",
         "subject": spec["description"],
         "keywords": "YTTranscript, user guide, Windows, portable, YouTube, Whisper, AI summary",
@@ -942,8 +967,9 @@ def _compose_pdf(content_pdf: bytes, lang: str, chapters: list[str]) -> bytes:
     return buffer.getvalue()
 
 
-def build_pdf(md_path: Path, out_path: Path, lang: str) -> Path:
+def build_pdf(md_path: Path, out_path: Path, lang: str, version: str | None = None) -> Path:
     """Render one guide to an editorial A4 PDF with cover, TOC and page numbers."""
+    version = version or resolve_app_version()
     body = markdown_to_html(strip_navigation(md_path.read_text(encoding="utf-8")))
     body = classify_callouts(body)
     chapters = [
@@ -954,10 +980,33 @@ def build_pdf(md_path: Path, out_path: Path, lang: str) -> Path:
     archive = _pdf_archive()
     body = archive_screenshots(body, md_path.parent, archive)
     content_pdf = _render_story(f"<html><body>{body}</body></html>", archive)
-    pdf_bytes = _compose_pdf(content_pdf, lang, chapters)
+    pdf_bytes = _compose_pdf(content_pdf, lang, chapters, version)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(pdf_bytes)
     return out_path
+
+
+def build_all_guides(
+    output_dir: Path = OUT_DIR,
+    langs: list[str] | tuple[str, ...] | None = None,
+    formats: list[str] | tuple[str, ...] | None = None,
+    version: str | None = None,
+) -> list[Path]:
+    """Build the requested guide editions and return the written paths.
+
+    Defaults to both languages and both formats: the four files
+    ``YTTranscript-User-Guide-{EN,ID}.{html,pdf}`` in ``output_dir``.
+    """
+    version = version or resolve_app_version()
+    outputs: list[Path] = []
+    for lang in langs or ("en", "id"):
+        spec = LANGS[lang]
+        md_path = DOCS / spec["file"]
+        if not formats or "html" in formats:
+            outputs.append(build_html(md_path, output_dir / f"{spec['stem']}.html", lang, version))
+        if not formats or "pdf" in formats:
+            outputs.append(build_pdf(md_path, output_dir / f"{spec['stem']}.pdf", lang, version))
+    return outputs
 
 
 # ---------------------------------------------------------------------------
@@ -975,18 +1024,16 @@ def main(argv: list[str] | None = None) -> int:
                         help="output format (repeatable; default: both)")
     parser.add_argument("--out", type=Path, default=OUT_DIR,
                         help=f"output folder (default: {OUT_DIR.relative_to(ROOT)})")
+    parser.add_argument("--version", default=None,
+                        help="override the detected app version (default: UiBridge.VERSION)")
     args = parser.parse_args(argv)
 
-    langs = args.lang or ["en", "id"]
-    formats = args.formats or ["html", "pdf"]
-    outputs: list[Path] = []
-    for lang in langs:
-        spec = LANGS[lang]
-        md_path = DOCS / spec["file"]
-        if "html" in formats:
-            outputs.append(build_html(md_path, args.out / f"{spec['stem']}.html", lang))
-        if "pdf" in formats:
-            outputs.append(build_pdf(md_path, args.out / f"{spec['stem']}.pdf", lang))
+    outputs = build_all_guides(
+        output_dir=args.out,
+        langs=args.lang,
+        formats=args.formats,
+        version=args.version,
+    )
     for path in outputs:
         print(f"built {path} ({path.stat().st_size:,} bytes)")
     return 0

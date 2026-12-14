@@ -21,15 +21,26 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+import sys
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
 
-VERSION = "1.13.0"
+from build_user_guide import build_all_guides  # noqa: E402  (import path set above)
+
 DIST = ROOT / "dist"
 PORTABLE = DIST / "YTTranscript"
 ARCHIVE = DIST / "YTTranscript-v1.13.0-Portable-win64.zip"
+USER_GUIDE_FILES = (
+    "YTTranscript-User-Guide-EN.html",
+    "YTTranscript-User-Guide-ID.html",
+    "YTTranscript-User-Guide-EN.pdf",
+    "YTTranscript-User-Guide-ID.pdf",
+)
 FORBIDDEN_DIRS = {
     "src", "docs", ".taste-skill", "build", "__pycache__", "tests", "temp", "node_modules",
     "stt_checkpoints", "audio_tmp",
@@ -47,7 +58,7 @@ FORBIDDEN_FILES = {
 
 def assemble() -> None:
     """Copy only shipping files into a clean portable folder."""
-    for name in ("bin", "data", "Output", "assets"):
+    for name in ("bin", "data", "Output", "assets", "UserGuide"):
         target = PORTABLE / name
         if target.exists():
             shutil.rmtree(target)
@@ -60,6 +71,10 @@ def assemble() -> None:
     fonts_dst.mkdir(parents=True, exist_ok=True)
     for font in sorted((ROOT / "assets" / "fonts").glob("*.ttf")):
         shutil.copy2(font, fonts_dst / font.name)
+
+    # Offline User Guide (EN/ID HTML + PDF), rebuilt from docs/ at package time.
+    for guide in build_all_guides(output_dir=DIST / "guide"):
+        shutil.copy2(guide, PORTABLE / "UserGuide" / guide.name)
 
     # Fresh, empty writable folders for local runs; excluded from the ZIP.
     (PORTABLE / "Output").mkdir(parents=True, exist_ok=True)
@@ -128,6 +143,16 @@ def audit() -> None:
     assert (PORTABLE / "_internal" / "frontend" / "dist" / "index.html").is_file(), (
         "bundled React Studio missing from _internal/frontend/dist"
     )
+    guide_dir = PORTABLE / "UserGuide"
+    assert guide_dir.is_dir(), "UserGuide/ folder missing from portable folder"
+    guide_entries = sorted(path.name for path in guide_dir.iterdir())
+    assert guide_entries == sorted(USER_GUIDE_FILES), (
+        f"UserGuide/ must contain exactly {len(USER_GUIDE_FILES)} files, found: {guide_entries}"
+    )
+    empty_guides = [
+        name for name in USER_GUIDE_FILES if (guide_dir / name).stat().st_size == 0
+    ]
+    assert not empty_guides, f"empty User Guide files: {empty_guides}"
     assert not (PORTABLE / "assets" / "js").exists(), "obsolete browser Mermaid asset shipped"
     assert len(list((PORTABLE / "assets" / "fonts").glob("*.ttf"))) >= 6
 
@@ -154,6 +179,13 @@ def audit_zip() -> None:
         assert "YTTranscript/README.md" in names, "README.md missing from ZIP"
         assert "YTTranscript/YTTranscript.exe" in names, "exe missing from ZIP"
         assert "YTTranscript/_internal/frontend/dist/index.html" in names, "React Studio missing from ZIP"
+        guide_entries = [f"YTTranscript/UserGuide/{name}" for name in USER_GUIDE_FILES]
+        missing_guides = [entry for entry in guide_entries if entry not in names]
+        assert not missing_guides, f"User Guide entries missing from ZIP: {missing_guides}"
+        empty_guides = [
+            entry for entry in guide_entries if bundle.getinfo(entry).file_size == 0
+        ]
+        assert not empty_guides, f"empty User Guide entries in ZIP: {empty_guides}"
         assert bundle.testzip() is None, "ZIP failed its integrity test"
     forbidden_parts = (
         "/node_modules/", "/data/webview/", "/data/temp/", "/Output/",
@@ -206,6 +238,11 @@ def report() -> None:
     print("sha256:", sha256(ARCHIVE))
     print("top-level entries:", sorted(path.name for path in PORTABLE.iterdir()))
     print("README present:", (PORTABLE / "README.md").stat().st_size, "bytes")
+    guide_dir = PORTABLE / "UserGuide"
+    guide_files = sorted(guide_dir.iterdir()) if guide_dir.is_dir() else []
+    print("UserGuide:", len(guide_files), "files")
+    for path in guide_files:
+        print("  ", path.name, path.stat().st_size, "bytes")
     print("excluded directories found:", [])
     print("NOTE: ship only this folder; the exe under build/ is an intermediate and will not run.")
 

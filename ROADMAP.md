@@ -560,7 +560,7 @@ A release is only finished when **all** of these run locally, in order, on the r
 
 1. `cd frontend; npm run build` — `frontend/dist` must match the release version.
 2. `py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec`.
-3. `py -3.12 scripts/package_portable.py` — writes `dist/YTTranscript-v<version>-Portable-win64.zip`.
+3. `py -3.12 scripts/package_portable.py` — writes `dist/YTTranscript-v<version>-Portable-win64.zip`; it also rebuilds the bilingual User Guide and bundles `UserGuide/` (EN/ID HTML + PDF) into the portable folder with an audit gate.
 4. Clean-room frozen smoke: extract the ZIP outside the repo and run
    `YTTranscript.exe --smoke 4.5 --smoke-out smoke.json`; require exit `0`, `mode:"real"`,
    `ready:true`, the release `version`, `errors:[]`, a portable `data/webview/`, and no `error.log`;
@@ -568,6 +568,8 @@ A release is only finished when **all** of these run locally, in order, on the r
 5. Record the artifact filename, byte size and `Get-FileHash -Algorithm SHA256` value in
    `CHANGELOG.md`, and confirm the prior ZIPs were left untouched.
 6. Commit and push `main`; move the release tag **only** if `YTTranscript.spec` had to change.
+
+`.github/workflows/update-guide.yml` refreshes the 17 UI screenshots on a Windows runner (headless Edge), rebuilds the HTML/PDF preview, and can commit the refreshed screenshots to `main` when dispatched with `commit_changes=true`.
 
 ---
 

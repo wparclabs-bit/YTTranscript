@@ -49,3 +49,19 @@ jobs:
 
       - name: Backend tests
         run: python -m unittest discover -s tests -p "test*.py"
+
+      - name: Build and verify the User Guide (HTML + PDF)
+        shell: pwsh
+        run: |
+          python scripts/build_user_guide.py
+          $files = @(
+            "dist/guide/YTTranscript-User-Guide-EN.html",
+            "dist/guide/YTTranscript-User-Guide-ID.html",
+            "dist/guide/YTTranscript-User-Guide-EN.pdf",
+            "dist/guide/YTTranscript-User-Guide-ID.pdf"
+          )
+          foreach ($file in $files) {
+            if (-not (Test-Path $file)) { throw "Missing User Guide output: $file" }
+            if ((Get-Item $file).Length -eq 0) { throw "Empty User Guide output: $file" }
+            Write-Host "OK $file ($((Get-Item $file).Length) bytes)"
+          }

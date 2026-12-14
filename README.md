@@ -88,6 +88,20 @@ Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites,
 `assets/` bundled fonts only. The GitHub Actions `release.yml` workflow builds
 and publishes the portable ZIP from each `v*` tag.
 
+The portable folder that ships in the ZIP:
+
+```text
+YTTranscript/
+├── YTTranscript.exe
+├── _internal/
+├── bin/yt-dlp.exe
+├── assets/fonts/
+├── UserGuide/            # offline User Guide: EN/ID HTML + PDF
+├── data/
+├── Output/
+└── README.md
+```
+
 </details>
 
 <details>
@@ -169,9 +183,10 @@ Get-FileHash .\YTTranscript-v1.13.0-Portable-win64.zip -Algorithm SHA256
 ```
 
 The [GitHub Release](https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.13.0)
-publishes this artifact; the local ZIP produced by `scripts/package_portable.py`
-matches the same checksum. All earlier tags and release artifacts are immutable
-and remain untouched.
+publishes this artifact. The checksum above is the immutable v1.13.0 release ZIP;
+a local ZIP produced by `scripts/package_portable.py` today also bundles the
+offline `UserGuide/`, so it has its own size and checksum. All earlier tags and
+release artifacts are untouched.
 
 </details>
 

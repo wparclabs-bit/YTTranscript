@@ -365,7 +365,10 @@ class PresetPackBridgeTests(PresetPackTestBase):
         self.assertTrue(result["ok"])
         data = result["data"]
         self.assertFalse(data["cancelled"])
-        self.assertEqual(data["path"], str(dest.with_suffix(".json")))
+        expected = dest.with_suffix(".json")
+        # The bridge returns the resolved path; Windows runners expose the
+        # temp dir through an 8.3 short name (RUNNER~1), so compare resolved.
+        self.assertEqual(Path(data["path"]).resolve(), expected.resolve())
         self.assertEqual(data["count"], len(prompt_manager.load_presets()))
         self.assertEqual(data["schema_version"], 1)
         self.assertEqual(calls["kind"], "json")

@@ -570,6 +570,16 @@ export class MockBridge implements Bridge {
                 .filter((item) => item.source_type !== "meta_summary")
                 .slice(0, total)
                 .map((item) => item.id),
+              // v1.13: the pipeline completion pill also needs usage here.
+              token_usage: {
+                provider: "openai_compatible",
+                model: this.config.ai_active_model || "gpt-4o-mini",
+                input_tokens: 9_800 * Math.max(1, total),
+                output_tokens: 1_640 * Math.max(1, total),
+                total_tokens: 11_440 * Math.max(1, total),
+                calls: 1 * Math.max(1, total),
+                partial: false,
+              },
             }
           : {}),
       });

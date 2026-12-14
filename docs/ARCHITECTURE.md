@@ -1,6 +1,6 @@
-# ARCHITECTURE - YTTranscript (v1.10.0 released; UI/UX overhaul complete)
+# ARCHITECTURE - YTTranscript (v1.13.0 released)
 
-**Status:** v1.10.0 released on `main` (2026-12-13; version bumped, portable ZIP built/audited, clean-room frozen smoke PASS with `"version": "1.10.0"`). v1.9.0 is the previous release. Forward plan lives in
+**Status:** v1.13.0 released on `main` at `64a88cb` and tagged `v1.13.0` (2026-12-14; token usage tracking + Meta-Summary discoverability). v1.12.0 (dual-language UI), v1.11.0 (multi-video Meta-Summary), v1.10.0 (UI/UX overhaul) and v1.9.0 (Phase C live recorder) are the preceding releases. End-user workflows are documented in [`USER_GUIDE.md`](USER_GUIDE.md); the forward plan lives in
 [`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage
 history in [`PROGRESS.md`](PROGRESS.md).
 
@@ -105,6 +105,7 @@ YTTranscript.exe (PyInstaller onedir)
 | `components/FlowchartCard.tsx` | Shared editorial card (Fit / 100 %, safe-SVG check) |
 | `components/{Rail,WorkingOrbitRing,ui}.tsx` | Library rail, working ring, design-system primitives |
 | `lib/{bridge,types,mockBridge,mockData}.ts` | `RealBridge` over `pywebview.api`, typed contract, offline mock bridge + fixtures |
+| `lib/auditParams.ts` | Dev-only `?lang=` / `?demo=meta` helpers for the User Guide capture; mock mode only, never persisted |
 
 ---
 

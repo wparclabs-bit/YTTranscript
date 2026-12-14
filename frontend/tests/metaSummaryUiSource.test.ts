@@ -147,3 +147,11 @@ test("mock bridge mirrors usage metadata and done token_usage events", () => {
   assert.match(mockBridge, /token_usage:/);
 });
 
+test("mock download done frame carries usage for the Live Pipeline pill", () => {
+  const start = mockBridge.indexOf("private async runDownload");
+  const end = mockBridge.indexOf("async toggle_pause_download");
+  assert.ok(start >= 0 && end > start, "runDownload body must exist");
+  const downloadBody = mockBridge.slice(start, end);
+  assert.match(downloadBody, /token_usage:/);
+});
+

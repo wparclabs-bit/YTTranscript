@@ -4,6 +4,7 @@ import { Rail } from "./components/Rail";
 import { Button, IconButton, Toast } from "./components/ui";
 import { TokenUsagePill } from "./components/TokenUsagePill";
 import { getBridge } from "./lib/bridge";
+import { getMetaDemoSourceIds } from "./lib/auditParams";
 import { useI18n } from "./lib/I18nContext";
 import { mergeBootstrapStatus } from "./lib/bootstrapStatus";
 import { resolveSelectionAfterLibraryChange } from "./lib/libraryState";
@@ -320,6 +321,16 @@ export default function App() {
     if (demoStarted.current || bridge.mode !== "mock" || !bootstrap) return;
     const demo = initialParams.get("demo");
     if (!demo) return;
+    if (demo === "meta") {
+      const ids = getMetaDemoSourceIds(library);
+      if (ids.length < META_MIN_SELECTION) return;
+      demoStarted.current = true;
+      setMetaSelectMode(true);
+      setMetaSelectedIds(ids);
+      setMetaModalItemIds(ids);
+      setMetaModalOpen(true);
+      return;
+    }
     demoStarted.current = true;
     const sample =
       "https://www.youtube.com/watch?v=incoterms01\nhttps://youtu.be/resilient01";
@@ -349,7 +360,7 @@ export default function App() {
       setSettingsSection("transcription");
       setSettingsOpen(true);
     }
-  }, [bootstrap, bridge]);
+  }, [bootstrap, bridge, library]);
 
   useEffect(() => {
     if (!bootstrap) return;

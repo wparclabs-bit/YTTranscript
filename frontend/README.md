@@ -1,7 +1,8 @@
-# YT Studio Frontend (v1.9.0 baseline; v1.10 UI/UX overhaul in progress)
+# YT Studio Frontend (v1.13.0 baseline)
 
 Warm editorial React shell for the PyWebView bridge (`src/ui_bridge.py`). Offline by design: fonts,
-icons and Mermaid are bundled, and there are no remote font, icon or script URLs.
+icons and Mermaid are bundled, and there are no remote font, icon or script URLs. The end-user
+walkthrough lives in [`../docs/USER_GUIDE.md`](../docs/USER_GUIDE.md).
 
 Typography: **Fog Sans** is the UI body face and **Doppio One** (single-weight 400 — always used
 with `font-normal`, never synthetic bold) is the display face for titles; **JetBrains Mono** stays
@@ -14,7 +15,7 @@ popup; checkboxes use the shared `Checkbox` primitive. Settings lives in
 ```powershell
 cd frontend
 npm install
-npm test           # node:test state + token/source suites (84 tests)
+npm test           # node:test state + token/source suites (147 tests)
 npm run dev        # Vite dev server, mock bridge
 npm run typecheck  # tsc --noEmit
 npm run build      # tsc --noEmit + vite build -> frontend/dist
@@ -29,7 +30,7 @@ npm run build      # tsc --noEmit + vite build -> frontend/dist
   py -3.12 src/web_app.py
   ```
   `web_app.py` serves `frontend/dist` from a loopback HTTP server (correct MIME types for ES modules, fonts and Mermaid lazy imports), pins storage to `data/webview`, and opens the native 1280×820 window.
-- **Browser/dev:** when PyWebView is absent, `src/lib/mockBridge.ts` provides **five** seeded library items (including an Indonesian export guide with Mermaid/tables/timestamps, an editorial-flowchart summary, and a legacy v1.0 item), all 7 presets, the full config schema, and simulated download/summary/update/AI jobs.
+- **Browser/dev:** when PyWebView is absent, `src/lib/mockBridge.ts` provides **seven** fixed library fixtures (including an Indonesian export guide with Mermaid/tables/timestamps, an editorial-flowchart summary, a meeting MoM, a Meta-Summary and a legacy v1.0 item), all 7 presets, the full config schema, and simulated download/summary/update/AI jobs.
 - **Dev URL:** `py -3.12 src/web_app.py --dev-url http://localhost:5173` (run `npm run dev` first).
 - **Roundtrip smoke:** `py -3.12 src/web_app.py --smoke 3.5` loads the real `dist`, waits for the real bridge, and prints `SMOKE_PROBE:{...}` (mode/ready/version/presets/library/configKeys/errors).
 
@@ -52,12 +53,30 @@ Used by the headless visual audit and handy during development:
 | Parameter | Values | Effect |
 |---|---|---|
 | `theme` | `dark` / `light` | Initial theme (also persisted to localStorage) |
-| `view` | `batch` / `pipeline` / `document` / `manual` | Initial view |
-| `settings` | `ai` / `transcription` / `presets` / `engine` | Opens the Settings modal on that section |
+| `view` | `batch` / `pipeline` / `document` / `manual` / `watchlist` / `meetings` | Initial view |
+| `settings` | `ai` / `transcription` / `presets` / `engine` / `exports` | Opens the Settings modal on that section |
 | `logs` | `1` | Expands the technical log |
-| `demo` | `job` / `summary` / `logs` / `watchlist` / `meetings` / `meetingdoc` / `recorder` / `engine` / `stt` / `settings` | Starts a simulated mock job, opens Watchlist, Meetings & Media, a mock `_Meetings` MoM in Document Studio, the **Live Recorder** tab, Settings → Engine, or Settings → Transcription (STT) (mock mode only) |
+| `lang` | `en` / `id` | Display-only UI language override in mock mode; never persisted |
+| `demo` | `job` / `summary` / `logs` / `watchlist` / `meetings` / `meetingdoc` / `recorder` / `engine` / `stt` / `settings` / `meta` | Starts a simulated mock job, opens Watchlist, Meetings & Media, a mock `_Meetings` MoM in Document Studio, the **Live Recorder** tab, Settings → Engine, Settings → Transcription (STT), or the **Meta-Summary modal** with two sources and a preflight (mock mode only) |
 
 Example: `http://127.0.0.1:4173/?view=document&theme=light`.
+
+## User Guide screenshots
+
+`docs/screenshots/` is generated deterministically from the mock bridge (never from real keys,
+DPAPI state or user output):
+
+```powershell
+cd frontend
+npm run build
+cd ..
+node scripts/capture_user_guide_screens.mjs
+```
+
+The script serves `frontend/dist` with `vite preview`, drives headless Microsoft Edge over CDP
+with Node's built-in WebSocket (no extra npm packages), captures 1280×820 at DPR 1.5 (falling
+back to DPR 1 above 350 KB per PNG), and writes `docs/screenshots/manifest.json`. It is dev
+tooling only and never ships in the release ZIP.
 
 ## Notes
 

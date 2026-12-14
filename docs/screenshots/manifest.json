@@ -1,0 +1,203 @@
+{
+  "generated_by": "scripts/capture_user_guide_screens.mjs",
+  "app_version": "1.13.0",
+  "app_commit": "7fd80b72bd7506c5328acccb0b939db4e6383c92",
+  "fixture_version": "mockData@v1.13.0",
+  "viewport": {
+    "width": 1280,
+    "height": 820
+  },
+  "device_scale_factor": 1.5,
+  "theme": "dark unless the route overrides it",
+  "language": "en unless ?lang=id",
+  "captured_at": "2026-12-14T06:19:06.080Z",
+  "screens": [
+    {
+      "id": "new-batch-dark",
+      "file": "01-new-batch-dark.png",
+      "caption": "New Batch in Mauve Dark, ready for YouTube URLs.",
+      "route_params": "?view=batch&theme=dark",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 219007,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:18:03.923Z"
+    },
+    {
+      "id": "new-batch-light",
+      "file": "02-new-batch-light.png",
+      "caption": "The same workspace in Light mode.",
+      "route_params": "?view=batch&theme=light",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 220451,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:18:07.083Z"
+    },
+    {
+      "id": "new-batch-bahasa-indonesia",
+      "file": "03-new-batch-bahasa-indonesia.png",
+      "caption": "Bilingual UI: the workspace with ?lang=id (Bahasa Indonesia).",
+      "route_params": "?view=batch&theme=dark&lang=id",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 211310,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:18:10.211Z"
+    },
+    {
+      "id": "live-pipeline-token-usage",
+      "file": "04-live-pipeline-token-usage.png",
+      "caption": "Live Pipeline with expanded logs and the v1.13 token usage pill.",
+      "route_params": "?demo=summary&logs=1&view=pipeline",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 201916,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:18:18.213Z"
+    },
+    {
+      "id": "document-studio-diagram",
+      "file": "05-document-studio-diagram.png",
+      "caption": "Document Studio: editorial diagram and the token usage pill.",
+      "route_params": "?view=document&theme=dark",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 231045,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:18:22.948Z"
+    },
+    {
+      "id": "meta-summary-modal",
+      "file": "06-meta-summary-modal.png",
+      "caption": "Meta-Summary modal opened with two mock sources and a preflight.",
+      "route_params": "?demo=meta&theme=dark",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 293562,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:18:26.799Z"
+    },
+    {
+      "id": "live-recorder",
+      "file": "07-live-recorder.png",
+      "caption": "Live WASAPI Meeting Recorder on the Live tab.",
+      "route_params": "?view=meetings&demo=recorder&theme=dark",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 296290,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:18:30.110Z"
+    },
+    {
+      "id": "import-media",
+      "file": "08-import-media.png",
+      "caption": "Meetings & Media import for local audio/video files.",
+      "route_params": "?view=meetings&theme=dark",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 280731,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:18:33.325Z"
+    },
+    {
+      "id": "watchlist",
+      "file": "09-watchlist.png",
+      "caption": "Watchlist with mock playlist and channel sources.",
+      "route_params": "?view=watchlist&theme=dark",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 273963,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:18:36.652Z"
+    },
+    {
+      "id": "manual-summarize",
+      "file": "10-manual-summarize.png",
+      "caption": "Manual Summarize with transcript selection and presets.",
+      "route_params": "?view=manual&theme=dark",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 308198,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:18:39.859Z"
+    },
+    {
+      "id": "settings-ai-profiles",
+      "file": "11-settings-ai-profiles.png",
+      "caption": "Settings → AI Provider: multi-profile setup and the DPAPI vault.",
+      "route_params": "?settings=ai&theme=dark",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 304797,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:18:43.284Z"
+    },
+    {
+      "id": "settings-transcription",
+      "file": "12-settings-transcription.png",
+      "caption": "Settings → Transcription: cloud STT providers and key status.",
+      "route_params": "?settings=transcription&theme=dark",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 329808,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:18:46.794Z"
+    },
+    {
+      "id": "settings-whisper-local",
+      "file": "13-settings-whisper-local.png",
+      "caption": "Settings → Transcription: the Local whisper.cpp panel.",
+      "route_params": "?settings=transcription&theme=dark",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 319719,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:18:52.030Z"
+    },
+    {
+      "id": "settings-presets",
+      "file": "14-settings-presets.png",
+      "caption": "Settings → Presets: the seven built-in prompt presets.",
+      "route_params": "?settings=presets&theme=dark",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 296865,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:18:55.489Z"
+    },
+    {
+      "id": "settings-engine-appearance",
+      "file": "15-settings-engine-appearance.png",
+      "caption": "Settings → Engine & Appearance: theme, language, engine and updates.",
+      "route_params": "?settings=engine&theme=dark",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 293553,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:18:58.984Z"
+    },
+    {
+      "id": "settings-exports",
+      "file": "16-settings-exports.png",
+      "caption": "Settings → Exports: PDF, Obsidian and Notion destinations.",
+      "route_params": "?settings=exports&theme=dark",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 298410,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:19:02.432Z"
+    },
+    {
+      "id": "library-collapsed-rail",
+      "file": "17-library-collapsed-rail.png",
+      "caption": "The collapsed 60px Rail in the Document Studio.",
+      "route_params": "?view=document&theme=dark",
+      "width": 1920,
+      "height": 1230,
+      "bytes": 146091,
+      "device_scale_factor": 1.5,
+      "captured_at": "2026-12-14T06:19:06.080Z"
+    }
+  ]
+}

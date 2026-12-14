@@ -16,6 +16,7 @@ import {
   type BridgeErrorResult,
   type UiLanguage,
 } from "./i18n";
+import { resolveAuditLanguage } from "./auditParams.ts";
 
 export const UI_LANGUAGE_STORAGE_KEY = "yttranscript.ui_language";
 
@@ -24,6 +25,20 @@ function readStoredLanguage(): UiLanguage {
     return normalizeUiLanguage(window.localStorage.getItem(UI_LANGUAGE_STORAGE_KEY));
   } catch {
     return "en";
+  }
+}
+
+/**
+ * Dev-only `?lang=` audit override: honored only with the mock bridge so
+ * production behavior is unchanged, and never persisted to storage.
+ */
+function readInitialLanguage(): { lang: UiLanguage; fromUrl: boolean } {
+  const stored = readStoredLanguage();
+  if (getBridge().mode !== "mock") return { lang: stored, fromUrl: false };
+  try {
+    return resolveAuditLanguage(window.location.search, stored);
+  } catch {
+    return { lang: stored, fromUrl: false };
   }
 }
 
@@ -55,7 +70,9 @@ export type I18nContextValue = {
 const I18nContext = createContext<I18nContextValue | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<UiLanguage>(() => readStoredLanguage());
+  const [initial] = useState(readInitialLanguage);
+  const [lang, setLangState] = useState<UiLanguage>(initial.lang);
+  const urlOverride = initial.fromUrl;
   const langRef = useRef(lang);
   langRef.current = lang;
 
@@ -67,9 +84,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
   const syncFromConfig = useCallback(
     (value: unknown) => {
+      // A `?lang=` audit override is display-only while mock mode is active.
+      if (urlOverride) return;
       apply(normalizeUiLanguage(value));
     },
-    [apply],
+    [apply, urlOverride],
   );
 
   const setLang = useCallback(

@@ -436,7 +436,7 @@ export class MockBridge implements Bridge {
     await delay(80);
     this.recorderStatus.recoverable_sessions = this.recoverableSessions();
     return ok({
-      version: "1.12.0",
+      version: "1.13.0",
       ytdlp_version: this.ytdlpVersion,
       ffmpeg_status: clone(this.ffmpegStatus),
       stt_key_statuses: clone(this.sttKeyStatuses),
@@ -1548,24 +1548,24 @@ export class MockBridge implements Bridge {
       // browser audit default view stays clean.
       return ok({
         status: "update_available",
-        current_version: "1.12.0",
-        latest_version: "1.13.0",
-        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.13.0",
+        current_version: "1.13.0",
+        latest_version: "1.14.0",
+        release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.14.0",
         release_notes_excerpt: "Mock release notes: next workflow milestone preview.",
         published_at: "2026-12-11T10:00:00Z",
         checked_at,
-        message: "Update available: v1.13.0",
+        message: "Update available: v1.14.0",
       });
     }
     return ok({
       status: "up_to_date",
-      current_version: "1.12.0",
-      latest_version: "1.12.0",
-      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.12.0",
+      current_version: "1.13.0",
+      latest_version: "1.13.0",
+      release_url: "https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.13.0",
       release_notes_excerpt: "",
       published_at: "2026-12-11T10:00:00Z",
       checked_at,
-      message: "You are up to date (v1.12.0).",
+      message: "You are up to date (v1.13.0).",
     });
   }
 

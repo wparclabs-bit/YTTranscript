@@ -145,7 +145,7 @@ def _token_usage_payload(usages: Any) -> dict[str, Any] | None:
 class UiBridge:
     """JS-facing API object passed to ``webview.create_window(js_api=...)``."""
 
-    VERSION = "1.12.0"
+    VERSION = "1.13.0"
 
     def __init__(
         self,

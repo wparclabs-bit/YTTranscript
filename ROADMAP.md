@@ -4,13 +4,29 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.12.0 - UI Dual-Language EN/ID** (`feat/v1.12-ui-dual-language`) |
-| Previous release | **v1.11.0 - Multi-Video Meta-Summary** (merge `2dd316b` on `main`, released 2026-12-14) |
-| Older release | **v1.10.0 - UI/UX Overhaul** (merge `ccfbbbf` on `main`, released 2026-12-13) |
+| Current release | **v1.13.0 - Actual Token Usage & Meta-Summary Discoverability** (`feat/v1.13-token-usage-meta-ux`) |
+| Previous release | **v1.12.0 - UI Dual-Language EN/ID** (merge `27116f7` on `main`, released 2026-12-14) |
+| Older release | **v1.11.0 - Multi-Video Meta-Summary** (merge `2dd316b` on `main`, released 2026-12-14) |
 | Next milestone | **Deferred backlog planning** (see below): preset packs JSON export/import; Phase B Slice B2 (NVIDIA NIM Riva gRPC) remains **Deferred** (ADR 0012 §7); Phase C hardware QA sign-off is manual |
-| Test baseline | **929/929** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **124/124** frontend tests (`npm test`); 907 backend / 108 frontend at v1.11.0 -> 929 / 124 at v1.12.0 |
+| Test baseline | **968/968** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **142/142** frontend tests (`npm test`); 929 backend / 124 frontend at v1.12.0 -> 968 / 142 at v1.13.0 |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser or network dependency for rendering/export; `ffmpeg.exe` is an **optional on-demand audio sidecar** (never bundled in the ZIP) |
-| Tag rule | `v1.11.0`, `v1.10.0`, `v1.9.0`, `v1.8.2`, `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+| Tag rule | `v1.12.0`, `v1.11.0`, `v1.10.0`, `v1.9.0`, `v1.8.2`, `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+
+---
+
+## v1.13.0 - 2026-12-14 (`feat/v1.13-token-usage-meta-ux`)
+
+Actual token usage tracking and Meta-Summary discoverability in three waves:
+Wave 1 backend extraction (provider-reported usage parsers for
+OpenAI-compatible/Ollama, Anthropic, and Gemini; a thread-safe multi-call
+accumulator with a `partial` flag; YAML frontmatter persistence; and
+`metadata.usage` / terminal `token_usage` bridge fields); Wave 2 frontend
+presentation (one neutral JetBrains Mono `tabular-nums` pill in the Document
+Studio, completion banner, and Live Pipeline, hidden for legacy documents,
+plus the expanded/collapsed Meta-Summary entries and their 2-source
+explanation in EN/ID); Wave 3 version/docs/packaging. Artifact
+`dist/YTTranscript-v1.13.0-Portable-win64.zip` is built by
+`scripts/package_portable.py` from the PyInstaller output.
 
 ---
 

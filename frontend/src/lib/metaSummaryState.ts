@@ -8,6 +8,11 @@ export function canSelectForMeta(item: Pick<LibraryItem, "source_type"> | null |
   return item?.source_type !== "meta_summary";
 }
 
+/** Library items currently eligible as meta-summary sources (non-meta only). */
+export function countEligibleMetaSources(library: readonly LibraryItem[]): number {
+  return library.filter((item) => canSelectForMeta(item)).length;
+}
+
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }

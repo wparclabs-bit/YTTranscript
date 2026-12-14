@@ -13,6 +13,7 @@ import {
 import { useI18n } from "../lib/I18nContext";
 import type { JobState, LogEvent } from "../lib/types";
 import { Badge, Button, CountChip, EmptyState, IconButton } from "../components/ui";
+import { TokenUsagePill } from "../components/TokenUsagePill";
 import { WorkingOrbitRing } from "../components/WorkingOrbitRing";
 
 type LivePipelineProps = {
@@ -225,6 +226,7 @@ export function LivePipeline({
             <Badge tone={job.paused ? "warning" : finished ? "success" : "muted"}>
               {job.paused ? t("pipeline.paused") : job.status}
             </Badge>
+            {job.status === "done" ? <TokenUsagePill usage={job.token_usage} /> : null}
           </div>
           <h2 className="mt-2 truncate font-display text-[20px] font-normal leading-tight tracking-[-0.015em] text-ink">
             {job.current_title ||

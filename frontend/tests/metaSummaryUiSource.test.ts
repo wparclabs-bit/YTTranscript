@@ -12,6 +12,8 @@ const rail = read("components/Rail.tsx");
 const app = read("App.tsx");
 const modal = read("components/MetaSummaryModal.tsx");
 const studio = read("views/DocumentStudio.tsx");
+const pipeline = read("views/LivePipeline.tsx");
+const usagePill = read("components/TokenUsagePill.tsx");
 const bridge = read("lib/bridge.ts");
 const mockBridge = read("lib/mockBridge.ts");
 
@@ -83,3 +85,65 @@ test("bridge and mock bridge expose the meta methods", () => {
   assert.match(mockBridge, /startMetaSummary/);
   assert.match(mockBridge, /meta_summary/);
 });
+
+test("Rail meta entry stays visible below 2 sources: disabled with a bilingual hint", () => {
+  assert.match(rail, /metaSelectNeedsTwo/);
+  assert.match(rail, /countEligibleMetaSources/);
+  assert.match(rail, /META_MIN_SELECTION/);
+  assert.match(rail, /disabled=\{metaDisabled\}/);
+  // The expandable entry is wrapped so the tooltip survives a disabled button.
+  assert.match(rail, /title=\{metaDisabled \?/);
+});
+
+test("Rail collapsed 60px layout has one compact Meta-Summary icon entry", () => {
+  // The collapsed rail keeps a single icon-only Meta-Summary entry.
+  assert.match(rail, /\{!collapsed \? \(/);
+  assert.match(rail, /onOpenMetaSelect/);
+  assert.match(rail, /aria-label=\{t\("rail\.metaSelectAria"\)\}[\s\S]{0,300}onOpenMetaSelect/);
+  assert.match(rail, /rail\.metaSelectNeedsTwo/);
+  assert.match(rail, /rail\.metaSelectAria/);
+  // The collapsed entry is an icon-only control, never a second primary CTA.
+  assert.ok(!/bg-accent(?!-)/.test(rail), "Rail must contain zero exact bg-accent tokens");
+});
+
+test("the Synthesize button explains the 2-item minimum", () => {
+  assert.match(rail, /meta\.synthesizeHint/);
+  assert.match(rail, /disabled=\{metaSelectedIds.length < 2\}/);
+});
+
+test("App expands the rail and enters selection mode from the collapsed entry", () => {
+  assert.match(app, /onOpenMetaSelect=\{/);
+  assert.match(app, /setRailCollapsed\(false\)/);
+  assert.match(app, /setMetaSelectMode\(true\)/);
+  assert.match(app, /eligibleMetaCount/);
+  // Library changes that drop below 2 eligible items exit selection safely.
+  assert.match(app, /setMetaSelectMode\(false\)/);
+  assert.match(app, /setMetaSelectedIds\(\[\]\)/);
+});
+
+test("DocumentStudio shows a font-mono tabular pill only when usage exists", () => {
+  assert.match(studio, /TokenUsagePill/);
+  assert.match(studio, /metadata\?\.usage/);
+  assert.match(studio, /usage=\{usage\}/);
+  assert.match(usagePill, /font-mono/);
+  assert.match(usagePill, /tabular-nums/);
+  assert.match(usagePill, /text-\[12px\]/);
+  assert.match(usagePill, /usage\.pillAria/);
+  assert.match(usagePill, /tokenUsageTooltip/);
+  assert.ok(!/bg-accent(?!-)/.test(usagePill), "usage pill must not be an accent CTA");
+});
+
+test("job completion surfaces token usage in App and LivePipeline", () => {
+  assert.match(app, /token_usage/);
+  assert.match(app, /TokenUsagePill/);
+  assert.match(pipeline, /token_usage/);
+  assert.match(pipeline, /TokenUsagePill/);
+});
+
+test("mock bridge mirrors usage metadata and done token_usage events", () => {
+  assert.match(mockBridge, /TokenUsage/);
+  assert.match(mockBridge, /parseTokenUsageFromMarkdown/);
+  assert.match(mockBridge, /usage:/);
+  assert.match(mockBridge, /token_usage:/);
+});
+

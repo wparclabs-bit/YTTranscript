@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   canSelectForMeta,
   computeSelectionMetrics,
+  countEligibleMetaSources,
   getBatchMetaCandidateIds,
   getUnflaggedSelectionIds,
   pruneMetaSelection,
@@ -43,6 +44,13 @@ test("canSelectForMeta rejects meta summaries and accepts other sources", () => 
   assert.equal(canSelectForMeta(meeting), true);
   assert.equal(canSelectForMeta(item({ id: "no-type" })), true);
   assert.equal(canSelectForMeta(meta), false);
+});
+
+test("countEligibleMetaSources ignores outputs and empty libraries", () => {
+  assert.equal(countEligibleMetaSources([]), 0);
+  assert.equal(countEligibleMetaSources([meta]), 0);
+  assert.equal(countEligibleMetaSources([youtubeA, meta]), 1);
+  assert.equal(countEligibleMetaSources([youtubeA, youtubeB, meeting, meta]), 3);
 });
 
 test("toggleMetaSelection adds, removes, rejects meta and caps at 10", () => {

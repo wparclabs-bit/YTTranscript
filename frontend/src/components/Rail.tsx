@@ -36,7 +36,11 @@ import type {
 } from "../lib/types";
 import { useI18n } from "../lib/I18nContext";
 import { getMetaSummaryStrings } from "../lib/metaSummaryI18n";
-import { META_MAX_SELECTION } from "../lib/metaSummaryState";
+import {
+  META_MAX_SELECTION,
+  META_MIN_SELECTION,
+  countEligibleMetaSources,
+} from "../lib/metaSummaryState";
 import { formatRecorderDuration } from "../views/liveRecorderState";
 import { Badge, Checkbox, IconButton, Select } from "./ui";
 
@@ -81,6 +85,8 @@ type RailProps = {
   onToggleMetaItem?: (item: LibraryItem) => void;
   onClearMetaSelection?: () => void;
   onSynthesizeMeta?: () => void;
+  /** Collapsed entry: expand the rail and enter Meta-Summary select mode. */
+  onOpenMetaSelect?: () => void;
   onUiLanguageChanged?: (lang: UiLanguage) => void;
 };
 
@@ -464,10 +470,13 @@ export function Rail({
   onToggleMetaItem,
   onClearMetaSelection,
   onSynthesizeMeta,
+  onOpenMetaSelect,
   onUiLanguageChanged,
 }: RailProps) {
   const { lang, t, formatStage, formatError } = useI18n();
   const metaStrings = getMetaSummaryStrings(lang);
+  const eligibleMetaCount = countEligibleMetaSources(library);
+  const metaDisabled = eligibleMetaCount < META_MIN_SELECTION;
   const activeJob = job && ["running", "paused", "cancelling"].includes(job.status);
   const status = recorderInline(recorderStatus);
 
@@ -590,18 +599,25 @@ export function Rail({
             </span>
             <span className="flex items-center gap-1.5">
               <Badge className="px-1.5 py-0 font-mono tabular-nums">{library.length}</Badge>
-              <button
-                type="button"
-                aria-pressed={metaSelectMode}
-                onClick={onToggleMetaSelectMode}
-                className={`inline-flex h-7 items-center rounded-lg border px-2 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${
-                  metaSelectMode
-                    ? "border-accent/50 bg-card text-accent-text"
-                    : "border-subtle bg-transparent text-secondary hover:bg-hover hover:text-ink"
-                }`}
+              <span
+                title={metaDisabled ? t("rail.metaSelectNeedsTwo") : t("rail.metaSelectAria")}
+                className="inline-flex"
               >
-                {metaStrings.select}
-              </button>
+                <button
+                  type="button"
+                  aria-pressed={metaSelectMode}
+                  aria-label={t("rail.metaSelectAria")}
+                  disabled={metaDisabled}
+                  onClick={onToggleMetaSelectMode}
+                  className={`inline-flex h-7 items-center rounded-lg border px-2 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-not-allowed disabled:opacity-40 ${
+                    metaSelectMode
+                      ? "border-accent/50 bg-card text-accent-text"
+                      : "border-subtle bg-transparent text-secondary hover:bg-hover hover:text-ink"
+                  }`}
+                >
+                  {metaStrings.select}
+                </button>
+              </span>
             </span>
           </div>
           <div className="flex items-center gap-2 px-2 pb-2">
@@ -684,6 +700,12 @@ export function Rail({
                   <button
                     type="button"
                     disabled={metaSelectedIds.length < 2}
+                    title={
+                      metaSelectedIds.length < 2
+                        ? t("meta.synthesizeHint")
+                        : metaStrings.synthesize
+                    }
+                    aria-label={metaStrings.synthesize}
                     onClick={onSynthesizeMeta}
                     className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-accent/50 bg-surface-elevated px-3 text-[12px] font-semibold text-accent-text transition-colors duration-150 hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-40"
                   >
@@ -696,7 +718,23 @@ export function Rail({
           ) : null}
         </div>
       ) : (
-        <div className="flex-1" />
+        <div className="mt-2 flex flex-1 flex-col items-center gap-1 px-2">
+          <span
+            title={metaDisabled ? t("rail.metaSelectNeedsTwo") : t("rail.metaSelectAria")}
+            className="inline-flex"
+          >
+            <button
+              type="button"
+              aria-label={t("rail.metaSelectAria")}
+              disabled={metaDisabled}
+              onClick={onOpenMetaSelect}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-secondary transition-colors duration-150 hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Sparkles className="h-4 w-4" />
+            </button>
+          </span>
+          <div className="flex-1" />
+        </div>
       )}
 
       <div className="mt-auto border-t border-subtle">

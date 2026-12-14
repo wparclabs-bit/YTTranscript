@@ -203,6 +203,34 @@ test("Wave 2B Settings strings exist in EN and ID with distinct ID copy", () => 
   assert.equal(t("settingsModal.title", "id"), "Pengaturan");
 });
 
+test("Wave 2 token usage + Meta-Summary discoverability strings exist in EN and ID", () => {
+  for (const key of [
+    "usage.pillAria",
+    "usage.tooltipTitle",
+    "usage.input",
+    "usage.output",
+    "usage.total",
+    "usage.calls",
+    "usage.model",
+    "usage.provider",
+    "usage.partialNote",
+    "rail.metaSelectAria",
+    "rail.metaSelectNeedsTwo",
+    "meta.synthesizeHint",
+  ]) {
+    const en = t(key, "en");
+    const id = t(key, "id");
+    assert.notEqual(en, key, `${key} missing in EN`);
+    assert.notEqual(id, key, `${key} missing in ID`);
+    assert.ok(en.trim().length > 0 && id.trim().length > 0, key);
+  }
+  assert.equal(t("usage.calls", "en"), "AI calls");
+  assert.equal(t("usage.calls", "id"), "Panggilan AI");
+  assert.equal(t("meta.synthesizeHint", "en"), "Select at least 2 items");
+  assert.equal(t("meta.synthesizeHint", "id"), "Pilih minimal 2 item");
+  assert.ok(t("usage.pillAria", "id", { tokens: "1,420" }).includes("1,420"));
+});
+
 test("formatAiKeyPlaceholder maps vault status at the presentation layer", () => {
   assert.equal(formatAiKeyPlaceholder("configured", "en"), "Key saved - paste a new key to replace");
   assert.equal(formatAiKeyPlaceholder("locked_other_pc", "en"), "Key locked to another PC - paste it again");

@@ -123,6 +123,10 @@ class RealBridge implements Bridge {
   }
   reset_preset(presetId: string) { return this.call("reset_preset", presetId); }
   reset_all_presets() { return this.call("reset_all_presets"); }
+  delete_preset(preset_id: string) { return this.call("delete_preset", preset_id); }
+  export_presets_pack() { return this.call("export_presets_pack"); }
+  import_presets_pack() { return this.call("import_presets_pack"); }
+  open_user_guide(lang?: "en" | "id") { return this.call("open_user_guide", lang ?? null); }
   get_library(query = "", channel = "") { return this.call("get_library", query, channel); }
   rename_library_item(itemId: string, newTitle: string) {
     return this.call("rename_library_item", itemId, newTitle);

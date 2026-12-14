@@ -763,6 +763,14 @@ export default function App() {
           });
         }}
         onPresetsChanged={(presets) => setBootstrap((current) => (current ? { ...current, presets } : current))}
+        onActivePresetChanged={(nextPresetId) => {
+          setPresetId(nextPresetId);
+          setBootstrap((current) =>
+            current
+              ? { ...current, config: { ...current.config, ai_selected_preset: nextPresetId } }
+              : current,
+          );
+        }}
         onArchiveChanged={(count) =>
           setBootstrap((current) => (current ? { ...current, archive_count: count } : current))
         }

@@ -500,6 +500,11 @@ export function Rail({
     onToast(t("rail.exportStarted", { kind: kind.toUpperCase() }));
   };
 
+  const openUserGuide = async () => {
+    const result = await getBridge().open_user_guide(lang);
+    if (!result.ok) onToast(formatError(result, t("rail.couldNotOpenUserGuide")));
+  };
+
   const nav = (
     id: RailNavId,
     label: string,
@@ -797,6 +802,22 @@ export function Rail({
           </IconButton>
           <LanguageSwitcher collapsed={collapsed} onToast={onToast} onChanged={onUiLanguageChanged} />
           <div className={`flex items-center gap-1 ${collapsed ? "flex-col" : ""}`}>
+            <IconButton label={t("rail.userGuide")} onClick={() => void openUserGuide()}>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+              >
+                <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" />
+                <path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20" />
+                <path d="M8 7h8M8 10.5h5" />
+              </svg>
+            </IconButton>
             <IconButton label={t("rail.openOutputFolder")} onClick={onOpenOutput}>
               <FolderOpen className="h-4 w-4" />
             </IconButton>

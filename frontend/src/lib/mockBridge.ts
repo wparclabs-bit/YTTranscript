@@ -16,9 +16,9 @@ import {
   MOCK_WHISPER_STATUS,
   PRESETS,
   thumbnailDataUrl,
-} from "./mockData";
-import { stripLeadingYamlFrontmatter } from "./metaSummaryState";
-import { parseTokenUsageFromMarkdown } from "./tokenUsage";
+} from "./mockData.ts";
+import { stripLeadingYamlFrontmatter } from "./metaSummaryState.ts";
+import { parseTokenUsageFromMarkdown } from "./tokenUsage.ts";
 import type {
   AiConnectionPayload,
   AiProfile,
@@ -54,6 +54,9 @@ import type {
   NotionTokenResult,
   ObsidianExportResult,
   Preset,
+  PresetDeleteResult,
+  PresetPackExportResult,
+  PresetPackImportResult,
   RecoverRecordingResult,
   RecorderDeviceRef,
   RecorderLevelEvent,
@@ -72,6 +75,7 @@ import type {
   TranscribeRecordingPayload,
   TranscribeRecordingResult,
   TokenUsage,
+  UserGuideOpenResult,
   WatchItem,
   WatchItemPayload,
   WatchlistPayload,
@@ -1206,6 +1210,77 @@ export class MockBridge implements Bridge {
     this.presets = clone(PRESETS);
     this.log("WARN", "presets", "All prompts reset to built-in defaults.");
     return ok({ presets: clone(this.presets) });
+  }
+
+  async delete_preset(presetId: string): Promise<Envelope<PresetDeleteResult>> {
+    await delay(70);
+    if (PRESETS.some((item) => item.id === presetId)) {
+      return errWithCode(
+        `Built-in preset cannot be deleted: ${presetId}`,
+        "PRESET_BUILTIN_READONLY",
+      );
+    }
+    const index = this.presets.findIndex((item) => item.id === presetId);
+    if (index < 0) return errWithCode(`Unknown preset: ${presetId}`, "PRESET_NOT_FOUND");
+    this.presets.splice(index, 1);
+    if (this.config.ai_selected_preset === presetId) {
+      this.config.ai_selected_preset = "exhaustive";
+    }
+    this.log("OK", "presets", `Deleted custom preset ${presetId}.`);
+    return ok({
+      presets: clone(this.presets),
+      ai_selected_preset: this.config.ai_selected_preset,
+    });
+  }
+
+  async export_presets_pack(): Promise<Envelope<PresetPackExportResult>> {
+    await delay(70);
+    const path = "mock://yttranscript-presets.json";
+    this.log("OK", "presets", `Exported ${this.presets.length} presets to ${path}.`);
+    return ok({
+      cancelled: false,
+      path,
+      count: this.presets.length,
+      schema_version: 1,
+    });
+  }
+
+  async import_presets_pack(): Promise<Envelope<PresetPackImportResult>> {
+    await delay(90);
+    const existing = this.presets.find((item) => item.id === "mock-imported");
+    let imported = 0;
+    let updated = 0;
+    if (existing) {
+      existing.name = "Imported Prompt (updated)";
+      existing.system_prompt = "Updated mock instructions from the imported pack.";
+      existing.customized = true;
+      updated = 1;
+    } else {
+      this.presets.push({
+        id: "mock-imported",
+        name: "Imported Prompt",
+        file_tag: "Imported",
+        system_prompt: "Mock instructions from an imported Preset Pack.",
+        customized: true,
+      });
+      imported = 1;
+    }
+    this.log("OK", "presets", `Imported Preset Pack (${imported} new, ${updated} updated).`);
+    return ok({
+      cancelled: false,
+      imported,
+      updated,
+      skipped: 0,
+      total: this.presets.length,
+      presets: clone(this.presets),
+    });
+  }
+
+  async open_user_guide(lang?: "en" | "id"): Promise<Envelope<UserGuideOpenResult>> {
+    const normalized: "en" | "id" =
+      String(lang ?? "").trim().toLowerCase() === "id" ? "id" : "en";
+    const path = `UserGuide/YTTranscript-User-Guide-${normalized === "id" ? "ID" : "EN"}.html`;
+    return ok({ path, lang: normalized });
   }
 
   async get_library(query = "", channel = ""): Promise<Envelope<LibraryResponse>> {

@@ -416,6 +416,27 @@ def atomic_write_text(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def known_preset_ids() -> set[str]:
+    """Built-in preset ids plus custom ids currently saved in prompts.json.
+
+    Read directly from disk (never imported from prompt_manager) to avoid a
+    circular import and to keep normalize_config free of preset side effects.
+    """
+    known = set(AI_PRESET_IDS)
+    try:
+        raw = json.loads(PROMPTS_PATH.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return known
+    entries = raw.get("presets") if isinstance(raw, dict) else None
+    if isinstance(entries, list):
+        for item in entries:
+            if isinstance(item, dict):
+                preset_id = str(item.get("id") or "").strip()
+                if preset_id:
+                    known.add(preset_id)
+    return known
+
+
 def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
     """Coerce a loaded config into valid values, returning warnings."""
     if not isinstance(raw, dict):
@@ -663,7 +684,7 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
     config["ai_recent_models"] = recent_models
 
     preset = config["ai_selected_preset"].strip().lower() if isinstance(config["ai_selected_preset"], str) else ""
-    if preset in AI_PRESET_IDS:
+    if preset in known_preset_ids():
         config["ai_selected_preset"] = preset
     else:
         config["ai_selected_preset"] = DEFAULT_CONFIG["ai_selected_preset"]

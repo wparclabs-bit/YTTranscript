@@ -27,6 +27,27 @@ MEETING_PRESET_ID = "meeting_mom"
 MAX_PARTICIPANTS = 12
 MAX_PARTICIPANT_LEN = 60
 
+# Preset Packs (v1.14.0): a bounded, schema-validated JSON exchange format for
+# moving presets between installations. Import never trusts the payload: every
+# entry is re-validated before it can reach prompts.json.
+PRESET_PACK_SCHEMA_VERSION = 1
+MAX_PRESET_PACK_BYTES = 512 * 1024
+MAX_PRESETS_PER_PACK = 50
+MAX_TOTAL_PRESETS = 64
+MAX_PRESET_NAME_LEN = 80
+MAX_PRESET_FILE_TAG_LEN = 40
+MAX_PRESET_PROMPT_LEN = 16000
+PRESET_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
+PRESET_ALLOWED_KEYS = frozenset({"id", "name", "file_tag", "system_prompt", "customized"})
+
+
+class PresetError(ValueError):
+    """Preset failure carrying a stable machine-readable ``code``."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = str(code)
+
 OUTPUT_LANGUAGE_RULE = (
     "TWO-RULE OUTPUT LANGUAGE POLICY (this overrides every other language "
     "instruction): if the transcript's original language is Indonesian, write "
@@ -292,17 +313,18 @@ def _normalize_presets(raw: Any) -> list[dict[str, str]]:
         base["id"] = preset_id
         normalized.append(base)
     # User-created presets are never dropped, even though the UI only offers
-    # the built-in presets.
-    saved_ids = {str(item.get("id", "")).strip() for item in entries}
+    # the built-in presets. Unknown keys are stripped so a hand-edited or
+    # imported prompts.json can never grow arbitrary state.
     for item in entries:
         preset_id = str(item.get("id", "")).strip()
         if not preset_id or preset_id in AI_PRESET_IDS:
             continue
-        extra = dict(item)
+        extra = {key: item[key] for key in PRESET_ALLOWED_KEYS if key in item}
         extra["id"] = preset_id
         for key in ("name", "file_tag", "system_prompt"):
             if not isinstance(extra.get(key), str):
                 extra[key] = ""
+        extra["customized"] = extra.get("customized") is True
         normalized.append(extra)
     return normalized
 
@@ -368,11 +390,20 @@ def update_preset(
     file_tag: str | None = None,
     system_prompt: str | None = None,
 ) -> list[dict[str, str]]:
-    """Edit one preset's fields and persist all presets."""
+    """Edit one preset's fields and persist all presets.
+
+    Length limits keep prompts.json and every provider request bounded; an
+    empty system prompt is rejected instead of silently disabling a preset.
+    """
     presets = load_presets()
     target = next((item for item in presets if item["id"] == preset_id), None)
     if target is None:
         raise ValueError(f"Unknown preset id: {preset_id}")
+    limits = {
+        "name": MAX_PRESET_NAME_LEN,
+        "file_tag": MAX_PRESET_FILE_TAG_LEN,
+        "system_prompt": MAX_PRESET_PROMPT_LEN,
+    }
     for key, value in (
         ("name", name),
         ("file_tag", file_tag),
@@ -381,7 +412,14 @@ def update_preset(
         if value is not None:
             if not isinstance(value, str):
                 raise TypeError(f"{key} must be a string")
-            target[key] = value.strip()
+            text = value.strip()
+            if len(text) > limits[key]:
+                raise ValueError(
+                    f"{key} must be at most {limits[key]} characters"
+                )
+            if key == "system_prompt" and not text:
+                raise ValueError("system_prompt must not be empty")
+            target[key] = text
     target["customized"] = True
     return save_presets(presets)
 
@@ -404,5 +442,220 @@ def reset_preset(preset_id: str) -> list[dict[str, str]]:
 
 
 def reset_all_presets() -> list[dict[str, str]]:
-    """Restore every preset to its built-in text."""
-    return save_presets(default_presets())
+    """Restore every built-in preset to its default, keeping custom presets."""
+    existing = load_presets()
+    custom = [item for item in existing if item.get("id") not in AI_PRESET_IDS]
+    return save_presets(default_presets() + custom)
+
+
+def delete_custom_preset(preset_id: str) -> list[dict[str, str]]:
+    """Delete one user-created preset; built-ins are read-only.
+
+    Raises :class:`PresetError` with ``PRESET_BUILTIN_READONLY`` for a built-in
+    id and ``PRESET_NOT_FOUND`` for an unknown one. The result is persisted
+    atomically through :func:`save_presets`.
+    """
+    target_id = str(preset_id or "").strip()
+    if target_id in AI_PRESET_IDS:
+        raise PresetError(
+            "PRESET_BUILTIN_READONLY",
+            f"Built-in preset cannot be deleted: {target_id}",
+        )
+    presets = load_presets()
+    if not any(item.get("id") == target_id for item in presets):
+        raise PresetError("PRESET_NOT_FOUND", f"Unknown preset id: {target_id}")
+    return save_presets([item for item in presets if item.get("id") != target_id])
+
+
+# ---------------------------------------------------------------------------
+# Preset Packs (v1.14.0): bounded JSON export/import
+# ---------------------------------------------------------------------------
+
+
+def _pack_entry(preset: dict[str, Any]) -> dict[str, Any]:
+    """One export entry: exactly the allowlisted keys, normalized types."""
+    return {
+        "id": str(preset.get("id") or "").strip(),
+        "name": str(preset.get("name") or "").strip(),
+        "file_tag": str(preset.get("file_tag") or "").strip(),
+        "system_prompt": str(preset.get("system_prompt") or ""),
+        "customized": preset.get("customized") is True,
+    }
+
+
+def build_preset_pack(presets: list[dict] | None = None) -> dict[str, Any]:
+    """Build the versioned Preset Pack payload (allowlisted keys only)."""
+    source = load_presets() if presets is None else presets
+    entries = [
+        _pack_entry(item)
+        for item in source
+        if isinstance(item, dict) and str(item.get("id") or "").strip()
+    ]
+    return {
+        "schema_version": PRESET_PACK_SCHEMA_VERSION,
+        "app": "YTTranscript",
+        "presets": entries,
+    }
+
+
+def export_preset_pack(dest_path: Path | str, presets: list[dict] | None = None) -> dict[str, Any]:
+    """Write a Preset Pack as UTF-8 JSON through :func:`atomic_write_text`."""
+    dest = Path(dest_path)
+    pack = build_preset_pack(presets)
+    atomic_write_text(dest, json.dumps(pack, indent=2, ensure_ascii=False) + "\n")
+    return {
+        "path": str(dest),
+        "count": len(pack["presets"]),
+        "schema_version": PRESET_PACK_SCHEMA_VERSION,
+    }
+
+
+def _invalid(message: str) -> PresetError:
+    return PresetError("PRESET_PACK_INVALID", message)
+
+
+def parse_preset_pack_bytes(raw_bytes: bytes) -> list[dict[str, Any]]:
+    """Validate a Preset Pack payload and return cleaned entries.
+
+    Enforces the byte cap, the schema version, the entry count and every
+    per-field limit before anything can reach prompts.json. Unknown keys are
+    stripped. Raises :class:`PresetError` with ``PRESET_PACK_TOO_LARGE`` or
+    ``PRESET_PACK_INVALID``.
+    """
+    if not isinstance(raw_bytes, (bytes, bytearray)):
+        raise _invalid("Preset pack must be bytes")
+    data = bytes(raw_bytes)
+    if len(data) > MAX_PRESET_PACK_BYTES:
+        raise PresetError(
+            "PRESET_PACK_TOO_LARGE",
+            f"Preset pack exceeds {MAX_PRESET_PACK_BYTES} bytes",
+        )
+    try:
+        payload = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise _invalid("Preset pack is not valid UTF-8 JSON") from exc
+    if not isinstance(payload, dict):
+        raise _invalid("Preset pack must be a JSON object")
+    if payload.get("schema_version") != PRESET_PACK_SCHEMA_VERSION:
+        raise _invalid(f"Unsupported schema_version: {payload.get('schema_version')!r}")
+    raw_presets = payload.get("presets")
+    if not isinstance(raw_presets, list) or not (
+        1 <= len(raw_presets) <= MAX_PRESETS_PER_PACK
+    ):
+        raise _invalid(
+            f"presets must be a list of 1-{MAX_PRESETS_PER_PACK} entries"
+        )
+    cleaned: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw_presets:
+        if not isinstance(item, dict):
+            raise _invalid("Every preset must be a JSON object")
+        preset_id = str(item.get("id") or "").strip()
+        if not PRESET_ID_RE.fullmatch(preset_id):
+            raise _invalid(f"Invalid preset id: {preset_id!r}")
+        if preset_id in seen:
+            raise _invalid(f"Duplicate preset id: {preset_id}")
+        seen.add(preset_id)
+        name = item.get("name")
+        name = name.strip() if isinstance(name, str) else ""
+        if not name or len(name) > MAX_PRESET_NAME_LEN:
+            raise _invalid(f"Preset {preset_id}: name must be 1-{MAX_PRESET_NAME_LEN} characters")
+        file_tag = item.get("file_tag")
+        file_tag = file_tag.strip() if isinstance(file_tag, str) else ""
+        if len(file_tag) > MAX_PRESET_FILE_TAG_LEN:
+            raise _invalid(f"Preset {preset_id}: file_tag exceeds {MAX_PRESET_FILE_TAG_LEN} characters")
+        system_prompt = item.get("system_prompt")
+        system_prompt = system_prompt.strip() if isinstance(system_prompt, str) else ""
+        if not system_prompt or len(system_prompt) > MAX_PRESET_PROMPT_LEN:
+            raise _invalid(
+                f"Preset {preset_id}: system_prompt must be 1-{MAX_PRESET_PROMPT_LEN} characters"
+            )
+        customized = item.get("customized", False)
+        if not isinstance(customized, bool):
+            raise _invalid(f"Preset {preset_id}: customized must be a boolean")
+        cleaned.append(
+            {
+                "id": preset_id,
+                "name": name,
+                "file_tag": file_tag,
+                "system_prompt": system_prompt,
+                "customized": customized,
+            }
+        )
+    return cleaned
+
+
+def import_preset_pack(src_path: Path | str) -> dict[str, Any]:
+    """Merge a Preset Pack into prompts.json and persist it atomically.
+
+    Built-in ids are only overwritten when the pack marks them customized;
+    custom ids are updated or appended (bounded by MAX_TOTAL_PRESETS).
+    """
+    src = Path(src_path)
+    try:
+        if not src.is_file():
+            raise PresetError("PRESET_NOT_FOUND", f"Preset pack not found: {src}")
+        size = src.stat().st_size
+    except OSError as exc:
+        raise PresetError("PRESET_NOT_FOUND", f"Preset pack not found: {src}") from exc
+    if size > MAX_PRESET_PACK_BYTES:
+        raise PresetError(
+            "PRESET_PACK_TOO_LARGE",
+            f"Preset pack exceeds {MAX_PRESET_PACK_BYTES} bytes",
+        )
+    raw = src.read_bytes()
+    if len(raw) > MAX_PRESET_PACK_BYTES:
+        raise PresetError(
+            "PRESET_PACK_TOO_LARGE",
+            f"Preset pack exceeds {MAX_PRESET_PACK_BYTES} bytes",
+        )
+    incoming = parse_preset_pack_bytes(raw)
+    merged = {item["id"]: dict(item) for item in load_presets()}
+    imported = updated = skipped = 0
+    for item in incoming:
+        preset_id = item["id"]
+        if preset_id in AI_PRESET_IDS:
+            if not item["customized"]:
+                skipped += 1
+                continue
+            target = merged.get(preset_id) or {"id": preset_id}
+            target.update(
+                name=item["name"],
+                file_tag=item["file_tag"],
+                system_prompt=item["system_prompt"],
+                customized=True,
+            )
+            merged[preset_id] = target
+            updated += 1
+            continue
+        if preset_id in merged:
+            target = merged[preset_id]
+            target.update(
+                name=item["name"],
+                file_tag=item["file_tag"],
+                system_prompt=item["system_prompt"],
+                customized=True,
+            )
+            updated += 1
+            continue
+        if len(merged) + 1 > MAX_TOTAL_PRESETS:
+            raise PresetError(
+                "PRESET_LIMIT_EXCEEDED",
+                f"At most {MAX_TOTAL_PRESETS} presets can be stored",
+            )
+        merged[preset_id] = {
+            "id": preset_id,
+            "name": item["name"],
+            "file_tag": item["file_tag"],
+            "system_prompt": item["system_prompt"],
+            "customized": True,
+        }
+        imported += 1
+    saved = save_presets(list(merged.values()))
+    return {
+        "imported": imported,
+        "updated": updated,
+        "skipped": skipped,
+        "total": len(saved),
+        "presets": saved,
+    }

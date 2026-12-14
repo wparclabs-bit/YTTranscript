@@ -1,8 +1,8 @@
 # YTTranscript v1.13 — Portable YouTube Transcript & AI Summary Studio
 
-A zero-install Windows 11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with optional PDF and HTML exports. **v1.8.0 Phase A (released 2026-12-12)** adds on-demand `ffmpeg.exe`, four cloud **speech-to-text** providers, a **YouTube no-caption fallback**, **meeting / local-media intake** to `Output/_Meetings/` and `Output/_LocalMedia/`, and the built-in **Minutes of Meeting (MoM)** preset. v1.5 adds the **Editorial HTML Reader** (one self-contained, offline `.html` per summary with inline vector diagrams, a collapsible TOC, copy buttons and a light/dark toggle), **one-call batch diagram rendering** in the Studio, a unified Export menu with a `.md` + `.html` + `.pdf` bundle, and the five v1.4.0 diagram polish fixes. v1.4 completed the **Editorial Diagram Suite**: 18 diagram skills across six families, rendered as deterministic offline vector SVG in the Studio and as vector-native PDFs (0 raster images, selectable text), while the saved `.md` stays portable Mermaid. The dedicated Editorial Flowchart preset keeps its validated `yt-flowchart-json` path and zero-plugin Obsidian hybrid `.md`. The PyWebView + React Studio (warm editorial Dark/Light themes) and the portable backend are unchanged. Everything stays inside one folder you can copy, move, or share. **v1.11.0 adds Multi-Video Meta-Summary:** select 2–10 library items (YouTube, meetings, or local media) and synthesize one cited document into the isolated `Output/_MetaSummaries/` folder — five synthesis modes, a preflight inspector that triages music/lyrics, duplicates, and too-short sources into a Skipped & Outlier Sources section instead of forcing them into the synthesis, Direct or 2-Pass Map-Reduce execution, strict `[S1]..[SN]` citation integrity, and a deterministic Source Index appended from the original metadata. **v1.12.0 adds a Dual-Language UI (EN ↔ ID):** switch the whole interface between English and Bahasa Indonesia instantly from the Rail or Settings; the choice persists in the portable config (`ui_language`) and never changes preset file tags, system prompts, or transcript/summary output language. **v1.13.0 adds Actual Token Usage Tracking:** every summary and meta-summary records the real input/output/total tokens and call count reported by the provider (never estimated, with a `partial` flag when a call reports no usage), surfaces as a neutral mono pill in the Document Studio, completion banner, and Live Pipeline, and omits the pill entirely for legacy documents. The same release makes Meta-Summary discoverable from both Rails and explains the 2-source minimum in English and Bahasa Indonesia.
+A zero-install Windows 10/11 desktop app that saves a video's **original-language captions** as a rich Markdown transcript and can generate **AI summaries** with optional PDF and HTML exports. **v1.8.0 Phase A (released 2026-12-12)** adds on-demand `ffmpeg.exe`, four cloud **speech-to-text** providers, an offline **local `whisper.cpp`** engine (CPU/OpenBLAS or NVIDIA CUDA, no API key), a **YouTube no-caption fallback**, **meeting / local-media intake** to `Output/_Meetings/` and `Output/_LocalMedia/`, and the built-in **Minutes of Meeting (MoM)** preset. v1.5 adds the **Editorial HTML Reader** (one self-contained, offline `.html` per summary with inline vector diagrams, a collapsible TOC, copy buttons and a light/dark toggle), **one-call batch diagram rendering** in the Studio, a unified Export menu with a `.md` + `.html` + `.pdf` bundle, and the five v1.4.0 diagram polish fixes. v1.4 completed the **Editorial Diagram Suite**: 18 diagram skills across six families, rendered as deterministic offline vector SVG in the Studio and as vector-native PDFs (0 raster images, selectable text), while the saved `.md` stays portable Mermaid. The dedicated Editorial Flowchart preset keeps its validated `yt-flowchart-json` path and zero-plugin Obsidian hybrid `.md`. The PyWebView + React Studio (warm editorial Dark/Light themes) and the portable backend are unchanged. Everything stays inside one folder you can copy, move, or share. **v1.11.0 adds Multi-Video Meta-Summary:** select 2–10 library items (YouTube, meetings, or local media) and synthesize one cited document into the isolated `Output/_MetaSummaries/` folder — five synthesis modes, a preflight inspector that triages music/lyrics, duplicates, and too-short sources into a Skipped & Outlier Sources section instead of forcing them into the synthesis, Direct or 2-Pass Map-Reduce execution, strict `[S1]..[SN]` citation integrity, and a deterministic Source Index appended from the original metadata. **v1.12.0 adds a Dual-Language UI (EN ↔ ID):** switch the whole interface between English and Bahasa Indonesia instantly from the Rail or Settings; the choice persists in the portable config (`ui_language`) and never changes preset file tags, system prompts, or transcript/summary output language. **v1.13.0 adds Actual Token Usage Tracking:** every summary and meta-summary records the real input/output/total tokens and call count reported by the provider (never estimated, with a `partial` flag when a call reports no usage), surfaces as a neutral mono pill in the Document Studio, completion banner, and Live Pipeline, and omits the pill entirely for legacy documents. The same release makes Meta-Summary discoverable from both Rails and explains the 2-source minimum in English and Bahasa Indonesia.
 
-> **Release status - v1.13.0.** Actual Token Usage Tracking & Meta-Summary Discoverability on top of the released v1.12.0 UI Dual-Language EN ↔ ID: provider-reported input/output/total tokens and call counts persisted in summary and meta-summary frontmatter, a thread-safe multi-call accumulator with a `partial` flag, and one neutral JetBrains Mono `tabular-nums` pill in the Document Studio, completion banner, and Live Pipeline — rendered only when usage exists, with a `*` on partial totals. The expanded Rail keeps its Meta-Summary Select visible (disabled with a bilingual tooltip below 2 eligible sources), the collapsed 60px Rail gets a compact Meta-Summary icon that expands and enters selection mode, and Synthesize explains the 2-item minimum; select mode exits safely if the library drops below 2 sources. Legacy documents and old job frames show no pill, and security invariants are unchanged. The app version is `1.13.0`. **v1.12.0 is the previous released version on `main`** (merge `27116f7`, 2026-12-14, UI Dual-Language EN ↔ ID: persistent `ui_language`, instant Rail/Settings switchers, full workspace/Settings/Meta-Summary localization, standardized `error_code`s, and the Radix Mauve Dark + Tomato theme); v1.11.0 shipped earlier (merge `2dd316b`, 2026-12-14, Multi-Video Meta-Summary: Library multi-select with a batch-completion shortcut, a Meta-Summary Studio modal with live preflight, five synthesis modes, `source_type` on every library record, isolated `Output/_MetaSummaries/` documents, and PDF/viewer frontmatter stripping); v1.10.0 shipped earlier (2026-12-13, UI/UX overhaul: collapsible rail, WCAG AA tokens, Live Recorder handoff, safe Library rename/delete, journaled self-hosted Doppio One/Fog Sans fonts, themed Radix `Select` everywhere, split Settings modules); v1.9.0 shipped earlier (merge `7d0ad25`, Phase C Live Meeting Audio Recorder, ADR 0013); v1.8.2 shipped earlier (annotated tag `v1.8.2`, merge `acbaadf`); v1.8.1 and v1.8.0 shipped earlier; v1.7.0, v1.6.0, v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1 and v1.3.0 shipped earlier; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
+> **Release status - v1.13.0.** Actual Token Usage Tracking & Meta-Summary Discoverability on top of the released v1.12.0 UI Dual-Language EN ↔ ID: provider-reported input/output/total tokens and call counts persisted in summary and meta-summary frontmatter, a thread-safe multi-call accumulator with a `partial` flag, and one neutral JetBrains Mono `tabular-nums` pill in the Document Studio, completion banner, and Live Pipeline — rendered only when usage exists, with a `*` on partial totals. The expanded Rail keeps its Meta-Summary Select visible (disabled with a bilingual tooltip below 2 eligible sources), the collapsed 60px Rail gets a compact Meta-Summary icon that expands and enters selection mode, and Synthesize explains the 2-item minimum; select mode exits safely if the library drops below 2 sources. Legacy documents and old job frames show no pill, and security invariants are unchanged. The app version is `1.13.0`; it is released on `main` at `64a88cb` and tagged `v1.13.0`. **v1.12.0 is the previous released version on `main`** (merge `27116f7`, 2026-12-14, UI Dual-Language EN ↔ ID: persistent `ui_language`, instant Rail/Settings switchers, full workspace/Settings/Meta-Summary localization, standardized `error_code`s, and the Radix Mauve Dark + Tomato theme); v1.11.0 shipped earlier (merge `2dd316b`, 2026-12-14, Multi-Video Meta-Summary: Library multi-select with a batch-completion shortcut, a Meta-Summary Studio modal with live preflight, five synthesis modes, `source_type` on every library record, isolated `Output/_MetaSummaries/` documents, and PDF/viewer frontmatter stripping); v1.10.0 shipped earlier (2026-12-13, UI/UX overhaul: collapsible rail, WCAG AA tokens, Live Recorder handoff, safe Library rename/delete, journaled self-hosted Doppio One/Fog Sans fonts, themed Radix `Select` everywhere, split Settings modules); v1.9.0 shipped earlier (merge `7d0ad25`, Phase C Live Meeting Audio Recorder, ADR 0013); v1.8.2 shipped earlier (annotated tag `v1.8.2`, merge `acbaadf`); v1.8.1 and v1.8.0 shipped earlier; v1.7.0, v1.6.0, v1.5.1, v1.5.0, v1.4.0, v1.3.2, v1.3.1 and v1.3.0 shipped earlier; v1.2.1 remains at `cf02837`, and v1.1 is frozen at `c4116cd`. Release artifacts and checksums are recorded in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
 > **Roadmap:** the deferred backlog is in [`ROADMAP.md`](ROADMAP.md). The shipped module map and data flow are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); decisions are in [`docs/adr/`](docs/adr/) (0010 covers the v1.7.0 workflow suite; 0009 covers multi-provider + DPAPI vault; 0012 local whisper.cpp; 0013 the Phase C live recorder).
 
@@ -41,8 +41,8 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 
 ### v1.10.0 UI/UX overhaul highlights (2026-12-13)
 
-- **Left rail & focus:** collapsible four-zone rail (60px \u2194 268px) with flat entrances (YouTube Batch, Live Recorder, Import Media, Manual Summarize, Watchlist), inline REC/PAUSED/TEST status at zero layout shift, lazy library thumbnails, and at most one solid primary CTA per panel/state everywhere.
-- **Live Recorder above the fold:** dynamic page titles follow the rail, the capture-mode cards became a one-row segmented control, microphone/system dropdowns sit side-by-side in Dual Track, Test Audio and Start Recording share one footer, and the stopped session auto-selects in the Review & Transcribe handoff panel \u2014 Local recordings stays visible at 1280\u00d7820.
+- **Left rail & focus:** collapsible four-zone rail (60px ↔ 268px) with flat entrances (YouTube Batch, Live Recorder, Import Media, Manual Summarize, Watchlist), inline REC/PAUSED/TEST status at zero layout shift, lazy library thumbnails, and at most one solid primary CTA per panel/state everywhere.
+- **Live Recorder above the fold:** dynamic page titles follow the rail, the capture-mode cards became a one-row segmented control, microphone/system dropdowns sit side-by-side in Dual Track, Test Audio and Start Recording share one footer, and the stopped session auto-selects in the Review & Transcribe handoff panel — Local recordings stays visible at 1280×820.
 - **Library management:** rename (inline edit, collision-checked file + title updates across transcript/summary/PDF) and delete (two-step inline confirmation, traversal-proof) for every library item, from the Document Studio.
 - **Typography & controls:** offline self-hosted Doppio One (display/H1, always weight 400) and Fog Sans (body) with JetBrains Mono for numbers; a measured type scale locked by token tests; all selects are themed Radix selects (truncating trigger, `z-[70]` popup, empty-value sentinel) and checkboxes share one dark themed primitive.
 - **Settings, decomposed:** the 2,684-line Settings monolith is now a 305-line shell plus five section modules; the modal traps focus, restores it on close, and reports Unsaved changes vs All changes saved without layout shift.
@@ -98,11 +98,27 @@ A zero-install Windows 11 desktop app that saves a video's **original-language c
 
 ## Requirements
 
-- Windows 11 (x64) with the system **Edge WebView2 Runtime** (preinstalled on Windows 11)
-- No administrator rights, no install, no Node.js runtime, no cloud service
-- `ffmpeg.exe` is **optional and installed on demand** (Settings → Engine) for meeting/local-media extraction and chunking; the portable ZIP never bundles it
-- Internet access for YouTube and, optionally, an AI provider or a cloud STT provider
-- PDF export is **Pure-Python** (bundled PyMuPDF); the Studio UI is bundled locally
+**System (mandatory)**
+
+- **Windows 10 (version 1809 or newer) or Windows 11, 64-bit.** The portable ZIP targets `win64`.
+- The system **Microsoft Edge WebView2 Runtime** (preinstalled on Windows 11; install the free Evergreen runtime once on Windows 10 — no administrator rights are needed for the per-user runtime).
+- About **130 MB** for the extracted app, plus room for `Output/`, `data/recordings/`, and optional Whisper models (up to ~1.5 GB per model).
+- No administrator rights, no installer, no Node.js runtime, no online account, and no cloud service is required to launch and use the app.
+
+**Optional components**
+
+- **`ffmpeg.exe` (installed on demand)** — Settings → Engine downloads the official static build into `bin/ffmpeg.exe`. It powers meeting/local-media extraction, YouTube no-caption audio download and chunking, Live Recorder stitching beyond the pure-Python 18 MB passthrough limit, and local Whisper input. The portable ZIP never bundles it.
+- **NVIDIA CUDA GPU** — only for the `cuda12` / `cuda11` local Whisper runtimes (CUDA 12.4+ or 11.8+ driver). The `blas` and `cpu` runtimes run on any 64-bit CPU.
+
+**API keys (only for the features that need them)**
+
+- **AI provider key** — required only for AI summaries, manual summaries, and meta-summaries. Use any OpenAI-compatible endpoint (OpenAI, NVIDIA NIM, OpenRouter, Ollama, LM Studio, custom), Anthropic, or Google Gemini. Keys are write-only and encrypted in the Windows DPAPI vault.
+- **Cloud STT key** — required only for cloud speech-to-text: Gemini, Speechmatics, Deepgram, or AssemblyAI, one write-only DPAPI key per provider (`stt:<provider>`). Gemini can reuse the active AI key.
+- **Offline and keyless by design:** YouTube caption downloads, local `whisper.cpp` transcription (CPU or CUDA), live microphone + system-audio recording, and every Studio/PDF/HTML render work with no API key and without uploading audio. Internet is used only for YouTube fetches and the AI/cloud-STT calls you explicitly start.
+
+**Developer build (not needed to run the app)**
+
+- Python **3.12** (`py -3.12`), Node.js **18+** with npm, and the packages in `requirements.txt`; see [Build from source](#8-build-from-source-developers).
 
 ---
 
@@ -184,12 +200,21 @@ Rail → **Meetings & Media** turns a local recording into the same Library docu
 
 The **Live Recorder** tab captures a meeting directly from this PC:
 
-- Choose **Dual Track**, **Mic Only** or **System Audio Only**, pick the WASAPI microphone and/or the loopback twin of the default output, and optionally run a 3-second **Test Audio**. No stream opens until you press Record or Test.
+- Choose **Dual Track**, **Mic Only** or **System Audio Only**, pick the WASAPI microphone and/or the loopback twin of the default output, and optionally run a 10-second **Test Audio**. No stream opens until you press Record or Test.
 - While recording, the privacy strip states *nothing is uploaded until you click Transcribe*; the timer, segment count and two level meters update in real time, and the topbar pill marks **REC** or **PAUSED** from every page.
 - **Pause** releases the hardware streams; **Stop** only finalizes the files. A crash-recovery banner offers **Recover** or **Discard** for interrupted sessions.
 - Select a finished session, set the title/participants/local speaker and preset, then **Transcribe & Generate MoM**. The microphone is labelled `You`, the loopback `Remote`/`Remote 1..N`, and the result lands in `Output/_Meetings/` like any other meeting. **Delete local recording after successful transcription** is opt-in (default off) and never runs after a partial or cancelled job.
 
 When a YouTube video has **no caption track**, the download worker uses the same STT provider automatically (toggle in Settings → Transcription). Public videos are sent as a Gemini URL with zero download; other cases download audio only and chunk it. Videos with captions keep the existing fast path, and a missing STT key skips the video with an actionable warning instead of failing the batch.
+
+### Local Whisper (offline, keyless)
+
+Settings → **Transcription & Archive** also offers **Local (whisper.cpp)** as the STT provider for meetings, local media, Live Recorder tracks, and YouTube videos without captions:
+
+- **Runtime:** choose **OpenBLAS CPU** (~21 MB, recommended for CPU), **Standard CPU** (~9 MB), **NVIDIA CUDA 12.4** (~702 MB), or **CUDA 11.8** (~731 MB). It installs into `bin/whisper/` with SHA-256 verification and an atomic swap; a failed CUDA run retries on CPU (`--no-gpu`).
+- **Model:** download a GGML model into `data/models/whisper/` — `tiny` (~78 MB), `base` (~148 MB), `small` (~488 MB, default), `large-v3-turbo-q5_0` (~574 MB), or `medium` (~1.5 GB). Downloads are cancelable and verified; deletion is a two-step action.
+- **Readiness:** the panel shows a Runtime / Model / FFmpeg checklist with one fix per missing item. `ffmpeg.exe` is required to produce 16 kHz mono input.
+- **Privacy:** transcription runs entirely on this PC — no API key, no upload, no per-minute cost. Local Whisper does not diarize; use a cloud provider when speaker labels are required.
 
 ---
 
@@ -212,6 +237,20 @@ Use **Manual Summarize** for transcript **File(s)** or a **Folder** (including l
 - Output language follows the two-rule policy: Indonesian transcripts summarise in Bahasa Indonesia, every other language in English — never translated.
 - `[ ] Overwrite existing` is unchecked by default: an existing summary with the same tag is skipped with zero API calls; a different tag creates a new file.
 - Progress, per-file results, `[WARN]` fallbacks, and a `Succeeded / Skipped / Failed / Cancelled` summary appear in the AI activity log. **Stop** cancels between chunks.
+
+### Multi-document meta-summary (v1.11.0)
+
+- **Select 2–10 eligible library items** (YouTube transcripts/summaries, meetings, local media) from the Rail. The expanded Rail always shows the **Meta-Summary** Select entry and explains the 2-source minimum; the collapsed 60px Rail exposes one compact Meta-Summary icon that expands the Rail and enters selection mode. Meta-summaries themselves are outputs and never inputs.
+- **Five synthesis modes:** Master Guide, Comparison Matrix, Actionable Playbook / SOP, Consensus vs. Debate, and Study / Q&A Pack, each with an English or Bahasa Indonesia section blueprint.
+- **Preflight inspector:** every source is measured (words, chars, estimated tokens, detected language) and flagged when empty/too short, music or lyrics, a likely duplicate, or summary-only. Flagged sources can be unchecked in one click; the sources · tokens · strategy pill updates live.
+- **Outlier triage and citation integrity:** off-topic/music sources land in a Skipped & Outlier Sources section instead of being forced into the topic, duplicates merge their citations, only `[S1]..[SN]` citations survive, invented URLs are banned, and a deterministic Source Index is appended from the original metadata.
+- **Execution and storage:** Direct or 2-Pass Map-Reduce, written to the isolated `Output/_MetaSummaries/` folder and opened in the Document Studio with mode/strategy/source provenance. The Studio and PDF strip frontmatter, so internal keys never appear in the document body.
+
+### Token usage (v1.13.0)
+
+- Every AI summary and meta-summary records the **actual usage reported by the provider** — `ai_provider`, `ai_model`, `input_tokens`, `output_tokens`, `total_tokens`, and `ai_calls` in the Markdown frontmatter. Nothing is estimated; a `usage_partial` / `*` marker appears only when a call reported no usage.
+- The same neutral JetBrains Mono `tabular-nums` pill appears in the **Document Studio** metadata row, the **job completion banner**, and the **Live Pipeline** `done` header. It shows the grouped total; the tooltip and `aria-label` expose provider, model, input/output, and call count.
+- Legacy documents and job frames without usage render **no pill**, so old libraries stay clutter-free.
 
 ---
 
@@ -239,6 +278,12 @@ The Settings modal groups five sections: **AI Provider**, **Transcription & Arch
 - **Test Connection** — a tiny background probe that verifies URL, auth, and model together without freezing the UI; a successful test is recorded in Recent Models.
 - **Chunk Char Limit** — clamped to `8,000–120,000` on save; the clamped value is shown back in the field.
 - **`[x] Also export PDF`** — enabled by default.
+
+### Interface language and theme
+
+- **Dual-language UI (EN ↔ ID):** switch the whole interface with the Rail switcher (segmented when expanded, single toggle when collapsed) or **Settings → Engine & Appearance → Interface language**. The choice persists as `ui_language` in the portable config, applies instantly without a restart, and is validated (`en` | `id`, unknown values normalize to `en`).
+- **UI language is not content language:** the toggle never changes preset file tags, system prompts, or the output language of transcripts and summaries (including meta-summaries). Those remain separate settings.
+- **Theme:** the Rail theme toggle or **Settings → Engine & Appearance → Theme** switches between the **Radix Mauve Dark + Tomato accent** palette and the warm editorial Light theme. Both meet WCAG AA contrast, and Studio diagrams re-render with theme-matched editorial tokens.
 
 The built-in updater still verifies `yt-dlp.exe` with SHA-256 before replacing it; updates cannot overlap downloads or summaries.
 
@@ -278,11 +323,11 @@ py -3.12 -m PyInstaller --noconfirm --clean YTTranscript.spec
 py -3.12 scripts/package_portable.py
 ```
 
-The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.13.0-Portable-win64.zip`** without touching the v1.12.0/v1.11.0/v1.10.0/v1.9.0/v1.8.2/v1.8.1/v1.8.0/v1.7.0/v1.6.0/v1.5.1/v1.5.0/v1.4.0/v1.3.2/v1.3.1/v1.3.0/v1.2.1/v1.2/v1.1 ZIPs.
+The spec (`YTTranscript.spec`) bundles the React Studio (`frontend/dist` → `_internal/frontend/dist`), all fonts, PyMuPDF, PyWebView/pythonnet/clr_loader and the WebView2 native DLLs, with hidden imports for Markdown and the WebView2 platform. Tk/CustomTkinter are excluded. `scripts/package_portable.py` creates a clean `dist/YTTranscript/`, audits user-state exclusions, and writes **`dist/YTTranscript-v1.13.0-Portable-win64.zip`** without touching earlier release ZIPs.
 
 Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.13.0: **968/968 PASS**); the frontend suite is `cd frontend; npm test` (**142/142 PASS**), plus `npm run typecheck` and `npm run build`. Source layout: `src/` modules and bridge, `frontend/` React Studio, `docs/` specifications/progress/ADRs, `tests/` unit suites, `assets/` bundled fonts only. The GitHub Actions `release.yml` workflow builds and publishes the portable ZIP from each `v*` tag.
 
-**Where is v1.13.0?** On `feat/v1.13-token-usage-meta-ux`; its portable ZIP (`YTTranscript-v1.13.0-Portable-win64.zip`) is built and audited locally and re-verified in the clean room at `D:\\WingAI\\Cleanroom\\YTTranscript\\YTTranscript.exe` before the tag-triggered workflow produces the release asset. **v1.12.0 is the previous released version on `main`** (merge `27116f7`, 2026-12-14); the v1.12.0/v1.11.0/v1.10.0/v1.9.0/v1.8.2/v1.8.1/v1.8.0/v1.7.0/v1.6.0/v1.5.1/v1.5.0/v1.4.0/v1.3.2/v1.3.1/v1.3.0/v1.2.1/v1.2/v1.1 tags and their ZIPs remain untouched.
+**Where is v1.13.0?** Released on `main` at `64a88cb` (2026-12-14) and tagged `v1.13.0`; the [GitHub Release](https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.13.0) publishes `YTTranscript-v1.13.0-Portable-win64.zip` — 77,725,234 bytes, SHA-256 `447fce510cfd44e9c01d7189f4e50fa9a3db2ec6e5d964092072e69a61db0316`. The local artifact produced by `scripts/package_portable.py` matches that release checksum. **v1.12.0 is the previous released version on `main`** (merge `27116f7`, 2026-12-14); all earlier tags and their GitHub Release artifacts remain untouched.
 
 ---
 
@@ -293,11 +338,14 @@ Run tests with `py -3.12 -m unittest discover -s tests -p "test*.py"` (v1.13.0: 
 | Shell | `src/main.py`, `src/web_app.py` (PyWebView window, loopback static server, smoke probe) |
 | Bridge | `src/ui_bridge.py` (every JS ↔ Python call, job spawning, events) |
 | Ingestion | `src/ytdlp_engine.py`, `src/caption_parser.py`, `src/exporters.py` |
+| AI & secrets | `src/ai_providers.py` (OpenAI-compatible/Anthropic/Gemini protocols + provider-reported token usage), `src/secret_vault.py` (Windows DPAPI), `src/meta_summarizer.py` (5 modes, preflight, citation integrity) |
 | Summary | `src/prompt_manager.py` (7 presets), `src/summarizer.py` (LLM, Map-Reduce, two-stage visual planner), `src/orchestration.py` (single-job lock) |
+| Audio & STT | `src/audio_engine.py`, `src/stt_engine.py`, `src/whisper_local.py`, `src/meeting_intake.py`, `src/audio_recorder.py`, `src/meeting_recorder_pipeline.py` |
 | Diagram engine | `src/diagram_skills.py`, `src/diagram_dispatcher.py`, `src/mermaid_to_flowchart.py`, `src/editorial_svg.py`, `src/flowchart_spec.py`, `src/flowchart_render.py`, `src/diagram_family_{flow,hierarchy,structural,interaction,schema,quant}.py` |
-| Export | `src/pdf_exporter.py` (vector-native), `src/library_index.py` |
-| Studio | `frontend/src/` — `views/` (New Batch, Live Pipeline, Manual Summarize, Document Studio, Settings), `components/` (`MarkdownView`, `MermaidDiagram`, `FlowchartDiagram`, `FlowchartCard`), `lib/` (`bridge`, `types`, `mockBridge`) |
+| Export | `src/pdf_exporter.py` (vector-native), `src/html_exporter.py`, `src/obsidian_exporter.py`, `src/notion_exporter.py`, `src/library_index.py` |
+| Workflow | `src/watchlist_manager.py`, `src/updater.py`, `src/config_manager.py` |
+| Studio | `frontend/src/` — `views/` (New Batch, Live Pipeline, Manual Summarize, Document Studio, Meetings & Media / Live Recorder, Watchlist, split Settings sections), `components/` (`Rail`, `MetaSummaryModal`, `TokenUsagePill`, `MarkdownView`, `MermaidDiagram`, `FlowchartDiagram`, `FlowchartCard`), `lib/` (`bridge`, `types`, `mockBridge`, `i18n`) |
 
 **Data flow:** preset → `start_summary_batch` → `summarize_file` (planner + LLM) → portable `.md` → `export_markdown_to_pdf` → Studio viewer via `read_library_document` → `diagram_dispatcher` renders the same fence for Studio and PDF.
 
-Full detail — including the `diagram_dispatcher` seam, the Story-rasterization rationale and the atomic-slot PDF pipeline — is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). The v1.5.0 `src/html_exporter.py` will reuse the same seam.
+Full detail — including the `diagram_dispatcher` seam, the Story-rasterization rationale and the atomic-slot PDF pipeline — is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). The standalone HTML Reader (`src/html_exporter.py`) reuses the same dispatcher seam.

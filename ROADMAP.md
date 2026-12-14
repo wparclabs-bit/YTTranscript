@@ -4,13 +4,13 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.13.0 - Actual Token Usage & Meta-Summary Discoverability** (`feat/v1.13-token-usage-meta-ux`) |
+| Current release | **v1.13.0 - Actual Token Usage & Meta-Summary Discoverability** (`feat/v1.13-token-usage-meta-ux`, merged to `main` as `64a88cb`, tagged `v1.13.0`, released 2026-12-14) |
 | Previous release | **v1.12.0 - UI Dual-Language EN/ID** (merge `27116f7` on `main`, released 2026-12-14) |
 | Older release | **v1.11.0 - Multi-Video Meta-Summary** (merge `2dd316b` on `main`, released 2026-12-14) |
-| Next milestone | **Deferred backlog planning** (see below): preset packs JSON export/import; Phase B Slice B2 (NVIDIA NIM Riva gRPC) remains **Deferred** (ADR 0012 §7); Phase C hardware QA sign-off is manual |
+| Next milestone | **User Guide & Visual Walkthrough** (`docs/USER_GUIDE.md` + deterministic screenshots — planned, see below), then the deferred backlog: preset packs JSON export/import; Phase B Slice B2 (NVIDIA NIM Riva gRPC) remains **Deferred** (ADR 0012 §7); Phase C hardware QA sign-off is manual |
 | Test baseline | **968/968** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **142/142** frontend tests (`npm test`); 929 backend / 124 frontend at v1.12.0 -> 968 / 142 at v1.13.0 |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser or network dependency for rendering/export; `ffmpeg.exe` is an **optional on-demand audio sidecar** (never bundled in the ZIP) |
-| Tag rule | `v1.12.0`, `v1.11.0`, `v1.10.0`, `v1.9.0`, `v1.8.2`, `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+| Tag rule | `v1.13.0`, `v1.12.0`, `v1.11.0`, `v1.10.0`, `v1.9.0`, `v1.8.2`, `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
 ---
 
@@ -24,8 +24,12 @@ accumulator with a `partial` flag; YAML frontmatter persistence; and
 presentation (one neutral JetBrains Mono `tabular-nums` pill in the Document
 Studio, completion banner, and Live Pipeline, hidden for legacy documents,
 plus the expanded/collapsed Meta-Summary entries and their 2-source
-explanation in EN/ID); Wave 3 version/docs/packaging. Artifact
-`dist/YTTranscript-v1.13.0-Portable-win64.zip` is built by
+explanation in EN/ID); Wave 3 version/docs/packaging. Released on `main` as
+`64a88cb` and tagged `v1.13.0` (annotated tag object `4e2c121`); the
+[GitHub Release](https://github.com/wparclabs-bit/YTTranscript/releases/tag/v1.13.0)
+publishes `YTTranscript-v1.13.0-Portable-win64.zip` — 77,725,234 bytes,
+SHA-256 `447fce510cfd44e9c01d7189f4e50fa9a3db2ec6e5d964092072e69a61db0316`
+(the local artifact matches the release asset digest). The ZIP is built by
 `scripts/package_portable.py` from the PyInstaller output.
 
 ---
@@ -223,7 +227,7 @@ GitHub milestone *v1.8.0 — Audio & Meeting Engine (Phase A)*; issues #2–#5.
 **Deferred** per ADR 0012 §7. Local whisper.cpp shipped as Phase B Slice B1
 in **v1.8.2** (issue #6); the Windows WASAPI loopback + mic dual-track live
 recorder shipped as **v1.9.0 Phase C** (issue #7, ADR 0013) — hardware QA
-pending.
+remains a manual sign-off item.
 
 ---
 
@@ -442,10 +446,85 @@ via version bump, `--no-ff` merge, annotated tag, and the mandatory release chai
 
 ---
 
+## Planned next — User Guide & Visual Walkthrough (`docs/USER_GUIDE.md` + Screenshots)
+
+**Goal.** Give a first-time user one task-oriented guide that matches the released
+v1.13.0 UI, with deterministic screenshots generated from the offline mock bridge —
+never from real API keys, DPAPI state, or personal `Output/` folders.
+
+**Deliverables**
+
+| Path | Purpose |
+|---|---|
+| `docs/USER_GUIDE.md` | English guide (the repo's documentation language), linked from `README.md`; optional short "Ringkasan Cepat (ID)" appendix |
+| `docs/screenshots/*.png` | Numbered, consistently sized captures (dark + light, EN + ID) |
+| `docs/screenshots/manifest.json` | Capture metadata: app commit, viewport/DPR, URL parameters, theme, language, fixture version |
+| `scripts/capture_user_guide_screens.mjs` | Dev-only, zero-runtime-dependency capture driver (Node 24 + headless Edge/Chrome); never part of the release ZIP |
+
+**Chapter outline**
+
+1. Install & first launch (portable folder, WebView2, SmartScreen, `data/` + `Output/`)
+2. AI provider setup & the DPAPI vault (profiles, Fetch Models, write-only keys)
+3. Cloud STT setup (Gemini, Speechmatics, Deepgram, AssemblyAI)
+4. Local Whisper (CPU/OpenBLAS/CUDA runtime, model download, readiness checklist, offline)
+5. Single & batch YouTube transcription (limits, cooldown, archive, captions vs no-caption)
+6. Channel & playlist Watchlist (scan, select, dismiss, badge)
+7. Live Meeting Recorder (dual track, mic/system audio, test, pause/resume, recovery)
+8. Meetings & local media import (ffmpeg, MoM preset, participants)
+9. Manual Summarize & custom presets (map-reduce, overwrite, language policy)
+10. Document Studio (viewer, re-summarize, rename/delete, token usage pill)
+11. Multi-document Meta-Summary (selection from both rails, preflight, 5 modes, citations)
+12. Exports (PDF, HTML Reader, Obsidian, Notion, bundles)
+13. Dual-language UI (EN ↔ ID) and theme (Mauve Dark + Tomato / Light)
+14. Troubleshooting & FAQ (error codes, locked vault on another PC, ffmpeg/whisper/model fixes, logs)
+
+**Screenshot set (minimum):** first launch dark; New Batch empty + running job; Settings →
+AI Provider; Settings → Transcription (cloud keys); Settings → Transcription (local Whisper
+ready); Live Recorder idle + recording; Watchlist; Manual Summarize; Document Studio with
+token pill and a diagram; Meta-Summary modal with preflight; Meta-Summary finished document;
+Library collapsed rail; light-theme Studio; ID-language Rail + one workspace; Settings →
+Engine & Appearance. Every screenshot has a 1-line caption in the guide.
+
+**Deterministic capture strategy**
+
+- **Source:** `npm run build` then `npm run preview` (or `npm run dev`); with no PyWebView,
+  `src/lib/mockBridge.ts` serves seven fixed library fixtures (including summaries with
+  provider-reported usage), all 7 presets, the full config schema, and simulated jobs. No
+  Python bridge, no network, no keys.
+- **State via URL:** existing audit parameters `?view=`, `?theme=`, `?settings=`, `?demo=`,
+  `?logs=1`. Add two small dev-only parameters in the next session — `?lang=id` (UI language)
+  and `?demo=meta` (Meta-Summary selection modal) — with `i18n` / navigation tests; no
+  production behavior change. Mirror `token_usage` in the mock download `done` frame (as the
+  summary/meta jobs already do) so the completion-banner pill is capturable from `?demo=summary`.
+- **Driver:** launch Edge 159 or Chrome 158 headless with an isolated temporary
+  `--user-data-dir`; drive CDP through Node 24's built-in `WebSocket` (no new packages).
+  Playwright is optional and only a devDependency if a later review prefers it.
+- **Determinism:** fixed viewport **1440×900** at DPR 2, `prefers-reduced-motion`,
+  animations/transitions/caret disabled, `document.fonts.ready` + diagram batch awaited,
+  fixed scroll position, fixed mock fixture version, no hover state unless specified.
+- **Privacy:** mock data only; never load `data/config.json`, `data/secrets.dat`, the WebView2
+  profile, or any user `Output/`; no usernames, real paths, API-key hints, or recording names
+  in the frame.
+- **Post-processing:** verify dimensions and non-blank pixel variance, then optimize with
+  Pillow (LANCZOS to ~1600 px wide, target ≤300 KB per image); keep originals out of Git.
+- **Repeatability:** capture date/commit recorded in `manifest.json`; regenerate the whole set
+  with one command after a UI change.
+
+**Acceptance criteria**
+
+- Every chapter has at least one screenshot and an exact UI path (Rail → view → control).
+- Captures are reproducible byte-for-byte for a given commit and fixture (modulo PNG encoder).
+- No secret, personal path, DPAPI status, or real output appears in any image or manifest.
+- The guide is linked from `README.md`; `npm run typecheck`, `npm test`, and the backend suite
+  stay green; the release ZIP is unchanged (docs and dev scripts only).
+- The screenshot driver is excluded from packaging and never runs at app runtime.
+
+---
+
 ## Deferred backlog
 
 Carried forward from the pre-v1.4 plan (`docs/ROADMAP.md` history). **Not scheduled** — pick one
-only after v1.5.0 ships, and write an ADR before implementation.
+only after the current release ships, and write an ADR before implementation.
 
 - **No-caption audio transcription.** When YouTube has no manual/original automatic captions,
   the app downloads audio and transcribes through a cloud STT provider (Gemini direct URL for

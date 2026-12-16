@@ -82,6 +82,10 @@ export function MeetingsMedia({
   onToast,
 }: MeetingsMediaProps) {
   const bridge = getBridge();
+  const caps = bridge.capabilities;
+  // M1.4: without system-audio capture the Live Recorder tab falls back
+  // to Import File (desktop default is unaffected).
+  const effectiveTab = tab === "live" && !caps.can_record_system_audio ? "import" : tab;
   const { lang, t, formatError } = useI18n();
   const [mode, setMode] = useState<MediaMode>("meeting");
   const [file, setFile] = useState<MediaFileInfo | null>(null);
@@ -207,15 +211,15 @@ export function MeetingsMedia({
   return (
     <div
       className={`mx-auto w-full px-8 py-6 ${
-        tab === "live" ? "max-w-[1080px]" : "max-w-[980px]"
+        effectiveTab === "live" ? "max-w-[1080px]" : "max-w-[980px]"
       }`}
     >
       <SectionHeading
-        title={tab === "live" ? t("meetings.liveTitle") : t("meetings.importTitle")}
-        description={tab === "live" ? t("meetings.liveDesc") : t("meetings.importDesc")}
+        title={effectiveTab === "live" ? t("meetings.liveTitle") : t("meetings.importTitle")}
+        description={effectiveTab === "live" ? t("meetings.liveDesc") : t("meetings.importDesc")}
       />
 
-      {tab === "live" ? (
+      {effectiveTab === "live" ? (
         <LiveRecorderPanel
           bootstrap={bootstrap}
           job={job}

@@ -13,6 +13,7 @@ import os
 import random
 import re
 import subprocess
+import sys
 import threading
 import time
 import webbrowser
@@ -763,6 +764,31 @@ class UiBridge:
         return self._ok({"received": True})
 
     # -- bootstrap & config --------------------------------------------------
+    @staticmethod
+    def _platform_capabilities() -> dict[str, Any]:
+        """M1.4 Python mirror of PlatformCapabilities (ADR 0014 §2).
+
+        Desktop Python host: windows/macos report every desktop flag;
+        share-intent stays False until a mobile runtime exists (M3/M4).
+        """
+        if os.name == "nt":
+            platform = "windows"
+        elif sys.platform == "darwin":
+            platform = "macos"
+        else:
+            platform = "web"
+        return {
+            "platform": platform,
+            "can_download_media": True,
+            "can_transcribe_local_whisper": True,
+            "can_record_system_audio": True,
+            "can_export_pdf": True,
+            "can_export_html": True,
+            "can_open_output_folder": True,
+            "supports_watchlist": True,
+            "supports_share_intent": False,
+        }
+
     def get_bootstrap(self) -> dict[str, Any]:
         try:
             version = updater.local_version()
@@ -824,6 +850,7 @@ class UiBridge:
             vault_status = "ok"
         return self._ok({
             "version": self.VERSION,
+            "platform_capabilities": self._platform_capabilities(),
             "vault_status": vault_status,
             "vault_warning": secret_vault.last_load_warning(),
             "ytdlp_version": version,

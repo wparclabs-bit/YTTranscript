@@ -460,7 +460,11 @@ export function TranscriptionSection({
                           setSttTestResult(null);
                           setArmedDeleteId(null);
                         }}
-                        options={STT_PROVIDERS.map((provider) => ({
+                        options={STT_PROVIDERS.filter(
+                          (provider) =>
+                            provider.id !== "whisper_local" ||
+                            bridge.capabilities.can_transcribe_local_whisper,
+                        ).map((provider) => ({
                           value: provider.id,
                           label:
                             provider.id === "whisper_local"

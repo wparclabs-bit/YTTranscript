@@ -1,4 +1,9 @@
 import { MockBridge } from "./mockBridge";
+import {
+  DESKTOP_CAPABILITIES,
+  normalizeCapabilities,
+} from "./platformCapabilities";
+import type { PlatformCapabilities } from "./types";
 import type {
   AudioDevicesResponse,
   AudioTestPayload,
@@ -23,6 +28,11 @@ import type {
 
 class RealBridge implements Bridge {
   readonly mode = "real" as const;
+  private _capabilities: PlatformCapabilities = { ...DESKTOP_CAPABILITIES };
+
+  get capabilities(): PlatformCapabilities {
+    return this._capabilities;
+  }
   private listeners = new Set<(event: YtEvent) => void>();
 
   constructor() {
@@ -53,7 +63,16 @@ class RealBridge implements Bridge {
     }
   }
 
-  get_bootstrap() { return this.call("get_bootstrap"); }
+  async get_bootstrap() {
+    const result = await this.call("get_bootstrap");
+    // M1.4: Python mirror is authoritative for the desktop host (e.g.
+    // macOS in M4); adopt it once bootstrap lands. Desktop default
+    // applies until then, so first paint is already regression-free.
+    if (result.ok && result.data?.platform_capabilities) {
+      this._capabilities = normalizeCapabilities(result.data.platform_capabilities);
+    }
+    return result;
+  }
   save_settings(patch: Record<string, unknown>) { return this.call("save_settings", patch); }
   setUiLanguage(lang: UiLanguage) { return this.call("set_ui_language", lang); }
   inspect_urls(text: string) { return this.call("inspect_urls", text); }

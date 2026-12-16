@@ -257,6 +257,7 @@ function LibraryRow({
   onToggleMeta?: (item: LibraryItem) => void;
 }) {
   const { lang, t } = useI18n();
+  const caps = getBridge().capabilities;
   const metaStrings = getMetaSummaryStrings(lang);
   const thumbRef = useRef<HTMLDivElement>(null);
   const requested = useRef(false);
@@ -337,26 +338,30 @@ function LibraryRow({
         </button>
       </div>
       <div className="pointer-events-none absolute right-2 top-2 flex gap-1 rounded-lg bg-surface/90 opacity-0 shadow-sm backdrop-blur transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
-        <button
-          type="button"
-          aria-label={t("rail.exportPdf")}
-          title={t("rail.exportPdf")}
-          disabled={!item.summaries.length}
-          onClick={() => onQuickExport(item, "pdf")}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"
-        >
-          <FileDown className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          aria-label={t("rail.exportHtml")}
-          title={t("rail.exportHtml")}
-          disabled={!item.summaries.length}
-          onClick={() => onQuickExport(item, "html")}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"
-        >
-          <FileText className="h-3.5 w-3.5" />
-        </button>
+        {caps.can_export_pdf ? (
+          <button
+            type="button"
+            aria-label={t("rail.exportPdf")}
+            title={t("rail.exportPdf")}
+            disabled={!item.summaries.length}
+            onClick={() => onQuickExport(item, "pdf")}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"
+          >
+            <FileDown className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
+        {caps.can_export_html ? (
+          <button
+            type="button"
+            aria-label={t("rail.exportHtml")}
+            title={t("rail.exportHtml")}
+            disabled={!item.summaries.length}
+            onClick={() => onQuickExport(item, "html")}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"
+          >
+            <FileText className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
       </div>
     </li>
   );
@@ -474,6 +479,7 @@ export function Rail({
   onUiLanguageChanged,
 }: RailProps) {
   const { lang, t, formatStage, formatError } = useI18n();
+  const caps = getBridge().capabilities;
   const metaStrings = getMetaSummaryStrings(lang);
   const eligibleMetaCount = countEligibleMetaSources(library);
   const metaDisabled = eligibleMetaCount < META_MIN_SELECTION;
@@ -586,14 +592,18 @@ export function Rail({
 
       <nav aria-label={t("rail.workspace")} className="space-y-1 px-2">
         {nav("batch", t("rail.navBatch"), <Download className="h-4 w-4" />, onNewBatch)}
-        {nav("live", t("rail.navLive"), <Radio className="h-4 w-4" />, onLiveRecorder, {
-          recoveryCount: recoverableCount,
-        })}
+        {caps.can_record_system_audio
+          ? nav("live", t("rail.navLive"), <Radio className="h-4 w-4" />, onLiveRecorder, {
+              recoveryCount: recoverableCount,
+            })
+          : null}
         {nav("import", t("rail.navImport"), <FileAudio className="h-4 w-4" />, onImportMedia)}
         {nav("manual", t("rail.navManual"), <Wand2 className="h-4 w-4" />, onManual)}
-        {nav("watchlist", t("rail.navWatchlist"), <Rss className="h-4 w-4" />, onWatchlist, {
-          badge: watchlistNewCount > 0 ? watchlistNewCount : undefined,
-        })}
+        {caps.supports_watchlist
+          ? nav("watchlist", t("rail.navWatchlist"), <Rss className="h-4 w-4" />, onWatchlist, {
+              badge: watchlistNewCount > 0 ? watchlistNewCount : undefined,
+            })
+          : null}
       </nav>
 
       {!collapsed ? (
@@ -818,9 +828,11 @@ export function Rail({
                 <path d="M8 7h8M8 10.5h5" />
               </svg>
             </IconButton>
-            <IconButton label={t("rail.openOutputFolder")} onClick={onOpenOutput}>
-              <FolderOpen className="h-4 w-4" />
-            </IconButton>
+            {caps.can_open_output_folder ? (
+              <IconButton label={t("rail.openOutputFolder")} onClick={onOpenOutput}>
+                <FolderOpen className="h-4 w-4" />
+              </IconButton>
+            ) : null}
             <IconButton label={t("rail.settings")} onClick={onOpenSettings}>
               <Settings className="h-4 w-4" />
             </IconButton>

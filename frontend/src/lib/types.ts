@@ -19,6 +19,26 @@ export type TokenUsage = {
 
 export type AiApiKeyStatus = "configured" | "missing" | "locked_other_pc" | "corrupt";
 
+/** M1.4 (ADR 0014 §2): host runtime identity for capability gating. */
+export type HostPlatform = "windows" | "macos" | "android" | "ios" | "web";
+
+/**
+ * M1.4: serializable cross-platform capability contract. Desktop runtimes
+ * report every desktop flag true; mobile runtimes (M3+) report the
+ * desktop-only surfaces false so views can hide them without forking.
+ */
+export interface PlatformCapabilities {
+  platform: HostPlatform;
+  can_download_media: boolean;
+  can_transcribe_local_whisper: boolean;
+  can_record_system_audio: boolean;
+  can_export_pdf: boolean;
+  can_export_html: boolean;
+  can_open_output_folder: boolean;
+  supports_watchlist: boolean;
+  supports_share_intent: boolean;
+}
+
 /** Non-secret Provider Profile metadata. Keys never appear here (ADR 0009). */
 export type AiProfile = {
   id: string;
@@ -549,6 +569,8 @@ export type Bootstrap = {
   /** M1.2: "ok" | "corrupt" vault health + sanitized recovery warning. */
   vault_status?: string;
   vault_warning?: string;
+  /** M1.4: Python-mirrored platform capabilities (RealBridge adopts these). */
+  platform_capabilities?: PlatformCapabilities;
   ytdlp_version: string;
   ffmpeg_status?: FfmpegStatus;
   stt_key_statuses?: SttKeyStatuses;
@@ -800,6 +822,8 @@ export type MermaidEditorialBatch = {
 };
 
 export type Bridge = {
+  /** M1.4: host platform capabilities (synchronous; safe before bootstrap). */
+  readonly capabilities: PlatformCapabilities;
   subscribe(listener: (event: YtEvent) => void): () => void;
   get_bootstrap(): Promise<Envelope<Bootstrap>>;
   save_settings(patch: Partial<Config>): Promise<Envelope<{ config: Config }>>;

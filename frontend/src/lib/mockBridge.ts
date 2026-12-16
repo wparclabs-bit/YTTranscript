@@ -19,6 +19,7 @@ import {
 } from "./mockData.ts";
 import { stripLeadingYamlFrontmatter } from "./metaSummaryState.ts";
 import { parseTokenUsageFromMarkdown } from "./tokenUsage.ts";
+import { normalizeCapabilities } from "./platformCapabilities.ts";
 import type {
   AiConnectionPayload,
   AiProfile,
@@ -47,6 +48,7 @@ import type {
   MediaJobResult,
   MetaPreflightResult,
   MetaPreflightSource,
+  PlatformCapabilities,
   StartMetaSummaryPayload,
   NotionConnectionPayload,
   NotionConnectionResult,
@@ -245,6 +247,12 @@ function decodeMockPayload(text: string): Record<string, unknown>[] | null {
 
 export class MockBridge implements Bridge {
   readonly mode = "mock" as const;
+  /** M1.4: defaults to desktop; pass mobile caps to simulate M3 gating. */
+  readonly capabilities: PlatformCapabilities;
+
+  constructor(capabilities?: Partial<PlatformCapabilities>) {
+    this.capabilities = normalizeCapabilities(capabilities);
+  }
   private listeners = new Set<(event: YtEvent) => void>();
   private config: Config = clone(DEFAULT_CONFIG);
   private presets: Preset[] = clone(PRESETS);
@@ -441,6 +449,7 @@ export class MockBridge implements Bridge {
     this.recorderStatus.recoverable_sessions = this.recoverableSessions();
     return ok({
       version: "1.14.0",
+      platform_capabilities: clone(this.capabilities),
       ytdlp_version: this.ytdlpVersion,
       ffmpeg_status: clone(this.ffmpegStatus),
       stt_key_statuses: clone(this.sttKeyStatuses),

@@ -359,7 +359,8 @@ export function DocumentStudio({
     bundleRunning ||
     obsidianRunning ||
     notionRunning;
-  const exportMenu = [
+  // M1.4: native PDF/HTML export exists only where the host reports it.
+  const exportMenuAll = [
     {
       key: "pdf",
       label: t("studio.exportPdf"),
@@ -414,6 +415,12 @@ export function DocumentStudio({
         ]
       : []),
   ];
+  const caps = bridge.capabilities;
+  const exportMenu = exportMenuAll.filter(
+    (entry) =>
+      (entry.key !== "pdf" || caps.can_export_pdf) &&
+      (entry.key !== "html" || caps.can_export_html),
+  );
 
   return (
     <div className="flex h-full flex-col">

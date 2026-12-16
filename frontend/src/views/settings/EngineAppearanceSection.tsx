@@ -156,9 +156,11 @@ export function EngineAppearanceSection({
                       </div>
                       <div className="mt-0.5 font-mono text-[13px] text-ink tabular-nums">{ytdlpVersion}</div>
                     </div>
-                    <Button size="sm" busy={busy === "update"} icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={updateEngine}>
-                      {t("settingsGeneral.checkAndUpdate")}
-                    </Button>
+                    {bridge.capabilities.can_download_media ? (
+                      <Button size="sm" busy={busy === "update"} icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={updateEngine}>
+                        {t("settingsGeneral.checkAndUpdate")}
+                      </Button>
+                    ) : null}
                   </div>
                   {updateStatus ? <div className="mt-2 text-[12px] text-muted">{updateStatus}</div> : null}
                 </div>

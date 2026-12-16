@@ -372,10 +372,13 @@ class JobsBridge:
                         "title": parsed.title,
                         "channel": parsed.channel,
                         "date": parsed.date_str,
+                        # M2.3: body size for the zero-round-trip pre-flight
+                        # context estimate in Manual Summarize.
+                        "char_count": len(parsed.body_text or ""),
                     })
                 except Exception:
                     items.append({"path": str(path.resolve()), "title": path.stem,
-                                  "channel": path.parent.name, "date": ""})
+                                  "channel": path.parent.name, "date": "", "char_count": 0})
             return self._ok({"count": len(items), "transcripts": items})
         except Exception as exc:
             return self._err(exc)
@@ -398,6 +401,17 @@ class JobsBridge:
             # Snapshot the AI selection for this job; later Settings changes
             # must not affect the already-running summary.
             ai_selection = self._current_selection(config)
+            # M2.3: with no explicit prompt preset from the caller, honor the
+            # active saved model's paired prompt preset when it still exists
+            # (explicit selections — including manual changes after a
+            # switcher auto-apply — always win; summarizer re-checks too).
+            if not str(preset_id or "").strip():
+                _saved = config_manager.active_saved_model(
+                    config, ai_selection[0], ai_selection[1]
+                )
+                _paired = str((_saved or {}).get("prompt_preset_id") or "").strip()
+                if _paired and prompt_manager.get_preset(_paired):
+                    preset_id = _paired
             preset = prompt_manager.get_preset(preset_id)
             saved_prompt = preset["system_prompt"] if preset else ""
             unsaved = effective_custom_prompt(custom_prompt_text or "", saved_prompt)
@@ -434,6 +448,21 @@ class JobsBridge:
         counts = {"success": 0, "skipped": 0, "failed": 0, "cancelled": 0}
         produced: list[str] = []
         try:
+            # M2.3 stage advisory: name the active saved-preset overrides
+            # (non-secret tuning values) that summarizer will apply.
+            _selection = ai_selection or self._current_selection(config)
+            _saved = config_manager.active_saved_model(config, _selection[0], _selection[1])
+            if _saved:
+                _parts = [
+                    f"{field}={_saved[field]}"
+                    for field in config_manager.SAVED_MODEL_OVERRIDE_FIELDS
+                    if _saved.get(field) is not None
+                ]
+                if _parts:
+                    self._log(
+                        "AI", "summary",
+                        "Saved model preset overrides active: " + ", ".join(_parts) + ".",
+                    )
             results = summarizer.summarize_paths(
                 paths,
                 config,

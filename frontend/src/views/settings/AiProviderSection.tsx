@@ -21,7 +21,7 @@ import {
 import { getBridge } from "../../lib/bridge";
 import { PROVIDER_TEMPLATES } from "../../lib/sharedCatalog";
 import { canShowHtmlExport, canShowPdfExport, modelDiscoveryNotice } from "../../lib/capabilities";
-import type { AiProfile, AiProviderKind, Config, PlatformCapabilities } from "../../lib/types";
+import type { AiProfile, AiProviderKind, AiSavedModel, Config, PlatformCapabilities, Preset } from "../../lib/types";
 import { Badge, Button, IconButton, Select, Toggle, inputClass } from "../../components/ui";
 import { useI18n } from "../../lib/I18nContext";
 import { formatAiKeyPlaceholder } from "../../lib/i18n";
@@ -70,8 +70,16 @@ const NUMBER_KEYS = [
 
 export type AiFlush = (working: Config) => Promise<Config | null>;
 
+type AiSavedPresetEdit = {
+  chunk: string;
+  maxTokens: string;
+  temperature: string;
+  promptPresetId: string;
+};
+
 type AiProviderSectionProps = {
   capabilities?: PlatformCapabilities;
+  presets?: Preset[];
   config: Config;
   draft: Config;
   setDraft: Dispatch<SetStateAction<Config>>;
@@ -83,6 +91,7 @@ type AiProviderSectionProps = {
 
 export function AiProviderSection({
   capabilities: capabilitiesProp,
+  presets = [],
   config,
   draft,
   setDraft,
@@ -106,6 +115,8 @@ export function AiProviderSection({
   const [connection, setConnection] = useState<string | null>(null);
   const [models, setModels] = useState<string[]>([]);
   const [modelFeedback, setModelFeedback] = useState<{ ok: boolean; message: string; soft?: boolean } | null>(null);
+  const [expandedSavedId, setExpandedSavedId] = useState<string | null>(null);
+  const [presetEdits, setPresetEdits] = useState<Record<string, AiSavedPresetEdit>>({});
 
   const profiles = draft.ai_profiles ?? [];
   const selectedProfile =
@@ -118,11 +129,12 @@ export function AiProviderSection({
       label: string;
       pinned: boolean;
       recent: boolean;
+      savedId?: string;
     }> = [];
     const labelFor = (profileId: string, model: string) =>
       `${profiles.find((profile) => profile.id === profileId)?.label ?? profileId} · ${model}`;
     for (const saved of draft.ai_saved_models ?? []) {
-      rows.push({ profile_id: saved.profile_id, model: saved.model, label: saved.label || labelFor(saved.profile_id, saved.model), pinned: true, recent: false });
+      rows.push({ profile_id: saved.profile_id, model: saved.model, label: saved.label || labelFor(saved.profile_id, saved.model), pinned: true, recent: false, savedId: saved.id });
     }
     for (const recent of draft.ai_recent_models ?? []) {
       const existing = rows.find((row) => row.profile_id === recent.profile_id && row.model === recent.model);
@@ -455,6 +467,63 @@ export function AiProviderSection({
       onToast(formatError(result, t("settingsAi.couldNotRemoveRecentModel")));
     }
   };
+
+  // M2.3: inline tuning editor for one pinned saved model. Blank fields map
+  // to null (model/provider defaults); the backend re-clamps every value.
+  const openPresetEditor = (saved: AiSavedModel) => {
+    if (expandedSavedId === saved.id) {
+      setExpandedSavedId(null);
+      return;
+    }
+    setPresetEdits((current) => ({
+      ...current,
+      [saved.id]: {
+        chunk: saved.chunk_char_limit != null ? String(saved.chunk_char_limit) : "",
+        maxTokens: saved.max_tokens != null ? String(saved.max_tokens) : "",
+        temperature: saved.temperature != null ? String(saved.temperature) : "",
+        promptPresetId: saved.prompt_preset_id ?? "",
+      },
+    }));
+    setExpandedSavedId(saved.id);
+  };
+
+  const savePresetOverrides = async (saved: AiSavedModel) => {
+    const edit = presetEdits[saved.id];
+    if (!edit) return;
+    const parseOptional = (raw: string, integer: boolean) => {
+      const text = raw.trim();
+      if (!text) return null;
+      const parsed = integer ? Number.parseInt(text, 10) : Number.parseFloat(text);
+      return Number.isFinite(parsed) ? parsed : Number.NaN;
+    };
+    const chunk = parseOptional(edit.chunk, true);
+    const maxTokens = parseOptional(edit.maxTokens, true);
+    const temperature = parseOptional(edit.temperature, false);
+    if ([chunk, maxTokens, temperature].some((value) => Number.isNaN(value))) {
+      onToast(t("settingsAi.presetOverrideFailed"));
+      return;
+    }
+    setBusy("preset-override");
+    const result = await bridge.update_saved_model_preset(saved.id, {
+      chunk_char_limit: chunk,
+      max_tokens: maxTokens,
+      temperature,
+      prompt_preset_id: edit.promptPresetId.trim() ? edit.promptPresetId : null,
+    });
+    setBusy(null);
+    if (result.ok && result.data) {
+      applyAiConfig(result.data.config);
+      setExpandedSavedId(null);
+      onToast(t("settingsAi.presetOverrideSaved"));
+    } else {
+      onToast(formatError(result, t("settingsAi.presetOverrideFailed")));
+    }
+  };
+
+  const expandedSaved = expandedSavedId
+    ? (draft.ai_saved_models ?? []).find((saved) => saved.id === expandedSavedId) ?? null
+    : null;
+  const expandedEdit = expandedSaved ? presetEdits[expandedSaved.id] : undefined;
 
   // Reconcile the editing selection when an external save removes it.
   const profileIdsKey = profiles.map((profile) => profile.id).join(",");
@@ -832,6 +901,22 @@ export function AiProviderSection({
                                     ) : null}
                                     <span className="max-w-[180px] truncate">{row.label}</span>
                                   </button>
+                                  {row.pinned && row.savedId ? (
+                                    <button
+                                      type="button"
+                                      aria-label={t("settingsAi.presetOverrideEdit", { label: row.label })}
+                                      aria-expanded={expandedSavedId === row.savedId}
+                                      className="border-l border-subtle px-1.5 py-1 text-muted transition-colors hover:text-accent-text"
+                                      onClick={() => {
+                                        const saved = (draft.ai_saved_models ?? []).find(
+                                          (item) => item.id === row.savedId,
+                                        );
+                                        if (saved) openPresetEditor(saved);
+                                      }}
+                                    >
+                                      <Wrench className="h-3 w-3" />
+                                    </button>
+                                  ) : null}
                                   <button
                                     type="button"
                                     aria-label={t("settingsAi.removeModel", { label: row.label })}
@@ -863,6 +948,113 @@ export function AiProviderSection({
                               : t("settingsAi.pinCurrent")}
                           </Button>
                         </div>
+                        {expandedSaved && expandedEdit ? (
+                          <div className="mt-3 rounded-lg border border-subtle bg-input p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="min-w-0 truncate text-[12px] font-medium text-secondary">
+                                {t("settingsAi.presetOverrides")} · {expandedSaved.label}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={t("common.close")}
+                                className="rounded p-1 text-muted hover:text-ink"
+                                onClick={() => setExpandedSavedId(null)}
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                              <label className="block">
+                                <span className="mb-1 block text-[11px] font-medium text-secondary">
+                                  {t("settingsAi.presetOverrideChunk")}
+                                </span>
+                                <input
+                                  className={`${inputClass} font-mono`}
+                                  type="number"
+                                  min={8000}
+                                  max={120000}
+                                  step={1000}
+                                  value={expandedEdit.chunk}
+                                  onChange={(event) =>
+                                    setPresetEdits((current) => ({
+                                      ...current,
+                                      [expandedSaved.id]: { ...expandedEdit, chunk: event.target.value },
+                                    }))
+                                  }
+                                />
+                              </label>
+                              <label className="block">
+                                <span className="mb-1 block text-[11px] font-medium text-secondary">
+                                  {t("settingsAi.presetOverrideMaxTokens")}
+                                </span>
+                                <input
+                                  className={`${inputClass} font-mono`}
+                                  type="number"
+                                  min={256}
+                                  max={65536}
+                                  step={256}
+                                  value={expandedEdit.maxTokens}
+                                  onChange={(event) =>
+                                    setPresetEdits((current) => ({
+                                      ...current,
+                                      [expandedSaved.id]: { ...expandedEdit, maxTokens: event.target.value },
+                                    }))
+                                  }
+                                />
+                              </label>
+                              <label className="block">
+                                <span className="mb-1 block text-[11px] font-medium text-secondary">
+                                  {t("settingsAi.presetOverrideTemperature")}
+                                </span>
+                                <input
+                                  className={`${inputClass} font-mono`}
+                                  type="number"
+                                  min={0}
+                                  max={2}
+                                  step={0.1}
+                                  value={expandedEdit.temperature}
+                                  onChange={(event) =>
+                                    setPresetEdits((current) => ({
+                                      ...current,
+                                      [expandedSaved.id]: { ...expandedEdit, temperature: event.target.value },
+                                    }))
+                                  }
+                                />
+                              </label>
+                              <label className="block">
+                                <span className="mb-1 block text-[11px] font-medium text-secondary">
+                                  {t("settingsAi.presetOverridePrompt")}
+                                </span>
+                                <Select
+                                  aria-label={t("settingsAi.presetOverridePrompt")}
+                                  value={expandedEdit.promptPresetId}
+                                  onChange={(value) =>
+                                    setPresetEdits((current) => ({
+                                      ...current,
+                                      [expandedSaved.id]: { ...expandedEdit, promptPresetId: value },
+                                    }))
+                                  }
+                                  options={[
+                                    { value: "", label: t("settingsAi.presetOverrideNone") },
+                                    ...presets.map((preset) => ({ value: preset.id, label: preset.name })),
+                                  ]}
+                                />
+                              </label>
+                            </div>
+                            <p className="mt-2 text-[11px] text-muted">{t("settingsAi.presetOverrideHint")}</p>
+                            <div className="mt-2">
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                className="whitespace-nowrap"
+                                busy={busy === "preset-override"}
+                                onClick={() => void savePresetOverrides(expandedSaved)}
+                              >
+                                {t("settingsAi.presetOverrideSave")}
+                              </Button>
+                            </div>
+                          </div>
+                        ) : null}
                       </div>
                     </section>
 

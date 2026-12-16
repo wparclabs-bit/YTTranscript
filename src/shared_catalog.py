@@ -116,6 +116,22 @@ def _variants(normalized: str) -> list[str]:
     return seen
 
 
+def safe_chunk_ceiling_chars(capabilities: ModelCapabilities) -> int:
+    """Conservative per-chunk char ceiling for a resolved model (M2.3).
+
+    Leaves room for the system prompt (2000 tokens) and the full output
+    reservation inside the context window, at ~3 chars/token. Raw value is
+    floored at 0 here; callers clamp into their hard ``[MIN, MAX]`` band so
+    tiny/unknown catalog values can never break chunking.
+    """
+    usable_tokens = (
+        int(capabilities.context_window_tokens or 0)
+        - int(capabilities.max_output_tokens or 0)
+        - 2000
+    )
+    return max(0, usable_tokens * 3)
+
+
 def resolve_model_capabilities(
     model_id: str, provider_kind: Optional[str] = None
 ) -> ModelCapabilities:

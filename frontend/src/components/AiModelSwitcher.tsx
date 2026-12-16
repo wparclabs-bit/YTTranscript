@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import { Bot, ChevronDown, Pin, Settings2 } from "lucide-react";
 import { getBridge } from "../lib/bridge";
+import { formatContextWindow } from "../lib/contextBudget";
 import { useI18n } from "../lib/I18nContext";
+import { resolveModelCapabilities } from "../lib/sharedCatalog";
 import type { Config } from "../lib/types";
 import { Badge } from "./ui";
 
@@ -10,14 +12,34 @@ type AiModelSwitcherProps = {
   onConfigChanged: (config: Config) => void;
   onOpenSettings: () => void;
   onToast?: (message: string) => void;
+  /** M2.3: apply a saved model's paired prompt preset after switching. */
+  onPromptPresetSelected?: (presetId: string) => void;
 };
+
+function savedHasOverrides(
+  saved: Config["ai_saved_models"][number] | undefined,
+): boolean {
+  return Boolean(
+    saved &&
+      (saved.chunk_char_limit != null ||
+        saved.max_tokens != null ||
+        saved.temperature != null ||
+        saved.prompt_preset_id),
+  );
+}
+
+function contextLabelFor(model: string, providerKind?: string): string | null {
+  if (!model.trim()) return null;
+  const caps = resolveModelCapabilities(model, providerKind);
+  return caps.matched ? formatContextWindow(caps.contextWindowTokens) : null;
+}
 
 /**
  * Compact one-click switcher for Saved / Recent Models and Provider
  * Profiles. Placed beside the Prompt Preset selector in NewBatch and
  * ManualSummarize; secrets are never shown here (status badge only).
  */
-export function AiModelSwitcher({ config, onConfigChanged, onOpenSettings, onToast }: AiModelSwitcherProps) {
+export function AiModelSwitcher({ config, onConfigChanged, onOpenSettings, onToast, onPromptPresetSelected }: AiModelSwitcherProps) {
   const bridge = getBridge();
   const { t, formatError } = useI18n();
   const [open, setOpen] = useState(false);
@@ -30,13 +52,20 @@ export function AiModelSwitcher({ config, onConfigChanged, onOpenSettings, onToa
   const modelWarning = !activeModel;
   const keyWarning =
     activeProfile?.requires_key && activeProfile.api_key_status !== "configured";
+  const activeContextLabel = contextLabelFor(activeModel, activeProfile?.kind);
+  const activeSaved = (config.ai_saved_models ?? []).find(
+    (saved) => saved.profile_id === activeProfile?.id && saved.model === activeModel,
+  );
 
   const profileLabel = (profileId: string) =>
     profiles.find((profile) => profile.id === profileId)?.label ?? profileId;
 
   const rows = useMemo(() => {
     const seen = new Set<string>();
-    const built: Array<{ profile_id: string; model: string; label: string; pinned: boolean; recent: boolean }> = [];
+    const built: Array<{
+      profile_id: string; model: string; label: string; pinned: boolean; recent: boolean;
+      hasOverrides: boolean; contextLabel: string | null;
+    }> = [];
     const push = (profile_id: string, model: string, pinned: boolean, recent: boolean) => {
       const key = `${profile_id}::${model}`;
       const existing = built.find((row) => `${row.profile_id}::${row.model}` === key);
@@ -47,7 +76,19 @@ export function AiModelSwitcher({ config, onConfigChanged, onOpenSettings, onToa
       }
       if (seen.has(key)) return;
       seen.add(key);
-      built.push({ profile_id, model, label: `${profileLabel(profile_id)} · ${model}`, pinned, recent });
+      const saved = (config.ai_saved_models ?? []).find(
+        (item) => item.profile_id === profile_id && item.model === model,
+      );
+      built.push({
+        profile_id, model,
+        label: `${profileLabel(profile_id)} · ${model}`,
+        pinned, recent,
+        hasOverrides: savedHasOverrides(saved),
+        contextLabel: contextLabelFor(
+          model,
+          profiles.find((profile) => profile.id === profile_id)?.kind,
+        ),
+      });
     };
     for (const saved of config.ai_saved_models ?? []) push(saved.profile_id, saved.model, true, false);
     for (const recent of config.ai_recent_models ?? []) push(recent.profile_id, recent.model, false, true);
@@ -60,12 +101,19 @@ export function AiModelSwitcher({ config, onConfigChanged, onOpenSettings, onToa
   }, [config.ai_saved_models, config.ai_recent_models, profiles]);
 
   const activate = async (profileId: string, model: string) => {
+    // M2.3: capture the paired prompt preset before switching; applied on
+    // success below (the parent still owns the prompt, so the user can
+    // change it manually afterward).
+    const pairedPresetId = (config.ai_saved_models ?? []).find(
+      (saved) => saved.profile_id === profileId && saved.model === model,
+    )?.prompt_preset_id;
     setBusy(true);
     const result = await bridge.set_active_ai_selection(profileId, model);
     setBusy(false);
     if (result.ok && result.data) {
       onConfigChanged(result.data.config);
       setOpen(false);
+      if (pairedPresetId) onPromptPresetSelected?.(pairedPresetId);
     } else {
       onToast?.(formatError(result, t("aiSwitcher.switchFailed")));
     }
@@ -106,6 +154,17 @@ export function AiModelSwitcher({ config, onConfigChanged, onOpenSettings, onToa
                 : t("aiSwitcher.noKeyBadge")}
           </Badge>
         ) : null}
+        {activeContextLabel ? (
+          <span
+            aria-label={t("aiSwitcher.contextWindow", { context: activeContextLabel })}
+            title={t("aiSwitcher.contextWindow", { context: activeContextLabel })}
+          >
+            <Badge>{activeContextLabel}</Badge>
+          </span>
+        ) : null}
+        {savedHasOverrides(activeSaved) ? (
+          <Badge tone="accent">{t("aiSwitcher.customTuning")}</Badge>
+        ) : null}
         <ChevronDown className={`h-4 w-4 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
@@ -128,6 +187,8 @@ export function AiModelSwitcher({ config, onConfigChanged, onOpenSettings, onToa
                 >
                   {row.pinned ? <Pin className="h-3.5 w-3.5 shrink-0 text-accent-text" /> : null}
                   <span className="min-w-0 flex-1 truncate">{row.label}</span>
+                  {row.contextLabel ? <Badge>{row.contextLabel}</Badge> : null}
+                  {row.hasOverrides ? <Badge tone="accent">{t("aiSwitcher.customTuning")}</Badge> : null}
                   {row.pinned ? <Badge tone="accent">{t("aiSwitcher.pinned")}</Badge> : null}
                   {!row.pinned && row.recent ? <Badge>{t("aiSwitcher.recent")}</Badge> : null}
                   {isActive ? <Badge tone="success">{t("aiSwitcher.active")}</Badge> : null}

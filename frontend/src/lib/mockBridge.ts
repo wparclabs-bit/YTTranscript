@@ -23,6 +23,7 @@ import { normalizeCapabilities } from "./platformCapabilities.ts";
 import type {
   AiConnectionPayload,
   AiProfile,
+  AiSavedModelPresetUpdates,
   AppUpdateResult,
   AudioDevicesResponse,
   AudioTestPayload,
@@ -108,6 +109,39 @@ function err<T = never>(message: string): Envelope<T> {
 
 function errWithCode(message: string, code: string): Envelope<never> {
   return { ok: false, error: message, error_code: code };
+}
+
+/** M2.3: mirror the backend saved-preset sanitizer for the mock runtime. */
+function sanitizeSavedPresetUpdates(
+  updates: AiSavedModelPresetUpdates,
+): AiSavedModelPresetUpdates {
+  const clean: AiSavedModelPresetUpdates = {};
+  if ("chunk_char_limit" in updates) {
+    const value = updates.chunk_char_limit;
+    clean.chunk_char_limit =
+      typeof value === "number" && Number.isFinite(value)
+        ? Math.min(120000, Math.max(8000, Math.round(value)))
+        : null;
+  }
+  if ("max_tokens" in updates) {
+    const value = updates.max_tokens;
+    clean.max_tokens =
+      typeof value === "number" && Number.isFinite(value)
+        ? Math.min(65536, Math.max(256, Math.round(value)))
+        : null;
+  }
+  if ("temperature" in updates) {
+    const value = updates.temperature;
+    clean.temperature =
+      typeof value === "number" && Number.isFinite(value)
+        ? Math.min(2, Math.max(0, value))
+        : null;
+  }
+  if ("prompt_preset_id" in updates) {
+    const value = (updates.prompt_preset_id ?? "").trim().toLowerCase();
+    clean.prompt_preset_id = /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value) ? value : null;
+  }
+  return clean;
 }
 
 const MOCK_META_FILE_TAGS: Record<string, string> = {
@@ -638,7 +672,10 @@ export class MockBridge implements Bridge {
     const selected = paths.length
       ? all.filter((item) => wanted.has(item.path) || paths.some((path) => item.path.startsWith(path)))
       : all;
-    const transcripts = selected.length ? selected : all;
+    const transcripts = (selected.length ? selected : all).map((item) => ({
+      ...item,
+      char_count: this.documents[item.path]?.length ?? item.char_count ?? 0,
+    }));
     return ok({ count: transcripts.length, transcripts });
   }
 
@@ -1642,6 +1679,31 @@ export class MockBridge implements Bridge {
       ];
     }
     return ok({ saved: !exists, saved_models: clone(this.config.ai_saved_models), config: clone(this.config) });
+  }
+
+  async update_saved_model_preset(
+    savedId: string,
+    updates: AiSavedModelPresetUpdates,
+  ): Promise<Envelope<{ saved_model: Config["ai_saved_models"][number] | null; saved_models: Config["ai_saved_models"]; config: Config }>> {
+    await delay(40);
+    const entry = this.config.ai_saved_models.find(
+      (m) => m.id === savedId || `${m.profile_id}::${m.model}` === savedId,
+    );
+    if (!entry) return errWithCode(`Unknown saved model preset: ${savedId}`, "NOT_FOUND");
+    const clean = sanitizeSavedPresetUpdates(updates ?? {});
+    for (const field of Object.keys(clean) as Array<keyof AiSavedModelPresetUpdates>) {
+      const value = clean[field];
+      if (value == null) {
+        delete entry[field];
+      } else {
+        entry[field] = value as never;
+      }
+    }
+    return ok({
+      saved_model: clone(entry),
+      saved_models: clone(this.config.ai_saved_models),
+      config: clone(this.config),
+    });
   }
 
   async remove_recent_model(

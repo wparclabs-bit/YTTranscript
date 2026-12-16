@@ -2,7 +2,8 @@
 
 PyWebView exposes public methods found directly on the js_api object, so
 the split into src/bridge/* mixins must preserve the exact public method
-set (100 methods), with no duplicates across the MRO.
+set (101 methods after M2.3 added ``update_saved_model_preset``), with no
+duplicates across the MRO.
 """
 
 from __future__ import annotations
@@ -45,7 +46,7 @@ EXPECTED_PUBLIC_METHODS = [
     'start_summary_batch', 'stop_audio_test', 'stop_recording', 'sync_watchlist',
     'test_ai_connection', 'test_notion_connection', 'test_stt_connection',
     'toggle_pause_download', 'toggle_saved_model', 'transcribe_recording_session',
-    'update_watch_item', 'update_ytdlp', 'upsert_ai_profile',
+    'update_saved_model_preset', 'update_watch_item', 'update_ytdlp', 'upsert_ai_profile',
 ]
 
 
@@ -58,7 +59,7 @@ def public_methods(cls) -> list[str]:
 
 class UiBridgeSurfaceTests(unittest.TestCase):
     def test_public_method_surface_parity(self):
-        self.assertEqual(len(EXPECTED_PUBLIC_METHODS), 100)
+        self.assertEqual(len(EXPECTED_PUBLIC_METHODS), 101)
         self.assertEqual(public_methods(ui_bridge.UiBridge), EXPECTED_PUBLIC_METHODS)
 
     def test_no_duplicate_method_definitions_across_mro(self):

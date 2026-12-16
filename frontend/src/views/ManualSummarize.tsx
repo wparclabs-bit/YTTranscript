@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { FilePlus2, FolderOpen, Sparkles, Trash2, X } from "lucide-react";
 import { getBridge } from "../lib/bridge";
+import {
+  estimateContextBudget,
+  formatContextWindow,
+  resolveEffectiveChunkLimit,
+} from "../lib/contextBudget";
 import { useI18n } from "../lib/I18nContext";
 import type { Config, Preset, TranscriptItem } from "../lib/types";
 import { AiModelSwitcher } from "../components/AiModelSwitcher";
@@ -37,6 +42,31 @@ export function ManualSummarize({
   const [busy, setBusy] = useState<string | null>(null);
 
   const preset = presets.find((item) => item.id === presetId) ?? presets[0];
+
+  // M2.3 pre-flight: pure estimate from the discovered transcript sizes and
+  // the active saved model's tuning — advisory only, never blocks Generate.
+  const activeProfile =
+    config.ai_profiles.find((profile) => profile.id === config.ai_active_profile_id) ??
+    config.ai_profiles[0];
+  const activeModel = (config.ai_active_model || activeProfile?.default_model || "").trim();
+  const activeSaved = (config.ai_saved_models ?? []).find(
+    (saved) => saved.profile_id === activeProfile?.id && saved.model === activeModel,
+  );
+  const totalChars = transcripts.reduce((sum, item) => sum + (item.char_count ?? 0), 0);
+  const contextBudget =
+    totalChars > 0 && activeModel
+      ? estimateContextBudget(
+          totalChars,
+          activeModel,
+          activeProfile?.kind,
+          resolveEffectiveChunkLimit(
+            activeModel,
+            activeProfile?.kind,
+            config.ai_chunk_char_limit,
+            activeSaved?.chunk_char_limit ?? null,
+          ),
+        )
+      : null;
 
   useEffect(() => {
     if (!preset) return;
@@ -231,6 +261,9 @@ export function ManualSummarize({
                 onConfigChanged={onConfigChanged}
                 onOpenSettings={onOpenAiSettings}
                 onToast={onToast}
+                onPromptPresetSelected={(id) => {
+                  if (presets.some((item) => item.id === id)) setPresetId(id);
+                }}
               />
               <Toggle
                 checked={overwrite}
@@ -245,6 +278,18 @@ export function ManualSummarize({
                 hint={t("batch.alsoExportPdfHint")}
               />
             </div>
+            {contextBudget && contextBudget.severity !== "ok" ? (
+              <div
+                role="status"
+                className="mt-3 rounded-lg border border-subtle bg-input px-3 py-2 text-[12px] leading-relaxed text-muted"
+              >
+                {t(contextBudget.severity === "tight" ? "manual.contextTight" : "manual.contextChunked", {
+                  chunks: contextBudget.estimated_chunks,
+                  limit: contextBudget.effective_chunk_limit,
+                  context: formatContextWindow(contextBudget.context_window_tokens),
+                })}
+              </div>
+            ) : null}
             <div className="mt-4 rounded-lg border border-subtle bg-input px-3 py-2 text-[12px] leading-relaxed text-muted">
               {t("manual.languageNote")}
             </div>

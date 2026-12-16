@@ -192,6 +192,12 @@ class RealBridge implements Bridge {
   toggle_saved_model(profileId: string, model: string, label: string | null = null) {
     return this.call("toggle_saved_model", profileId, model, label);
   }
+  update_saved_model_preset(
+    savedId: string,
+    updates: import("./types").AiSavedModelPresetUpdates,
+  ) {
+    return this.call("update_saved_model_preset", savedId, updates);
+  }
   remove_recent_model(profileId: string, model: string) {
     return this.call("remove_recent_model", profileId, model);
   }

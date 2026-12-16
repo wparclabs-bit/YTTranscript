@@ -27,6 +27,17 @@ AI_PRESET_IDS = ("exhaustive", "brief", "study", "sop", "meeting_mom", "flowchar
 AI_CHUNK_MIN = 8000
 AI_CHUNK_MAX = 120000
 
+# M2.3 rich ai_saved_models overrides (all optional; ``None`` = provider
+# default). Bounds mirror the frontend editor + sanitizer below.
+AI_SAVED_MAX_TOKENS_MIN = 256
+AI_SAVED_MAX_TOKENS_MAX = 65536
+AI_SAVED_TEMPERATURE_MIN = 0.0
+AI_SAVED_TEMPERATURE_MAX = 2.0
+SAVED_MODEL_OVERRIDE_FIELDS = (
+    "chunk_char_limit", "max_tokens", "temperature", "prompt_preset_id",
+)
+_PROMPT_PRESET_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
 CONFIG_SCHEMA_VERSION = 2
 # M1.3 (ADR 0014 §4): kinds + quick-add templates come from the shared
 # catalog (shared/providers.json) — single source of truth for Python and
@@ -277,6 +288,112 @@ def remove_recent_model(config: dict[str, Any], profile_id: Any, model: Any) -> 
                     and item.get("profile_id") == profile_id and item.get("model") == model)
         ]
     return config
+
+
+def _sanitize_saved_override(field: str, value: Any) -> Any:
+    """Clamp/validate one rich saved-model override; ``None`` when unset/invalid."""
+    if value is None or isinstance(value, bool):
+        return None
+    if field == "chunk_char_limit":
+        try:
+            parsed = int(value)  # type: ignore[arg-type]
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return max(AI_CHUNK_MIN, min(AI_CHUNK_MAX, parsed))
+    if field == "max_tokens":
+        try:
+            parsed = int(value)  # type: ignore[arg-type]
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return max(AI_SAVED_MAX_TOKENS_MIN, min(AI_SAVED_MAX_TOKENS_MAX, parsed))
+    if field == "temperature":
+        try:
+            parsed = float(value)  # type: ignore[arg-type]
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if parsed != parsed:  # NaN
+            return None
+        return max(AI_SAVED_TEMPERATURE_MIN, min(AI_SAVED_TEMPERATURE_MAX, parsed))
+    if field == "prompt_preset_id":
+        text = str(value or "").strip().lower()
+        return text if _PROMPT_PRESET_ID_RE.match(text) else None
+    return None
+
+
+def normalize_saved_model_overrides(item: Any) -> dict[str, Any]:
+    """Sanitized non-``None`` override fields from a saved-model entry.
+
+    Legacy entries (no override keys) yield ``{}`` so their persisted shape
+    is byte-identical to pre-M2.3 files.
+    """
+    if not isinstance(item, dict):
+        return {}
+    overrides: dict[str, Any] = {}
+    for field in SAVED_MODEL_OVERRIDE_FIELDS:
+        if field not in item:
+            continue
+        sanitized = _sanitize_saved_override(field, item.get(field))
+        if sanitized is not None:
+            overrides[field] = sanitized
+    return overrides
+
+
+def update_saved_model_preset(
+    config: dict[str, Any], saved_id: Any, updates: Any
+) -> dict[str, Any] | None:
+    """Apply allowlisted override updates to one saved model; copy or ``None``.
+
+    Only :data:`SAVED_MODEL_OVERRIDE_FIELDS` are honored — credential-shaped
+    keys (``api_key`` etc.) are ignored, so overrides can never smuggle a
+    secret into ``config.json``. A field present with ``None``/invalid value
+    clears that override; absent fields are left unchanged.
+    """
+    if not isinstance(config, dict) or not isinstance(updates, dict):
+        return None
+    wanted = str(saved_id or "").strip()
+    if not wanted:
+        return None
+    for entry in config.get("ai_saved_models") or []:
+        if not isinstance(entry, dict):
+            continue
+        pid = str(entry.get("profile_id") or "")
+        model = str(entry.get("model") or "")
+        if wanted not in (str(entry.get("id") or ""), f"{pid}::{model}"):
+            continue
+        for field in SAVED_MODEL_OVERRIDE_FIELDS:
+            if field not in updates:
+                continue
+            sanitized = _sanitize_saved_override(field, updates.get(field))
+            if sanitized is None:
+                entry.pop(field, None)
+            else:
+                entry[field] = sanitized
+        return dict(entry)
+    return None
+
+
+def active_saved_model(
+    config: Any, profile_id: Any = None, model: Any = None
+) -> dict[str, Any] | None:
+    """Saved-model entry for the active (or given) profile/model, if pinned."""
+    if not isinstance(config, dict):
+        return None
+    pid = str(
+        profile_id if profile_id is not None else config.get("ai_active_profile_id") or ""
+    ).strip()
+    wanted_model = str(
+        model if model is not None else config.get("ai_active_model") or ""
+    ).strip()
+    if not pid or not wanted_model:
+        return None
+    for entry in config.get("ai_saved_models") or []:
+        if (
+            isinstance(entry, dict)
+            and str(entry.get("profile_id") or "") == pid
+            and str(entry.get("model") or "") == wanted_model
+        ):
+            return dict(entry)
+    return None
 
 
 def toggle_saved_model(
@@ -605,13 +722,17 @@ def normalize_config(raw: Any) -> tuple[dict[str, Any], list[str]]:
         if pid not in profile_ids or not model or key in seen_saved:
             continue
         seen_saved.add(key)
-        saved_models.append({
+        saved_entry = {
             "id": str(item.get("id") or f"{pid}::{model}").strip() or f"{pid}::{model}",
             "profile_id": pid,
             "model": model,
             "label": str(item.get("label") or f"{pid} · {model}").strip() or f"{pid} · {model}",
             "pinned_at": str(item.get("pinned_at") or "").strip(),
-        })
+        }
+        # M2.3: optional rich overrides (chunk/max_tokens/temperature/prompt
+        # preset). Absent/invalid -> omitted, so legacy files load unchanged.
+        saved_entry.update(normalize_saved_model_overrides(item))
+        saved_models.append(saved_entry)
     config["ai_saved_models"] = saved_models
 
     recent_models: list[dict[str, Any]] = []

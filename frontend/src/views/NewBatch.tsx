@@ -142,6 +142,9 @@ export function NewBatch({
               config={config}
               onConfigChanged={onConfigChanged}
               onOpenSettings={onOpenAiSettings}
+              onPromptPresetSelected={(id) => {
+                if (presets.some((preset) => preset.id === id)) onPreset(id);
+              }}
             />
             <Toggle
               checked={exportPdf}

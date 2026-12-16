@@ -18,6 +18,7 @@ import requests
 import ai_providers
 import flowchart_render
 import secret_vault
+import shared_catalog
 import diagram_skills
 from ai_providers import (
     ConnectionTestResult,
@@ -27,7 +28,15 @@ from ai_providers import (
     ResolvedProviderConfig,
     TokenUsage,
 )
-from config_manager import AI_CHUNK_MAX, AI_CHUNK_MIN, atomic_write_text, normalize_config, resolve_output_dir
+from config_manager import (
+    DEFAULT_CONFIG,
+    AI_CHUNK_MAX,
+    AI_CHUNK_MIN,
+    active_saved_model,
+    atomic_write_text,
+    normalize_config,
+    resolve_output_dir,
+)
 from exporters import (
     build_summary_path,
     discover_transcripts,
@@ -54,6 +63,9 @@ from secret_safety import sanitize as _scrub
 # Used when the caller supplies an unnormalized config or a custom limit.
 CHUNK_FLOOR = AI_CHUNK_MIN
 CHUNK_CEIL = AI_CHUNK_MAX
+# M2.3: the untouched configured default. At this value the model-aware
+# resolver may adopt the catalog's recommended chunk size (rule 2 below).
+DEFAULT_CHUNK_LIMIT = int(DEFAULT_CONFIG["ai_chunk_char_limit"])
 
 TARGET_INDONESIAN = "Indonesian"
 TARGET_ENGLISH = "English"
@@ -653,6 +665,8 @@ def _chat_with_language_retry(
     language: str,
     cancel_event: Any = None,
     log_cb: Callable[[str], None] | None = None,
+    max_tokens: Optional[int] = None,
+    temperature: float | None = None,
 ) -> str:
     """One bounded retry when a response is predominantly CJK; never loops."""
     content = _chat_completion(
@@ -662,6 +676,8 @@ def _chat_with_language_retry(
         system_prompt,
         _user_prompt(user_text, language),
         cancel_event=cancel_event,
+        max_tokens=max_tokens,
+        temperature=temperature,
     )
     if not _looks_cjk(content):
         return content
@@ -678,6 +694,8 @@ def _chat_with_language_retry(
         system_prompt,
         corrected,
         cancel_event=cancel_event,
+        max_tokens=max_tokens,
+        temperature=temperature,
     )
     if _looks_cjk(retried):
         _emit(
@@ -745,6 +763,8 @@ def _chat_flowchart_with_retry(
     language: str,
     cancel_event: Any = None,
     log_cb: Callable[[str], None] | None = None,
+    max_tokens: Optional[int] = None,
+    temperature: float | None = None,
 ) -> str:
     """Ask for Flowchart JSON v1 with exactly one targeted retry.
 
@@ -761,6 +781,8 @@ def _chat_flowchart_with_retry(
         system_prompt,
         _user_prompt(user_text, language),
         cancel_event=cancel_event,
+        max_tokens=max_tokens,
+        temperature=temperature,
     )
     diagrams, error = _validated_flowcharts(content)
     correction = ""
@@ -788,6 +810,8 @@ def _chat_flowchart_with_retry(
         system_prompt,
         _flowchart_correction_prompt(user_text, language, correction),
         cancel_event=cancel_event,
+        max_tokens=max_tokens,
+        temperature=temperature,
     )
     diagrams, error = _validated_flowcharts(retried)
     if diagrams is None:
@@ -933,9 +957,121 @@ def _resolve_preset(config: dict[str, Any], preset_key: str | None) -> dict[str,
     return next((item for item in presets if item["id"] == wanted), presets[0])
 
 
-def _effective_limit(config: dict[str, Any]) -> int:
+def _resolve_preset_for_job(
+    config: dict[str, Any],
+    preset_key: str | None,
+    saved_model: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    """Prompt-preset resolution with the M2.3 saved-model pairing fallback.
+
+    An explicit ``preset_key`` always wins (the user may change the prompt
+    manually after the switcher auto-applies a pairing). With no explicit
+    key, a valid ``prompt_preset_id`` on the active saved model is honored;
+    a deleted/unknown paired id falls back to the selected preset.
+    """
+    if preset_key:
+        return _resolve_preset(config, preset_key)
+    paired = str((saved_model or {}).get("prompt_preset_id") or "").strip().lower()
+    if paired:
+        hit = next((item for item in load_presets() if item["id"] == paired), None)
+        if hit is not None:
+            return hit
+    return _resolve_preset(config, None)
+
+
+def _clamp_chunk_limit(value: Any, fallback: int = DEFAULT_CHUNK_LIMIT) -> int:
+    if isinstance(value, bool):
+        return fallback
+    try:
+        parsed = int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        return fallback
+    return max(CHUNK_FLOOR, min(CHUNK_CEIL, parsed))
+
+
+def _coerce_preset_chunk_override(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def resolve_effective_chunk_limit(
+    model_id: Any,
+    provider_kind: Any,
+    configured_limit: Any,
+    preset_chunk_override: Any = None,
+) -> int:
+    """Deterministic model-aware chunk limit (M2.3, ADR 0014 §6).
+
+    Precedence: (1) explicit saved-preset ``chunk_char_limit`` — clamped to
+    ``[AI_CHUNK_MIN, AI_CHUNK_MAX]`` and capped at the model's safe ceiling;
+    (2) at the untouched configured default (30000), the catalog's
+    ``recommended_chunk_chars`` — clamped and ceiling-capped; (3) any custom
+    configured limit — clamped and ceiling-capped. The safe ceiling is
+    ``(context_window_tokens - max_output_tokens - 2000) * 3`` chars, itself
+    clamped into the hard band so tiny/unknown models floor at the minimum.
+    """
+    try:
+        caps = shared_catalog.resolve_model_capabilities(
+            str(model_id or ""), str(provider_kind or "") or None
+        )
+    except Exception:
+        caps = None
+    ceiling = (
+        _clamp_chunk_limit(shared_catalog.safe_chunk_ceiling_chars(caps))
+        if caps is not None
+        else CHUNK_CEIL
+    )
+    override = _coerce_preset_chunk_override(preset_chunk_override)
+    if override is not None:
+        return min(_clamp_chunk_limit(override), ceiling)
+    configured = _clamp_chunk_limit(configured_limit)
+    if configured == DEFAULT_CHUNK_LIMIT and caps is not None and caps.recommended_chunk_chars:
+        return min(_clamp_chunk_limit(caps.recommended_chunk_chars), ceiling)
+    return min(configured, ceiling)
+
+
+_SAVED_OVERRIDE_UNSET = object()
+
+
+def _effective_limit(
+    config: dict[str, Any],
+    model_id: Any = None,
+    provider_kind: Any = None,
+    preset_chunk_override: Any = _SAVED_OVERRIDE_UNSET,
+) -> int:
     normalized, _ = normalize_config(config)
-    return max(CHUNK_FLOOR, min(CHUNK_CEIL, int(normalized["ai_chunk_char_limit"])))
+    model = (
+        str(model_id)
+        if model_id is not None
+        else str(normalized.get("ai_active_model") or "")
+    )
+    active_profile = next(
+        (
+            profile
+            for profile in normalized.get("ai_profiles") or []
+            if profile.get("id") == normalized.get("ai_active_profile_id")
+        ),
+        None,
+    )
+    kind = provider_kind
+    if kind is None and active_profile is not None:
+        kind = active_profile.get("kind")
+    if preset_chunk_override is _SAVED_OVERRIDE_UNSET:
+        saved = active_saved_model(
+            normalized,
+            str(normalized.get("ai_active_profile_id") or ""),
+            model,
+        )
+        override = saved.get("chunk_char_limit") if saved else None
+    else:
+        override = preset_chunk_override
+    return resolve_effective_chunk_limit(
+        model, kind, normalized["ai_chunk_char_limit"], preset_chunk_override=override
+    )
 
 
 def _emit(callback: Callable[[str], None] | None, message: str, api_key: Any = "") -> None:
@@ -1071,8 +1207,14 @@ def summarize_file(
     model = normalized["ai_active_model"]
     limit = _effective_limit(normalized)
     should_overwrite = normalized["ai_overwrite_existing"] if overwrite is None else bool(overwrite)
+    # M2.3: rich overrides of the saved model matching the active selection
+    # (snapshotted with ``normalized`` for this job; refreshed against the
+    # resolved provider below). ``None`` means provider defaults throughout.
+    saved_model = active_saved_model(normalized)
+    saved_temperature: float | None = None
+    saved_max_tokens: int | None = None
 
-    preset = _resolve_preset(normalized, preset_key)
+    preset = _resolve_preset_for_job(normalized, preset_key, saved_model)
     preset_key_used = preset["id"]
     preset_tag = preset["file_tag"]
     flowchart_mode = is_flowchart_preset(preset)
@@ -1132,6 +1274,33 @@ def summarize_file(
     api_key = resolved.api_key
     model = resolved.model
     endpoint: Any = resolved
+    # M2.3: refresh saved overrides against the resolved snapshot, then size
+    # chunks for this concrete model (preset override > catalog recommended
+    # at the untouched default > custom configured limit; always capped).
+    resolved_saved = active_saved_model(normalized, resolved.profile_id, resolved.model)
+    if resolved_saved is not None:
+        saved_model = resolved_saved
+    if saved_model is not None:
+        raw_temperature = saved_model.get("temperature")
+        if isinstance(raw_temperature, (int, float)) and not isinstance(raw_temperature, bool):
+            saved_temperature = float(raw_temperature)
+        raw_max_tokens = saved_model.get("max_tokens")
+        if isinstance(raw_max_tokens, int) and not isinstance(raw_max_tokens, bool):
+            saved_max_tokens = raw_max_tokens
+    configured_limit = _clamp_chunk_limit(normalized["ai_chunk_char_limit"])
+    limit = resolve_effective_chunk_limit(
+        resolved.model,
+        resolved.kind,
+        configured_limit,
+        preset_chunk_override=(saved_model or {}).get("chunk_char_limit"),
+    )
+    if limit != configured_limit:
+        _emit(
+            log_cb,
+            f"[AI] Model-aware chunking for {resolved.model}: "
+            f"chunk limit {configured_limit} -> {limit} chars.",
+            api_key,
+        )
     # Actual usage of every provider call in this job (map, reduce, retries and
     # the visual planner all go through ai_providers.chat_completion).
     usage_acc = ai_providers.UsageAccumulator(provider=resolved.kind, model=model)
@@ -1147,6 +1316,8 @@ def summarize_file(
                     language=parsed.language,
                     cancel_event=cancel_event,
                     log_cb=log_cb,
+                    max_tokens=saved_max_tokens,
+                    temperature=saved_temperature,
                 )
             else:
                 _emit(progress_cb, "Summarizing (single pass)...", api_key)
@@ -1169,10 +1340,18 @@ def summarize_file(
                     language=parsed.language,
                     cancel_event=cancel_event,
                     log_cb=log_cb,
+                    max_tokens=saved_max_tokens,
+                    temperature=saved_temperature,
                 )
             chunks_used = 1
         else:
             chunks = chunk_text(parsed.body_text, limit)
+            _emit(
+                log_cb,
+                f"[AI] Map-reduce summarization: splitting transcript into "
+                f"{len(chunks)} chunk(s) of up to {limit} chars.",
+                api_key,
+            )
             map_summaries: list[str] = []
             for index, piece in enumerate(chunks, start=1):
                 if _is_cancelled(cancel_event):
@@ -1198,6 +1377,8 @@ def summarize_file(
                         language=parsed.language,
                         cancel_event=cancel_event,
                         log_cb=log_cb,
+                        max_tokens=saved_max_tokens,
+                        temperature=saved_temperature,
                     )
                 )
             chunks_used = len(chunks)
@@ -1225,6 +1406,8 @@ def summarize_file(
                         language=parsed.language,
                         cancel_event=cancel_event,
                         log_cb=log_cb,
+                        max_tokens=saved_max_tokens,
+                        temperature=saved_temperature,
                     )
                     for piece in chunk_text(combined, limit)
                 )
@@ -1240,6 +1423,8 @@ def summarize_file(
                     language=parsed.language,
                     cancel_event=cancel_event,
                     log_cb=log_cb,
+                    max_tokens=saved_max_tokens,
+                    temperature=saved_temperature,
                 )
             else:
                 _emit(progress_cb, "Synthesizing final summary...", api_key)
@@ -1263,6 +1448,8 @@ def summarize_file(
                     language=parsed.language,
                     cancel_event=cancel_event,
                     log_cb=log_cb,
+                    max_tokens=saved_max_tokens,
+                    temperature=saved_temperature,
                 )
     except _Cancelled:
         return result("cancelled", None, 0, "Cancelled — no summary file written.")

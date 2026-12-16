@@ -262,6 +262,17 @@ const EN = {
     modelUnpinned: "Model unpinned",
     couldNotUpdateSavedModels: "Could not update saved models",
     couldNotRemoveRecentModel: "Could not remove recent model",
+    presetOverrides: "Saved-model tuning",
+    presetOverrideEdit: "Edit tuning for {{label}}",
+    presetOverrideChunk: "Chunk limit (chars)",
+    presetOverrideMaxTokens: "Max output tokens",
+    presetOverrideTemperature: "Temperature",
+    presetOverridePrompt: "Prompt preset",
+    presetOverrideNone: "Default (none)",
+    presetOverrideHint: "Leave blank to use model/provider defaults.",
+    presetOverrideSave: "Save tuning",
+    presetOverrideSaved: "Saved-model tuning saved",
+    presetOverrideFailed: "Could not save saved-model tuning",
   },
   settingsStt: {
     title: "Transcription & archive",
@@ -695,6 +706,8 @@ const EN = {
     active: "Active",
     openAiSettings: "Open AI Settings…",
     switchFailed: "Could not switch AI provider/model",
+    contextWindow: "{{context}} context window",
+    customTuning: "Tuned",
   },
   pipeline: {
     noJobTitle: "No job running",
@@ -765,6 +778,10 @@ const EN = {
     overwriteHint: "Off skips an existing summary with the same preset tag.",
     languageNote:
       "Language is always preserved from the transcript. Long transcripts are automatically summarized in sections; failures are isolated to one warning per file.",
+    contextChunked:
+      "Long transcript: about {{chunks}} chunks will run at up to {{limit}} chars each (model context {{context}}). You can still generate.",
+    contextTight:
+      "Very long transcript for this model (context {{context}}): about {{chunks}} chunks will run at up to {{limit}} chars each. You can still generate.",
     generateSummary: "Generate Summary",
     promptSaved: "Prompt saved",
     promptSaveFailed: "Could not save the prompt",
@@ -1393,6 +1410,17 @@ const ID: UiDictionary = {
     modelUnpinned: "Sematkan model dilepas",
     couldNotUpdateSavedModels: "Tidak dapat memperbarui model tersimpan",
     couldNotRemoveRecentModel: "Tidak dapat menghapus model terakhir",
+    presetOverrides: "Tuning model tersimpan",
+    presetOverrideEdit: "Ubah tuning {{label}}",
+    presetOverrideChunk: "Batas chunk (karakter)",
+    presetOverrideMaxTokens: "Token output maksimum",
+    presetOverrideTemperature: "Temperatur",
+    presetOverridePrompt: "Preset prompt",
+    presetOverrideNone: "Default (tidak ada)",
+    presetOverrideHint: "Biarkan kosong untuk memakai default model/penyedia.",
+    presetOverrideSave: "Simpan tuning",
+    presetOverrideSaved: "Tuning model tersimpan disimpan",
+    presetOverrideFailed: "Tidak dapat menyimpan tuning model",
   },
   settingsStt: {
     title: "Transkripsi & arsip",
@@ -1819,6 +1847,8 @@ const ID: UiDictionary = {
     active: "Aktif",
     openAiSettings: "Buka Pengaturan AI…",
     switchFailed: "Tidak dapat mengganti penyedia/model AI",
+    contextWindow: "Jendela konteks {{context}}",
+    customTuning: "Tuning",
   },
   pipeline: {
     noJobTitle: "Tidak ada pekerjaan berjalan",
@@ -1889,6 +1919,10 @@ const ID: UiDictionary = {
     overwriteHint: "Nonaktif melewati ringkasan yang sudah ada dengan tag preset sama.",
     languageNote:
       "Bahasa selalu mengikuti transkrip. Transkrip panjang diringkas otomatis per bagian; kegagalan dibatasi satu peringatan per file.",
+    contextChunked:
+      "Transkrip panjang: sekitar {{chunks}} chunk akan dijalankan hingga {{limit}} karakter per chunk (konteks model {{context}}). Anda tetap dapat membuat ringkasan.",
+    contextTight:
+      "Transkrip sangat panjang untuk model ini (konteks {{context}}): sekitar {{chunks}} chunk akan dijalankan hingga {{limit}} karakter per chunk. Anda tetap dapat membuat ringkasan.",
     generateSummary: "Buat Ringkasan",
     promptSaved: "Prompt tersimpan",
     promptSaveFailed: "Tidak dapat menyimpan prompt",

@@ -307,6 +307,55 @@ class AiBridge:
         except Exception as exc:
             return self._settings_err(exc)
 
+    def update_saved_model_preset(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        """Update M2.3 rich overrides on one pinned saved model.
+
+        Accepts ``(saved_id, updates)``, ``(profile_id, model, updates)`` or
+        a payload dict ``{saved_id/id, updates}``. Only the allowlisted
+        override fields are written (see config_manager); unknown ids are
+        ``NOT_FOUND``. Existing ``toggle_saved_model`` callers are unchanged.
+        """
+        try:
+            payload = self._payload_from(args, kwargs)
+            saved_id = str(
+                kwargs.get("saved_id") or payload.get("saved_id") or payload.get("id") or ""
+            ).strip()
+            updates: Any = kwargs.get("updates") or payload.get("updates")
+            if len(args) >= 3 and isinstance(args[0], str) and isinstance(args[1], str) \
+                    and isinstance(args[2], dict):
+                saved_id = f"{args[0]}::{args[1]}"
+                updates = args[2]
+            elif len(args) >= 2 and isinstance(args[0], str) and isinstance(args[1], dict):
+                saved_id = str(args[0])
+                updates = args[1]
+            elif not isinstance(updates, dict) and payload:
+                # Flattened payload form: fields beside id/saved_id are updates.
+                updates = {
+                    key: value for key, value in payload.items()
+                    if key not in ("id", "saved_id", "updates")
+                }
+            if not saved_id:
+                return self._err_code("Saved model preset id is required", "INVALID_INPUT")
+            if not isinstance(updates, dict):
+                return self._err_code("Saved model preset updates must be an object", "INVALID_INPUT")
+            entry = config_manager.update_saved_model_preset(self.config, saved_id, updates)
+            if entry is None:
+                return self._err_code(f"Unknown saved model preset: {saved_id}", "NOT_FOUND")
+            saved = self._persist_config()
+            safe = self._safe_config(saved)
+            safe_entry = next(
+                (item for item in safe.get("ai_saved_models") or []
+                 if item.get("id") == entry.get("id")),
+                entry,
+            )
+            return self._ok({
+                "saved_model": safe_entry,
+                "saved_models": safe.get("ai_saved_models") or [],
+                "config": safe,
+            })
+        except Exception as exc:
+            return self._settings_err(exc)
+
     def remove_recent_model(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         try:
             payload = self._payload_from(args, kwargs)

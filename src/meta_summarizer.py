@@ -19,10 +19,16 @@ from typing import Any, Callable
 import ai_providers
 import library_index
 from ai_providers import ProviderCancelled, TokenUsage, chat_completion, resolve_provider_config
-from config_manager import atomic_write_text
+from config_manager import active_saved_model, atomic_write_text
 from exporters import sanitize_component, yaml_quote
 from secret_safety import sanitize as _scrub_secret
-from summarizer import INDONESIAN_LANGUAGE_KEYS, chunk_text, parse_transcript_markdown, summary_language
+from summarizer import (
+    INDONESIAN_LANGUAGE_KEYS,
+    chunk_text,
+    parse_transcript_markdown,
+    resolve_effective_chunk_limit,
+    summary_language,
+)
 
 META_MIN_SOURCES = 2
 META_MAX_SOURCES = 10
@@ -911,6 +917,27 @@ def generate_meta_summary(
         else:
             map_system = _build_map_system_prompt(focus, resolved_lang)
             char_limit = int(preflight.get("char_limit") or 30000)
+            # M2.3: size meta map chunks for the concrete resolved model
+            # (saved-preset override / catalog recommended / ceiling cap).
+            # The preflight direct-vs-map strategy above is unchanged.
+            _meta_saved = active_saved_model(
+                cfg,
+                getattr(resolved_provider, "profile_id", "") or None,
+                getattr(resolved_provider, "model", "") or None,
+            )
+            _meta_effective = resolve_effective_chunk_limit(
+                getattr(resolved_provider, "model", ""),
+                getattr(resolved_provider, "kind", ""),
+                char_limit,
+                preset_chunk_override=(_meta_saved or {}).get("chunk_char_limit"),
+            )
+            if _meta_effective != char_limit:
+                _log(
+                    log_cb,
+                    f"Model-aware chunking for meta-summary: "
+                    f"chunk limit {char_limit} -> {_meta_effective} chars.",
+                )
+                char_limit = _meta_effective
             briefs: list[str] = []
             for position, source in enumerate(sources, start=1):
                 _check_cancelled(cancel_event)

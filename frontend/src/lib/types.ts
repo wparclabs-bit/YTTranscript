@@ -57,6 +57,19 @@ export type AiSavedModel = {
   model: string;
   label: string;
   pinned_at: string;
+  /** M2.3 rich overrides (all optional; absent/null = provider default). */
+  chunk_char_limit?: number | null;
+  max_tokens?: number | null;
+  temperature?: number | null;
+  prompt_preset_id?: string | null;
+};
+
+/** M2.3: allowlisted fields writable via ``update_saved_model_preset``. */
+export type AiSavedModelPresetUpdates = {
+  chunk_char_limit?: number | null;
+  max_tokens?: number | null;
+  temperature?: number | null;
+  prompt_preset_id?: string | null;
 };
 
 export type AiRecentModel = {
@@ -641,6 +654,8 @@ export type TranscriptItem = {
   title: string;
   channel: string;
   date: string;
+  /** M2.3: transcript body size for the pre-flight context estimate. */
+  char_count?: number;
 };
 
 export type JobCounts = {
@@ -966,6 +981,10 @@ export type Bridge = {
     model: string,
     label?: string,
   ): Promise<Envelope<{ saved: boolean; saved_models: AiSavedModel[]; config: Config }>>;
+  update_saved_model_preset(
+    savedId: string,
+    updates: AiSavedModelPresetUpdates,
+  ): Promise<Envelope<{ saved_model: AiSavedModel | null; saved_models: AiSavedModel[]; config: Config }>>;
   remove_recent_model(
     profileId: string,
     model: string,

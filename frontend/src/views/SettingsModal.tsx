@@ -235,6 +235,7 @@ export function SettingsModal({
           <div className={section === "ai" ? "" : "hidden"}>
             <AiProviderSection
               capabilities={capabilities}
+              presets={presets}
               config={config}
               draft={draft}
               setDraft={setDraft}

@@ -15,6 +15,7 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 import ui_bridge  # noqa: E402
+from bridge import jobs_bridge
 import ytdlp_engine as engine  # noqa: E402
 
 VIDEO_ID = "H2nWsau3ItE"
@@ -237,7 +238,7 @@ class BridgeCaptionReportingTests(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             stack.enter_context(patch.object(ui_bridge.engine, "fetch_metadata", return_value=info))
             stack.enter_context(patch.object(ui_bridge.engine, "select_caption_track", return_value=track))
-            stack.enter_context(patch.object(ui_bridge, "record_error"))
+            stack.enter_context(patch.object(jobs_bridge, "record_error"))
             if download is not None:
                 stack.enter_context(patch.object(ui_bridge.engine, "download_captions", side_effect=download))
             bridge._run_download([VIDEO_ID], dict(bridge.config))

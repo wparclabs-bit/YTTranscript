@@ -50,6 +50,13 @@ for package in ("webview", "pythonnet", "clr_loader"):
     binaries += pkg_binaries
     hiddenimports += pkg_hidden
 
+# M2.1 modular bridge package (also discovered via ui_bridge imports).
+hiddenimports += [
+    "bridge", "bridge.core", "bridge.settings_bridge", "bridge.ai_bridge",
+    "bridge.jobs_bridge", "bridge.library_bridge", "bridge.media_bridge",
+    "bridge.watchlist_bridge", "bridge.recorder_bridge",
+]
+
 hiddenimports += [
     "webview.platforms.edgechromium",
     "webview.platforms.winforms",

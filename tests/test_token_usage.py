@@ -31,6 +31,8 @@ import pdf_exporter  # noqa: E402
 import prompt_manager  # noqa: E402
 import summarizer  # noqa: E402
 import ui_bridge  # noqa: E402
+from bridge import media_bridge
+from bridge import jobs_bridge
 
 SENTINEL = "sk-TOKEN-USAGE-TEST-SECRET-4d5e6f7a"
 VIDEO_ID = "tok12345678"
@@ -647,7 +649,7 @@ class BridgeUsageTests(unittest.TestCase):
         self.output.mkdir()
         self.events: list[tuple[str, dict]] = []
         save = patch.object(
-            ui_bridge, "save_config",
+            config_manager, "save_config",
             side_effect=lambda config: config_manager.normalize_config(config)[0],
         )
         save.start()
@@ -720,7 +722,7 @@ class BridgeUsageTests(unittest.TestCase):
             ),
         ]
         with patch.object(ui_bridge.summarizer, "summarize_paths", return_value=results), \
-                patch.object(ui_bridge, "auto_export_after_summary"):
+                patch.object(jobs_bridge, "auto_export_after_summary"):
             self.bridge._run_summary([str(transcript)], dict(self.bridge.config), "exhaustive", None, False, False)
 
         done = [payload for payload in self.job_states() if payload.get("status") == "done"][-1]
@@ -737,7 +739,7 @@ class BridgeUsageTests(unittest.TestCase):
         md = self.usage_md("2026-01-10 - Alpha [Exhaustive].md")
         results = [summarizer.SummaryResult("success", transcript, md, "exhaustive", "Exhaustive", 1, "ok")]
         with patch.object(ui_bridge.summarizer, "summarize_paths", return_value=results), \
-                patch.object(ui_bridge, "auto_export_after_summary"):
+                patch.object(jobs_bridge, "auto_export_after_summary"):
             self.bridge._run_summary([str(transcript)], dict(self.bridge.config), "exhaustive", None, False, False)
         done = [payload for payload in self.job_states() if payload.get("status") == "done"][-1]
         self.assertIsNone(done.get("token_usage"))
@@ -773,7 +775,7 @@ class BridgeUsageTests(unittest.TestCase):
             message="",
             warnings=[],
         )
-        with patch.object(ui_bridge, "run_media_pipeline", return_value=outcome):
+        with patch.object(media_bridge, "run_media_pipeline", return_value=outcome):
             self.bridge._run_media(
                 info={"path": str(self.root / "input.mp3")}, mode="meeting", title="Alpha",
                 participants="", preset_id="meeting_mom", auto_summarize=True,
@@ -803,14 +805,14 @@ class BridgeUsageTests(unittest.TestCase):
                 "write_flag": "--write-subs", "sub_langs": "en", "sub_format": "json3/vtt",
             }))
             stack.enter_context(patch.object(ui_bridge.engine, "download_captions", return_value=caption))
-            stack.enter_context(patch.object(ui_bridge, "record_error"))
-            stack.enter_context(patch.object(ui_bridge, "parse_caption_file", return_value=[]))
+            stack.enter_context(patch.object(jobs_bridge, "record_error"))
+            stack.enter_context(patch.object(jobs_bridge, "parse_caption_file", return_value=[]))
             stack.enter_context(patch.object(
-                ui_bridge, "build_paragraphs",
+                jobs_bridge, "build_paragraphs",
                 return_value=[{"title": "Transcript", "start_sec": 0, "paragraphs": []}],
             ))
-            stack.enter_context(patch.object(ui_bridge, "write_all", return_value={"md": transcript}))
-            stack.enter_context(patch.object(ui_bridge, "run_post_download_ai", side_effect=fake_post_download))
+            stack.enter_context(patch.object(jobs_bridge, "write_all", return_value={"md": transcript}))
+            stack.enter_context(patch.object(jobs_bridge, "run_post_download_ai", side_effect=fake_post_download))
             self.bridge._run_download([VIDEO_ID], config)
 
         done = [payload for payload in self.job_states() if payload.get("status") == "done"][-1]
@@ -831,13 +833,13 @@ class BridgeUsageTests(unittest.TestCase):
                 "write_flag": "--write-subs", "sub_langs": "en", "sub_format": "json3/vtt",
             }))
             stack.enter_context(patch.object(ui_bridge.engine, "download_captions", return_value=caption))
-            stack.enter_context(patch.object(ui_bridge, "record_error"))
-            stack.enter_context(patch.object(ui_bridge, "parse_caption_file", return_value=[]))
+            stack.enter_context(patch.object(jobs_bridge, "record_error"))
+            stack.enter_context(patch.object(jobs_bridge, "parse_caption_file", return_value=[]))
             stack.enter_context(patch.object(
-                ui_bridge, "build_paragraphs",
+                jobs_bridge, "build_paragraphs",
                 return_value=[{"title": "Transcript", "start_sec": 0, "paragraphs": []}],
             ))
-            stack.enter_context(patch.object(ui_bridge, "write_all", return_value={"md": transcript}))
+            stack.enter_context(patch.object(jobs_bridge, "write_all", return_value={"md": transcript}))
             self.bridge._run_download([VIDEO_ID], config)
 
         done = [payload for payload in self.job_states() if payload.get("status") == "done"][-1]

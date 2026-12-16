@@ -158,7 +158,7 @@ class BridgeBootstrapTests(unittest.TestCase):
             "ai_api_key": "sk-stage1-secret",
         })
         self.patcher = patch.object(
-            ui_bridge, "save_config",
+            config_manager, "save_config",
             side_effect=lambda config: config_manager.normalize_config(config)[0],
         )
         self.save_mock = self.patcher.start()
@@ -219,7 +219,7 @@ class BridgeJobLockTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.patcher = patch.object(
-            ui_bridge, "save_config",
+            config_manager, "save_config",
             side_effect=lambda config: config_manager.normalize_config(config)[0],
         )
         self.patcher.start()
@@ -268,7 +268,7 @@ class BridgePresetTests(unittest.TestCase):
         self.path_patch.start()
         self.addCleanup(self.path_patch.stop)
         self.save_patch = patch.object(
-            ui_bridge, "save_config",
+            config_manager, "save_config",
             side_effect=lambda config: config_manager.normalize_config(config)[0],
         )
         self.save_patch.start()
@@ -302,7 +302,7 @@ class BridgeSummaryTests(unittest.TestCase):
         self.path_patch.start()
         self.addCleanup(self.path_patch.stop)
         self.save_patch = patch.object(
-            ui_bridge, "save_config",
+            config_manager, "save_config",
             side_effect=lambda config: config_manager.normalize_config(config)[0],
         )
         self.save_patch.start()

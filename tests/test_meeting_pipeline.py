@@ -34,6 +34,8 @@ import prompt_manager  # noqa: E402
 import stt_engine  # noqa: E402
 import summarizer  # noqa: E402
 import ui_bridge  # noqa: E402
+from bridge import media_bridge
+from bridge import jobs_bridge
 import ytdlp_engine  # noqa: E402
 
 VIDEO_ID = "abcdefghijk"
@@ -688,21 +690,21 @@ class BridgeNoCaptionTests(unittest.TestCase):
             stack.enter_context(patch.object(
                 ui_bridge.engine, "select_caption_track", return_value=track
             ))
-            stack.enter_context(patch.object(ui_bridge, "record_error"))
+            stack.enter_context(patch.object(jobs_bridge, "record_error"))
             if track is not None:
                 stack.enter_context(patch.object(
                     ui_bridge.engine, "download_captions", return_value=caption
                 ))
-                stack.enter_context(patch.object(ui_bridge, "parse_caption_file", return_value=[]))
+                stack.enter_context(patch.object(jobs_bridge, "parse_caption_file", return_value=[]))
                 stack.enter_context(patch.object(
-                    ui_bridge, "build_paragraphs",
+                    jobs_bridge, "build_paragraphs",
                     return_value=[{"title": "Transcript", "start_sec": 0, "paragraphs": []}],
                 ))
                 stack.enter_context(patch.object(
-                    ui_bridge, "write_all", return_value={"md": written}
+                    jobs_bridge, "write_all", return_value={"md": written}
                 ))
             fallback_mock = stack.enter_context(patch.object(
-                ui_bridge, "transcribe_video_fallback",
+                jobs_bridge, "transcribe_video_fallback",
                 side_effect=fallback,
             ))
             self.bridge._run_download([VIDEO_ID], dict(self.bridge.config))
@@ -829,7 +831,7 @@ class BridgeNoCaptionTests(unittest.TestCase):
             summarized.append(Path(path))
             return True
 
-        with patch.object(ui_bridge, "run_post_download_ai", side_effect=fake_post):
+        with patch.object(jobs_bridge, "run_post_download_ai", side_effect=fake_post):
             self._run(
                 track=None,
                 fallback=fallback,
@@ -1354,7 +1356,7 @@ class BridgeMediaTests(unittest.TestCase):
             )
 
         bridge = self._bridge()
-        with patch.object(ui_bridge, "run_media_pipeline", side_effect=fake_pipeline):
+        with patch.object(media_bridge, "run_media_pipeline", side_effect=fake_pipeline):
             started = bridge.start_media_job({
                 "file_path": str(self.media),
                 "mode": "meeting",
@@ -1409,7 +1411,7 @@ class BridgeMediaTests(unittest.TestCase):
             gate.wait(3)
             return orchestration.MediaJobResult(ok=True, message="ok")
 
-        with patch.object(ui_bridge, "run_media_pipeline", side_effect=blocking_pipeline):
+        with patch.object(media_bridge, "run_media_pipeline", side_effect=blocking_pipeline):
             started = bridge.start_media_job({"file_path": str(media)})
             self.assertTrue(started["ok"], started)
             rejected = bridge.start_download_batch("https://youtu.be/abcdefghijk")
@@ -1431,7 +1433,7 @@ class BridgeMediaTests(unittest.TestCase):
             return orchestration.MediaJobResult(ok=True, message="ok")
 
         bridge = self._bridge()
-        with patch.object(ui_bridge, "run_media_pipeline", side_effect=fake_pipeline):
+        with patch.object(media_bridge, "run_media_pipeline", side_effect=fake_pipeline):
             result = bridge.start_media_job({"file_path": str(self.media)})
         self.assertTrue(result["ok"], result)
         self.assertTrue(self._wait(lambda: bool(captured)), self.events)
@@ -1550,7 +1552,7 @@ class CancellationPropagationTests(unittest.TestCase):
                 partial=True,
             )
 
-        with patch.object(ui_bridge, "run_media_pipeline", side_effect=fake_pipeline):
+        with patch.object(media_bridge, "run_media_pipeline", side_effect=fake_pipeline):
             started = bridge.start_media_job({"file_path": str(media)})
             self.assertTrue(started["ok"], started)
             deadline = __import__("time").time() + 3
@@ -1583,7 +1585,7 @@ class CancellationPropagationTests(unittest.TestCase):
                 warnings=[f"chunk failed with {key}"],
             )
 
-        with patch.object(ui_bridge, "run_media_pipeline", side_effect=fake_pipeline):
+        with patch.object(media_bridge, "run_media_pipeline", side_effect=fake_pipeline):
             bridge.start_media_job({"file_path": str(media)})
             deadline = __import__("time").time() + 3
             while __import__("time").time() < deadline:

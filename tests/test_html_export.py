@@ -433,7 +433,7 @@ class HtmlBridgeExportTests(unittest.TestCase):
             "success", self.md, self.md, "exhaustive", "Exhaustive", 1, "ok"
         )
         exported = html_exporter.HtmlExportResult(True, self.md.with_suffix(".html"), "ok")
-        with patch.object(ui_bridge, "save_config", side_effect=lambda cfg: cfg), patch.object(
+        with patch.object(config_manager, "save_config", side_effect=lambda cfg: cfg), patch.object(
             ui_bridge.summarizer, "summarize_paths", return_value=[result]
         ), patch.object(
             ui_bridge.html_exporter, "export_markdown_to_html", return_value=exported

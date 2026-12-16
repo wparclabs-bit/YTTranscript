@@ -329,7 +329,7 @@ class NotionTokenBridgeTests(FakeVaultCase):
 
     def test_save_settings_strips_stray_notion_token(self):
         with patch.object(
-            ui_bridge, "save_config",
+            config_manager, "save_config",
             side_effect=lambda c: config_manager.normalize_config(c)[0],
         ):
             result = self.bridge.save_settings(
@@ -492,7 +492,7 @@ class BridgeNotionExportTests(FakeVaultCase):
         vault = self.root / "Vault"
         vault.mkdir()
         with patch.object(
-            ui_bridge, "save_config",
+            config_manager, "save_config",
             side_effect=lambda c: config_manager.normalize_config(c)[0],
         ):
             saved = self.bridge.save_settings(

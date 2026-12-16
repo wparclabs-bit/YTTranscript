@@ -49,7 +49,7 @@ class UiLanguageNormalizeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             vault_patch = patch.object(secret_vault, "VAULT_PATH", Path(tmp) / "secrets.dat")
             save_patch = patch.object(
-                ui_bridge, "save_config",
+                config_manager, "save_config",
                 side_effect=lambda cfg: config_manager.normalize_config(cfg)[0],
             )
             with vault_patch, save_patch:
@@ -75,7 +75,7 @@ class SetUiLanguageBridgeTests(unittest.TestCase):
             self.saved.append(copy.deepcopy(cfg))
             return config_manager.normalize_config(cfg)[0]
 
-        self.save_patch = patch.object(ui_bridge, "save_config", side_effect=fake_save)
+        self.save_patch = patch.object(config_manager, "save_config", side_effect=fake_save)
         self.save_patch.start()
         self.addCleanup(self.save_patch.stop)
         config = dict(config_manager.DEFAULT_CONFIG)
@@ -102,7 +102,7 @@ class SetUiLanguageBridgeTests(unittest.TestCase):
         self.assertEqual(self.bridge.config["ui_language"], "en")
 
     def test_set_ui_language_write_failure_is_write_failed_and_reverts(self):
-        with patch.object(ui_bridge, "save_config", side_effect=OSError("disk full")):
+        with patch.object(config_manager, "save_config", side_effect=OSError("disk full")):
             result = self.bridge.set_ui_language("id")
         self.assertFalse(result["ok"], result)
         self.assertEqual(result["error_code"], "WRITE_FAILED")
@@ -132,7 +132,7 @@ class BridgeErrorCodeStandardizationTests(unittest.TestCase):
         vault_patch.start()
         self.addCleanup(vault_patch.stop)
         save_patch = patch.object(
-            ui_bridge, "save_config",
+            config_manager, "save_config",
             side_effect=lambda cfg: config_manager.normalize_config(cfg)[0],
         )
         save_patch.start()
@@ -186,7 +186,7 @@ class Wave2AErrorCodeTests(unittest.TestCase):
         vault_patch.start()
         self.addCleanup(vault_patch.stop)
         save_patch = patch.object(
-            ui_bridge, "save_config",
+            config_manager, "save_config",
             side_effect=lambda cfg: config_manager.normalize_config(cfg)[0],
         )
         save_patch.start()
@@ -244,7 +244,7 @@ class Wave2BSettingsErrorCodeTests(unittest.TestCase):
         vault_patch.start()
         self.addCleanup(vault_patch.stop)
         save_patch = patch.object(
-            ui_bridge, "save_config",
+            config_manager, "save_config",
             side_effect=lambda cfg: config_manager.normalize_config(cfg)[0],
         )
         save_patch.start()
@@ -257,7 +257,7 @@ class Wave2BSettingsErrorCodeTests(unittest.TestCase):
         self.bridge = ui_bridge.UiBridge(config=dict(config_manager.DEFAULT_CONFIG))
 
     def test_save_settings_write_failure_is_write_failed(self):
-        with patch.object(ui_bridge, "save_config", side_effect=OSError("disk full")):
+        with patch.object(config_manager, "save_config", side_effect=OSError("disk full")):
             result = self.bridge.save_settings({})
         self.assertFalse(result["ok"], result)
         self.assertEqual(result["error_code"], "WRITE_FAILED")

@@ -262,7 +262,7 @@ class BridgeAppUpdateTests(unittest.TestCase):
         def fake_save(config):
             return config_manager.normalize_config(config)[0]
 
-        with patch.object(ui_bridge, "save_config", side_effect=fake_save):
+        with patch.object(config_manager, "save_config", side_effect=fake_save):
             result = self.bridge.dismiss_app_update(" v1.7.0 ")
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["data"]["dismissed_version"], "v1.7.0")

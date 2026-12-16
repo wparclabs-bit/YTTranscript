@@ -20,6 +20,7 @@ if str(SRC_DIR) not in sys.path:
 import config_manager  # noqa: E402
 import secret_vault  # noqa: E402
 import ui_bridge  # noqa: E402
+from bridge import settings_bridge
 
 EN_FILE = "YTTranscript-User-Guide-EN.html"
 ID_FILE = "YTTranscript-User-Guide-ID.html"
@@ -35,7 +36,7 @@ class UserGuideLauncherTests(unittest.TestCase):
         self.guide_dir = self.root / "UserGuide"
         self.dev_dir = self.root / "dist" / "guide"
         for patcher in (
-            patch.object(ui_bridge, "app_root", return_value=self.root),
+            patch.object(settings_bridge, "app_root", return_value=self.root),
             patch.object(config_manager, "PROMPTS_PATH", self.tmp / "prompts.json"),
             patch.object(config_manager, "CONFIG_PATH", self.tmp / "config.json"),
             patch.object(secret_vault, "list_active_secrets", return_value=[]),
@@ -108,7 +109,7 @@ class UserGuideLauncherTests(unittest.TestCase):
     def test_open_uses_config_ui_language_when_unspecified(self):
         path = self.write_guide(self.guide_dir, "id")
         config = {**config_manager.DEFAULT_CONFIG, "ui_language": "id"}
-        with patch.object(ui_bridge, "load_config", return_value=(config, [])):
+        with patch.object(config_manager, "load_config", return_value=(config, [])):
             with patch.object(ui_bridge.webbrowser, "open", return_value=True) as opener:
                 result = self.bridge.open_user_guide()
         self.assertTrue(result["ok"])

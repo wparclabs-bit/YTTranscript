@@ -31,6 +31,7 @@ import library_index  # noqa: E402
 import meeting_recorder_pipeline  # noqa: E402
 import stt_engine  # noqa: E402
 import ui_bridge  # noqa: E402
+from bridge import recorder_bridge
 from audio_recorder import AudioDevice, RecorderController  # noqa: E402
 
 
@@ -514,7 +515,7 @@ class TranscribeBridgeTests(RecorderBridgeTestCase):
                 message="Transcript saved.",
             )
 
-        with patch.object(ui_bridge, "run_recording_pipeline", side_effect=fake_pipeline):
+        with patch.object(recorder_bridge, "run_recording_pipeline", side_effect=fake_pipeline):
             result = bridge.transcribe_recording_session({
                 "session_id": "rec_done",
                 "title": "Weekly Sync",
@@ -623,7 +624,7 @@ class TranscribeBridgeTests(RecorderBridgeTestCase):
         def boom(*args, **kwargs):
             raise meeting_recorder_pipeline.RecordingPipelineError("no readable audio")
 
-        with patch.object(ui_bridge, "run_recording_pipeline", side_effect=boom):
+        with patch.object(recorder_bridge, "run_recording_pipeline", side_effect=boom):
             result = bridge.transcribe_recording_session(
                 {"session_id": "rec_done"})
             self.assertTrue(result["ok"], result)
@@ -647,7 +648,7 @@ class TranscribeBridgeTests(RecorderBridgeTestCase):
             return meeting_recorder_pipeline.RecordingPipelineResult(
                 ok=False, cancelled=True, message="Cancelled; recording kept.")
 
-        with patch.object(ui_bridge, "run_recording_pipeline", side_effect=fake_pipeline):
+        with patch.object(recorder_bridge, "run_recording_pipeline", side_effect=fake_pipeline):
             self.assertTrue(bridge.transcribe_recording_session(
                 {"session_id": "rec_done"})["ok"])
             self.assertTrue(wait_until(
@@ -719,7 +720,7 @@ class AuditC2HardeningTests(RecorderBridgeTestCase):
             return meeting_recorder_pipeline.RecordingPipelineResult(
                 ok=True, message="Transcript saved.")
 
-        with patch.object(ui_bridge, "run_recording_pipeline",
+        with patch.object(recorder_bridge, "run_recording_pipeline",
                           side_effect=fake_pipeline):
             self.assertTrue(bridge.transcribe_recording_session(
                 {"session_id": "rec_done"})["ok"])

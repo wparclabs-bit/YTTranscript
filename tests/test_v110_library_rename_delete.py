@@ -180,7 +180,7 @@ class LibraryRenameDeleteBridgeTests(unittest.TestCase):
         self.vault_patch.start()
         self.addCleanup(self.vault_patch.stop)
         self.save_patch = patch.object(
-            ui_bridge, "save_config",
+            config_manager, "save_config",
             side_effect=lambda config: config_manager.normalize_config(config)[0],
         )
         self.save_patch.start()

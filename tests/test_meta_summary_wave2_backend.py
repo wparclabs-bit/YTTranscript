@@ -143,7 +143,7 @@ class BridgeMetaTestBase(unittest.TestCase):
         write_transcript(self.output, "ChanA", "2026-01-10 - Beta.md", title="Beta", video_id="lmnopqrstuv", body=body_b)
         self.events: list[tuple[str, dict]] = []
         self.save_patch = patch.object(
-            ui_bridge, "save_config",
+            config_manager, "save_config",
             side_effect=lambda config: config_manager.normalize_config(config)[0],
         )
         self.save_patch.start()

@@ -1450,7 +1450,7 @@ export class MockBridge implements Bridge {
   async fetch_ai_models(
     payload: AiConnectionPayload = {},
   ): Promise<
-    Envelope<{ ok: boolean; models: string[]; message: string; status_code: number | null; profile_id?: string }>
+    Envelope<{ ok: boolean; models: string[]; message: string; status_code: number | null; profile_id?: string; discovery_unsupported?: boolean }>
   > {
     if (this.activeJob) return errWithCode(`Another job is active (${this.activeJob})`, "BUSY");
     await delay(700);
@@ -1463,6 +1463,7 @@ export class MockBridge implements Bridge {
       message: `Found ${models.length} models.`,
       status_code: 200,
       profile_id: profile?.id,
+      discovery_unsupported: false,
     });
   }
 

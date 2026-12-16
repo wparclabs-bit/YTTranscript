@@ -74,6 +74,10 @@ class FetchModelsResult:
     models: list[str]
     message: str
     status_code: Optional[int] = None
+    # M2.2: True when the endpoint simply does not offer /models
+    # (404/405/501 or an empty 200 list) — manual model entry still works.
+    # Auth/network failures keep False (hard errors).
+    discovery_unsupported: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -204,6 +208,10 @@ def _gemini_usage(metadata: Any, provider: str, model: str) -> Optional[TokenUsa
     )
 
 
+class _MalformedResponse(Exception):
+    """Adapter text-extraction failure detail (wrapped into ProviderError)."""
+
+
 def extract_token_usage(kind: Any, payload: Any, model: Any = "") -> Optional[TokenUsage]:
     """Extract real provider-reported usage; ``None`` when absent or malformed.
 
@@ -214,16 +222,11 @@ def extract_token_usage(kind: Any, payload: Any, model: Any = "") -> Optional[To
         return None
     provider = str(kind or "").strip()
     label = str(model or "").strip()
-    try:
-        if provider == "anthropic":
-            return _anthropic_usage(payload.get("usage"), provider, label)
-        if provider == "gemini":
-            return _gemini_usage(payload.get("usageMetadata"), provider, label)
-        if provider == "openai_compatible":
-            return _openai_usage(payload.get("usage"), provider, label) or _ollama_usage(
-                payload, provider, label
-            )
+    adapter = ADAPTER_REGISTRY.get(provider)
+    if adapter is None:
         return None
+    try:
+        return adapter.extract_usage(payload, label, provider)
     except Exception:  # defensive: usage extraction must never break a summary
         return None
 
@@ -424,21 +427,273 @@ def _gemini_model_id(model: Any) -> str:
 
 def _chat_url(resolved: ResolvedProviderConfig) -> str:
     base = _normalize_base(resolved.kind, resolved.base_url)
-    if resolved.kind == "anthropic":
-        return (base or "https://api.anthropic.com/v1") + "/messages"
-    if resolved.kind == "gemini":
-        model = _gemini_model_id(resolved.model)
-        return f"{base}/models/{model}:generateContent"
-    return build_endpoint(base)
+    return _adapter_for_kind(resolved.kind).chat_url(base, resolved.model)
 
 
 def _models_url(resolved: ResolvedProviderConfig) -> str:
     base = _normalize_base(resolved.kind, resolved.base_url)
-    if resolved.kind == "anthropic":
-        base = base or "https://api.anthropic.com/v1"
-    elif resolved.kind == "gemini":
-        base = base or "https://generativelanguage.googleapis.com/v1beta"
-    return _build_models_url(base)
+    return get_adapter(resolved.kind).models_url(base) if resolved.kind in ADAPTER_REGISTRY else _build_models_url(base)
+
+
+# ---------------------------------------------------------------------------
+# Protocol adapter registry (M2.2, ADR 0014 §4 — mirrors cleanly to the
+# TypeScript CapacitorBridge adapters in M3.3)
+# ---------------------------------------------------------------------------
+
+class ProviderAdapter:
+    """One protocol implementation: URLs, headers, payloads, extraction."""
+
+    kind: str = ""
+
+    def chat_url(self, base_url: str, model: str) -> str:
+        raise NotImplementedError
+
+    def models_url(self, base_url: str) -> str:
+        return _build_models_url(base_url)
+
+    def headers(self, api_key: str, requires_key: bool) -> dict[str, str]:
+        raise NotImplementedError
+
+    def build_chat_payload(
+        self, model: str, system: str, user_content: str,
+        max_tokens: Optional[int], temperature: Optional[float],
+    ) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def extract_text(self, data: Any) -> str:
+        """Raw completion text; raises _MalformedResponse on bad shapes."""
+        raise NotImplementedError
+
+    def extract_usage(
+        self, data: Any, model: str, label: str
+    ) -> Optional[TokenUsage]:
+        raise NotImplementedError
+
+    def extract_model_ids(self, data: Any) -> Optional[list[str]]:
+        raise NotImplementedError
+
+
+def _extract_model_ids_generic(data: Any) -> Optional[list[str]]:
+    raw: Any = None
+    if isinstance(data, dict):
+        raw = data.get("data") if data.get("data") is not None else data.get("models")
+    elif isinstance(data, list):
+        raw = data
+    if not isinstance(raw, list):
+        return None
+    models: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if isinstance(item, dict):
+            model_id = str(item.get("id") or item.get("name") or "")
+        else:
+            model_id = str(item or "")
+        model_id = model_id.strip()
+        if model_id.startswith("models/"):
+            model_id = model_id[len("models/"):].strip()
+        if not model_id or model_id in seen:
+            continue
+        seen.add(model_id)
+        models.append(model_id)
+    models.sort(key=str.lower)
+    return models
+
+
+class OpenAICompatibleAdapter(ProviderAdapter):
+    kind = "openai_compatible"
+
+    def chat_url(self, base_url: str, model: str) -> str:
+        return build_endpoint(base_url)
+
+    def headers(self, api_key: str, requires_key: bool) -> dict[str, str]:
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        return headers
+
+    def build_chat_payload(self, model, system, user_content, max_tokens, temperature):
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user_content},
+            ],
+        }
+        if temperature is not None:
+            payload["temperature"] = temperature
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
+        return payload
+
+    def extract_text(self, data: Any) -> str:
+        try:
+            content = data["choices"][0]["message"]["content"]
+        except (ValueError, TypeError, KeyError, IndexError) as exc:
+            raise _MalformedResponse(str(exc)) from exc
+        return content if isinstance(content, str) else ""
+
+    def extract_usage(self, data, model, label):
+        if not isinstance(data, dict):
+            return None
+        return _openai_usage(data.get("usage"), label, model) or _ollama_usage(data, label, model)
+
+    def extract_model_ids(self, data):
+        return _extract_model_ids_generic(data)
+
+
+class AnthropicAdapter(ProviderAdapter):
+    kind = "anthropic"
+
+    def chat_url(self, base_url: str, model: str) -> str:
+        return (base_url or "https://api.anthropic.com/v1") + "/messages"
+
+    def models_url(self, base_url: str) -> str:
+        return _build_models_url(base_url or "https://api.anthropic.com/v1")
+
+    def headers(self, api_key: str, requires_key: bool) -> dict[str, str]:
+        headers = {
+            "anthropic-version": ANTHROPIC_VERSION,
+            "content-type": "application/json",
+        }
+        if api_key:
+            headers["x-api-key"] = api_key
+        return headers
+
+    def build_chat_payload(self, model, system, user_content, max_tokens, temperature):
+        payload: dict[str, Any] = {
+            "model": model,
+            # 8192 by default: exhaustive/study summaries need room; an
+            # explicit positive max_tokens (probe/planner/repair) is honored.
+            "max_tokens": max_tokens or ANTHROPIC_DEFAULT_MAX_TOKENS,
+            "messages": [{"role": "user", "content": user_content}],
+        }
+        if system and system.strip():
+            payload["system"] = system
+        if temperature is not None:
+            payload["temperature"] = temperature
+        return payload
+
+    def extract_text(self, data: Any) -> str:
+        if isinstance(data, dict) and isinstance(data.get("content"), str):
+            return data["content"]
+        blocks = data.get("content") if isinstance(data, dict) else None
+        if not isinstance(blocks, list):
+            raise _MalformedResponse("expected Anthropic content blocks")
+        parts = [
+            str(block.get("text") or "")
+            for block in blocks
+            if isinstance(block, dict) and block.get("type", "text") == "text"
+        ]
+        return "\n".join(p for p in parts if p)
+
+    def extract_usage(self, data, model, label):
+        if not isinstance(data, dict):
+            return None
+        return _anthropic_usage(data.get("usage"), label, model)
+
+    def extract_model_ids(self, data):
+        return _extract_model_ids_generic(data)
+
+
+class GeminiAdapter(ProviderAdapter):
+    kind = "gemini"
+
+    def chat_url(self, base_url: str, model: str) -> str:
+        return f"{base_url}/models/{_gemini_model_id(model)}:generateContent"
+
+    def models_url(self, base_url: str) -> str:
+        return _build_models_url(base_url or "https://generativelanguage.googleapis.com/v1beta")
+
+    def headers(self, api_key: str, requires_key: bool) -> dict[str, str]:
+        # Header-only key (never a ?key= query param — keys in URLs leak).
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["x-goog-api-key"] = api_key
+        return headers
+
+    def build_chat_payload(self, model, system, user_content, max_tokens, temperature):
+        payload: dict[str, Any] = {
+            "system_instruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": user_content}]}],
+        }
+        generation: dict[str, Any] = {}
+        if temperature is not None:
+            generation["temperature"] = temperature
+        if max_tokens is not None:
+            generation["maxOutputTokens"] = max_tokens
+        if generation:
+            payload["generationConfig"] = generation
+        return payload
+
+    def extract_text(self, data: Any) -> str:
+        try:
+            parts = data["candidates"][0]["content"]["parts"]
+        except (ValueError, TypeError, KeyError, IndexError) as exc:
+            raise _MalformedResponse(str(exc)) from exc
+        if not isinstance(parts, list):
+            return ""
+        texts = [str(part.get("text") or "") for part in parts if isinstance(part, dict)]
+        return "\n".join(t for t in texts if t)
+
+    def extract_usage(self, data, model, label):
+        if not isinstance(data, dict):
+            return None
+        return _gemini_usage(data.get("usageMetadata"), label, model)
+
+    def extract_model_ids(self, data):
+        if isinstance(data, dict):
+            raw = data.get("data") if data.get("data") is not None else data.get("models")
+        elif isinstance(data, list):
+            raw = data
+        else:
+            raw = None
+        if not isinstance(raw, list):
+            return None
+        models: list[str] = []
+        seen: set[str] = set()
+        for item in raw:
+            if isinstance(item, dict):
+                methods = item.get("supportedGenerationMethods")
+                if isinstance(methods, list) and "generateContent" not in methods:
+                    continue
+                model_id = str(item.get("name") or item.get("id") or "")
+            else:
+                model_id = str(item or "")
+            model_id = model_id.strip()
+            if model_id.startswith("models/"):
+                model_id = model_id[len("models/"):].strip()
+            if not model_id or model_id in seen:
+                continue
+            seen.add(model_id)
+            models.append(model_id)
+        models.sort(key=str.lower)
+        return models
+
+
+ADAPTER_REGISTRY: dict[str, ProviderAdapter] = {
+    adapter.kind: adapter
+    for adapter in (OpenAICompatibleAdapter(), AnthropicAdapter(), GeminiAdapter())
+}
+
+
+def get_adapter(kind: str) -> ProviderAdapter:
+    """Registry lookup; raises ValueError for unknown kinds."""
+    key = str(kind or "").strip()
+    try:
+        return ADAPTER_REGISTRY[key]
+    except KeyError:
+        raise ValueError(f"Unknown provider kind: {key or '(empty)'}") from None
+
+
+def register_adapter(adapter: ProviderAdapter) -> ProviderAdapter:
+    """Register (or replace) an adapter by its ``kind``; returns it."""
+    ADAPTER_REGISTRY[str(adapter.kind)] = adapter
+    return adapter
+
+
+def _adapter_for_kind(kind: str) -> ProviderAdapter:
+    """Internal lookup with the legacy openai_compatible fallback."""
+    return ADAPTER_REGISTRY.get(str(kind or ""), ADAPTER_REGISTRY["openai_compatible"])
 
 
 # ---------------------------------------------------------------------------
@@ -567,6 +822,29 @@ def _status_of(response: Any) -> Optional[int]:
         return None
 
 
+RETRY_AFTER_CAP_SEC = 15.0
+
+
+def _retry_after_seconds(response: Any) -> Optional[float]:
+    headers = getattr(response, "headers", None)
+    getter = getattr(headers, "get", None)
+    if not callable(getter):
+        return None
+    try:
+        raw = getter("Retry-After")
+    except Exception:
+        return None
+    if raw is None:
+        return None
+    try:
+        seconds = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    if seconds < 0:
+        return None
+    return min(seconds, RETRY_AFTER_CAP_SEC)
+
+
 def _request_with_retry(
     resolved: ResolvedProviderConfig,
     *,
@@ -578,7 +856,18 @@ def _request_with_retry(
     cancel_event: Any = None,
     max_retries: int = 3,
     backoff_sec: float = 0.5,
+    retry_on_read_timeout: bool = False,
 ) -> tuple[Any, Optional[int]]:
+    """One HTTP seam with explicit POST idempotency guardrails (M2.2).
+
+    GET (idempotent): transient statuses, ReadTimeout and 504 retry as
+    before. POST (billable): ConnectionError/ConnectTimeout, 429 and 503
+    retry (Retry-After honored, capped); 500/502 get at most one retry;
+    ReadTimeout and 504 never auto-retry by default because the provider
+    may still be generating (and billing) the completion. Fatal statuses
+    never retry. Cancellation is checked before every attempt and sleep.
+    """
+    is_post = str(method or "").upper() == "POST"
     attempt = 0
     while True:
         if is_cancelled(cancel_event):
@@ -589,11 +878,27 @@ def _request_with_retry(
                 response = requests.get(url, headers=headers, timeout=timeout)
             else:
                 response = requests.post(url, json=payload, headers=headers, timeout=timeout)
+        except requests.exceptions.ReadTimeout as exc:
+            if is_post and not retry_on_read_timeout:
+                raise ProviderError(
+                    sanitize_error(
+                        "Request timed out after the provider accepted the connection. "
+                        "It was not auto-retried to avoid duplicate billing — wait and "
+                        "check the provider dashboard before trying again.",
+                        resolved.api_key,
+                    )
+                ) from exc
+            if attempt <= max_retries:
+                if is_cancelled(cancel_event):
+                    raise ProviderCancelled()
+                time.sleep(backoff_sec * (2 ** (attempt - 1)))
+                continue
+            raise ProviderError(sanitize_error(f"Network error: {exc}", resolved.api_key))
         except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as exc:
             if attempt <= max_retries:
                 if is_cancelled(cancel_event):
                     raise ProviderCancelled()
-                time.sleep(backoff_sec * attempt)
+                time.sleep(backoff_sec * (2 ** (attempt - 1)))
                 continue
             raise ProviderError(sanitize_error(f"Network error: {exc}", resolved.api_key))
         except requests.exceptions.RequestException as exc:
@@ -605,10 +910,27 @@ def _request_with_retry(
             message = f"Provider returned HTTP {status_code}"
             raise ProviderError(f"{message}: {detail}".rstrip(": ") if detail else message, status_code)
         if status_code in TRANSIENT_STATUSES:
-            if attempt <= max_retries:
+            if is_post and status_code == 504 and not retry_on_read_timeout:
+                raise ProviderError(
+                    sanitize_error(
+                        "Provider returned HTTP 504 (gateway timeout). The request "
+                        "was not auto-retried to avoid duplicate billing — wait and "
+                        "check the provider dashboard before trying again.",
+                        resolved.api_key,
+                    ),
+                    status_code,
+                )
+            # POST 500/502: at most one retry (conservative double-billing cap).
+            retry_cap = 1 if (is_post and status_code in (500, 502)) else max_retries
+            if attempt <= retry_cap:
                 if is_cancelled(cancel_event):
                     raise ProviderCancelled()
-                time.sleep(backoff_sec * attempt)
+                delay = None
+                if status_code in (429, 503):
+                    delay = _retry_after_seconds(response)
+                if delay is None:
+                    delay = backoff_sec * (2 ** (attempt - 1))
+                time.sleep(delay)
                 continue
             raise ProviderError(
                 f"Provider returned HTTP {status_code} after {attempt} attempts.", status_code
@@ -628,67 +950,34 @@ def _parse_json(response: Any, resolved: ResolvedProviderConfig, status_code: Op
 
 
 def headers_for(resolved: ResolvedProviderConfig) -> dict[str, str]:
-    if resolved.kind == "anthropic":
-        headers = {
-            "anthropic-version": ANTHROPIC_VERSION,
-            "content-type": "application/json",
-        }
-        if resolved.api_key:
-            headers["x-api-key"] = resolved.api_key
-        return headers
-    if resolved.kind == "gemini":
-        headers = {"Content-Type": "application/json"}
-        if resolved.api_key:
-            headers["x-goog-api-key"] = resolved.api_key
-        return headers
-    headers = {"Content-Type": "application/json"}
-    if resolved.api_key:
-        headers["Authorization"] = f"Bearer {resolved.api_key}"
-    return headers
+    return _adapter_for_kind(resolved.kind).headers(resolved.api_key, resolved.requires_key)
 
 
 # ---------------------------------------------------------------------------
 # Chat completions
 # ---------------------------------------------------------------------------
 
-def _extract_openai_text(data: Any, resolved: ResolvedProviderConfig, status_code: Optional[int]) -> str:
+def _extract_adapter_text(data: Any, resolved: ResolvedProviderConfig, status_code: Optional[int]) -> str:
     try:
-        content = data["choices"][0]["message"]["content"]
-    except (ValueError, TypeError, KeyError, IndexError) as exc:
+        content = _adapter_for_kind(resolved.kind).extract_text(data)
+    except _MalformedResponse as exc:
         raise ProviderError(
             sanitize_error(f"Malformed provider response: {exc}", resolved.api_key), status_code
-        )
+        ) from exc
     return _require_text(content, resolved, status_code)
 
 
+# Backwards-compatible wrappers (historical private names).
+def _extract_openai_text(data: Any, resolved: ResolvedProviderConfig, status_code: Optional[int]) -> str:
+    return _extract_adapter_text(data, resolved, status_code)
+
+
 def _extract_anthropic_text(data: Any, resolved: ResolvedProviderConfig, status_code: Optional[int]) -> str:
-    if isinstance(data, dict) and isinstance(data.get("content"), str):
-        return _require_text(data["content"], resolved, status_code)
-    blocks = data.get("content") if isinstance(data, dict) else None
-    if not isinstance(blocks, list):
-        raise ProviderError(
-            sanitize_error("Malformed provider response: expected Anthropic content blocks", resolved.api_key),
-            status_code,
-        )
-    parts = [
-        str(block.get("text") or "")
-        for block in blocks
-        if isinstance(block, dict) and block.get("type", "text") == "text"
-    ]
-    return _require_text("\n".join(p for p in parts if p), resolved, status_code)
+    return _extract_adapter_text(data, resolved, status_code)
 
 
 def _extract_gemini_text(data: Any, resolved: ResolvedProviderConfig, status_code: Optional[int]) -> str:
-    try:
-        parts = data["candidates"][0]["content"]["parts"]
-    except (ValueError, TypeError, KeyError, IndexError) as exc:
-        raise ProviderError(
-            sanitize_error(f"Malformed provider response: {exc}", resolved.api_key), status_code
-        )
-    if not isinstance(parts, list):
-        return _require_text("", resolved, status_code)
-    texts = [str(part.get("text") or "") for part in parts if isinstance(part, dict)]
-    return _require_text("\n".join(t for t in texts if t), resolved, status_code)
+    return _extract_adapter_text(data, resolved, status_code)
 
 
 def _require_text(content: Any, resolved: ResolvedProviderConfig, status_code: Optional[int]) -> str:
@@ -716,42 +1005,10 @@ def chat_completion(
         )
     url = _chat_url(resolved)
     headers = headers_for(resolved)
-    if resolved.kind == "anthropic":
-        payload: dict[str, Any] = {
-            "model": resolved.model,
-            # 8192 by default: exhaustive/study summaries need room; an
-            # explicit positive max_tokens (probe/planner/repair) is honored.
-            "max_tokens": max_tokens or ANTHROPIC_DEFAULT_MAX_TOKENS,
-            "messages": [{"role": "user", "content": user_text}],
-        }
-        if system_prompt and system_prompt.strip():
-            payload["system"] = system_prompt
-        if temperature is not None:
-            payload["temperature"] = temperature
-    elif resolved.kind == "gemini":
-        payload = {
-            "system_instruction": {"parts": [{"text": system_prompt}]},
-            "contents": [{"role": "user", "parts": [{"text": user_text}]}],
-        }
-        generation: dict[str, Any] = {}
-        if temperature is not None:
-            generation["temperature"] = temperature
-        if max_tokens is not None:
-            generation["maxOutputTokens"] = max_tokens
-        if generation:
-            payload["generationConfig"] = generation
-    else:
-        payload = {
-            "model": resolved.model,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_text},
-            ],
-        }
-        if temperature is not None:
-            payload["temperature"] = temperature
-        if max_tokens is not None:
-            payload["max_tokens"] = max_tokens
+    adapter = _adapter_for_kind(resolved.kind)
+    payload = adapter.build_chat_payload(
+        resolved.model, system_prompt, user_text, max_tokens, temperature
+    )
 
     response, status_code = _request_with_retry(
         resolved, method="POST", url=url, headers=headers, payload=payload,
@@ -766,11 +1023,7 @@ def chat_completion(
         provider=resolved.kind,
         model=resolved.model,
     )
-    if resolved.kind == "anthropic":
-        return _extract_anthropic_text(data, resolved, status_code)
-    if resolved.kind == "gemini":
-        return _extract_gemini_text(data, resolved, status_code)
-    return _extract_openai_text(data, resolved, status_code)
+    return _extract_adapter_text(data, resolved, status_code)
 
 
 # ---------------------------------------------------------------------------
@@ -778,34 +1031,7 @@ def chat_completion(
 # ---------------------------------------------------------------------------
 
 def _extract_model_ids(data: Any, kind: str) -> list[str] | None:
-    raw: Any = None
-    if isinstance(data, dict):
-        raw = data.get("data") if data.get("data") is not None else data.get("models")
-    elif isinstance(data, list):
-        raw = data
-    if not isinstance(raw, list):
-        return None
-    models: list[str] = []
-    seen: set[str] = set()
-    for item in raw:
-        if kind == "gemini" and isinstance(item, dict):
-            methods = item.get("supportedGenerationMethods")
-            if isinstance(methods, list) and "generateContent" not in methods:
-                continue
-            model_id = str(item.get("name") or item.get("id") or "")
-        elif isinstance(item, dict):
-            model_id = str(item.get("id") or item.get("name") or "")
-        else:
-            model_id = str(item or "")
-        model_id = model_id.strip()
-        if model_id.startswith("models/"):
-            model_id = model_id[len("models/"):].strip()
-        if not model_id or model_id in seen:
-            continue
-        seen.add(model_id)
-        models.append(model_id)
-    models.sort(key=str.lower)
-    return models
+    return _adapter_for_kind(kind).extract_model_ids(data)
 
 
 def fetch_models_for(
@@ -830,6 +1056,18 @@ def fetch_models_for(
         return FetchModelsResult(False, [], sanitize_error(f"Model request failed: {exc}", resolved.api_key))
 
     status_code = _status_of(response)
+    if status_code in (404, 405, 501):
+        # Soft fallback (M2.2): endpoint exists but offers no /models
+        # listing (common on gateways/proxies/local servers). Manual
+        # Model ID entry still works — this is not a connection failure.
+        return FetchModelsResult(
+            False,
+            [],
+            "This provider does not expose a model list (/models unavailable). "
+            "Type a model ID manually in the field below.",
+            status_code,
+            discovery_unsupported=True,
+        )
     if status_code is not None and status_code >= 400:
         detail = sanitize_error(getattr(response, "text", ""), resolved.api_key)
         message = f"Provider returned HTTP {status_code}"
@@ -840,13 +1078,34 @@ def fetch_models_for(
         payload = response.json()
     except (ValueError, TypeError) as exc:
         return FetchModelsResult(
-            False, [], sanitize_error(f"Malformed model list: {exc}", resolved.api_key), status_code
+            False,
+            [],
+            sanitize_error(
+                "This provider did not return a readable model list. "
+                f"Type a model ID manually in the field below. ({exc})",
+                resolved.api_key,
+            ),
+            status_code,
+            discovery_unsupported=True,
         )
     models = _extract_model_ids(payload, resolved.kind)
     if models is None:
-        return FetchModelsResult(False, [], "Malformed model list: expected a list of models.", status_code)
+        return FetchModelsResult(
+            False,
+            [],
+            "This provider did not return a readable model list. "
+            "Type a model ID manually in the field below.",
+            status_code,
+            discovery_unsupported=True,
+        )
     if not models:
-        return FetchModelsResult(False, [], "No models were returned by the provider.", status_code)
+        return FetchModelsResult(
+            False,
+            [],
+            "This provider returned no models. Type a model ID manually in the field below.",
+            status_code,
+            discovery_unsupported=True,
+        )
     return FetchModelsResult(True, models, f"Found {len(models)} model(s).", status_code)
 
 

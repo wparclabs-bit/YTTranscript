@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { getBridge } from "../../lib/bridge";
 import { PROVIDER_TEMPLATES } from "../../lib/sharedCatalog";
-import { canShowHtmlExport, canShowPdfExport } from "../../lib/capabilities";
+import { canShowHtmlExport, canShowPdfExport, modelDiscoveryNotice } from "../../lib/capabilities";
 import type { AiProfile, AiProviderKind, Config, PlatformCapabilities } from "../../lib/types";
 import { Badge, Button, IconButton, Select, Toggle, inputClass } from "../../components/ui";
 import { useI18n } from "../../lib/I18nContext";
@@ -105,7 +105,7 @@ export function AiProviderSection({
   const [busy, setBusy] = useState<string | null>(null);
   const [connection, setConnection] = useState<string | null>(null);
   const [models, setModels] = useState<string[]>([]);
-  const [modelFeedback, setModelFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [modelFeedback, setModelFeedback] = useState<{ ok: boolean; message: string; soft?: boolean } | null>(null);
 
   const profiles = draft.ai_profiles ?? [];
   const selectedProfile =
@@ -231,11 +231,18 @@ export function AiProviderSection({
     setBusy(null);
     if (result.ok && result.data) {
       setModels(result.data.models);
-      const message = result.data.ok
-        ? t("settingsAi.modelsLoaded", { count: result.data.models.length })
-        : result.data.message || t("settingsAi.couldNotFetchModels");
-      setModelFeedback({ ok: result.data.ok, message });
-      if (!result.data.ok) onToast(message);
+      const notice = modelDiscoveryNotice(result.data);
+      if (notice === "soft") {
+        // M2.2: endpoint offers no /models listing — neutral notice, no
+        // error toast; manual Model ID entry below still works.
+        setModelFeedback({ ok: false, soft: true, message: t("settingsAi.modelsDiscoverySoft") });
+      } else {
+        const message = result.data.ok
+          ? t("settingsAi.modelsLoaded", { count: result.data.models.length })
+          : result.data.message || t("settingsAi.couldNotFetchModels");
+        setModelFeedback({ ok: result.data.ok, message });
+        if (!result.data.ok) onToast(message);
+      }
     } else {
       const message = formatError(result, t("settingsAi.couldNotFetchModels"));
       setModelFeedback({ ok: false, message });
@@ -786,9 +793,11 @@ export function AiProviderSection({
                           aria-live="polite"
                           className={`mt-1.5 min-h-[16px] text-[11px] ${
                             modelFeedback
-                              ? modelFeedback.ok
-                                ? "text-success"
-                                : "text-danger"
+                              ? modelFeedback.soft
+                                ? "text-warning"
+                                : modelFeedback.ok
+                                  ? "text-success"
+                                  : "text-danger"
                               : "text-muted"
                           }`}
                         >

@@ -525,6 +525,9 @@ class AiBridge:
                 "message": self._scrub(result.message, transient),
                 "status_code": result.status_code,
                 "profile_id": resolved.profile_id,
+                "discovery_unsupported": bool(
+                    getattr(result, "discovery_unsupported", False)
+                ),
             })
         except Exception as exc:
             return self._classified_err(exc)

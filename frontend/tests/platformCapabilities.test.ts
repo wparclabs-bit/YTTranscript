@@ -13,6 +13,7 @@ import {
   canShowAutoTranscribeNoCaption,
   fallbackSettingsSection,
   fallbackView,
+  modelDiscoveryNotice,
   visibleNavItems,
   visibleSettingsSections,
 } from "../src/lib/capabilities.ts";
@@ -106,6 +107,14 @@ test("fallbackView/fallbackSettingsSection: mobile falls back, desktop untouched
     fallbackSettingsSection("transcription", DESKTOP_WINDOWS_CAPABILITIES),
     "transcription",
   );
+});
+
+test("modelDiscoveryNotice: soft vs hard vs ok (M2.2)", () => {
+  assert.equal(modelDiscoveryNotice({ ok: true }), null);
+  assert.equal(modelDiscoveryNotice({ ok: true, discovery_unsupported: true }), null);
+  assert.equal(modelDiscoveryNotice({ ok: false, discovery_unsupported: true }), "soft");
+  assert.equal(modelDiscoveryNotice({ ok: false, discovery_unsupported: false }), "error");
+  assert.equal(modelDiscoveryNotice({ ok: false }), "error");
 });
 
 test("views gate desktop-only surfaces on capabilities (source pins)", () => {

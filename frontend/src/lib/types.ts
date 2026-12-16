@@ -911,7 +911,15 @@ export type Bridge = {
   fetch_ai_models(
     payload: AiConnectionPayload,
   ): Promise<
-    Envelope<{ ok: boolean; models: string[]; message: string; status_code: number | null; profile_id?: string }>
+    Envelope<{
+      ok: boolean;
+      models: string[];
+      message: string;
+      status_code: number | null;
+      profile_id?: string;
+      /** M2.2: endpoint has no /models listing — manual entry still works. */
+      discovery_unsupported?: boolean;
+    }>
   >;
   upsert_ai_profile(
     payload: Partial<AiProfile> & { transient_api_key?: string },

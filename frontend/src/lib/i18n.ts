@@ -241,6 +241,8 @@ const EN = {
     connectionTestFailed: "Connection test failed",
     couldNotSaveKeyBeforeFetch: "Could not save the API key before fetching models",
     modelsLoaded: "{{count}} models loaded",
+    modelsDiscoverySoft:
+      "Auto-listing is unavailable for this endpoint — type any model ID directly below.",
     couldNotFetchModels: "Could not fetch models",
     couldNotSaveProfile: "Could not save provider profile",
     profileSavedButNotActive: "Profile saved, but could not set it active",
@@ -1370,6 +1372,8 @@ const ID: UiDictionary = {
     connectionTestFailed: "Uji koneksi gagal",
     couldNotSaveKeyBeforeFetch: "Tidak dapat menyimpan API Key sebelum mengambil model",
     modelsLoaded: "{{count}} model dimuat",
+    modelsDiscoverySoft:
+      "Daftar model otomatis tidak tersedia untuk endpoint ini — ketik ID model apa pun secara langsung di bawah.",
     couldNotFetchModels: "Tidak dapat mengambil model",
     couldNotSaveProfile: "Tidak dapat menyimpan profil penyedia",
     profileSavedButNotActive: "Profil tersimpan, tetapi tidak dapat diaktifkan",

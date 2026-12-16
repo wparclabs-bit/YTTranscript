@@ -64,6 +64,22 @@ export function fallbackView(view: ViewId, caps: PlatformCapabilities): ViewId {
   return view;
 }
 
+export type ModelDiscoveryNotice = "soft" | "error" | null;
+
+/**
+ * M2.2: classify a /models fetch outcome. `soft` = endpoint offers no
+ * model listing (404/405/501/empty) — manual model entry still works, so
+ * the UI shows a neutral notice instead of an error. `error` = hard
+ * failure (auth/network/vault) that the user must fix.
+ */
+export function modelDiscoveryNotice(result: {
+  ok: boolean;
+  discovery_unsupported?: boolean;
+}): ModelDiscoveryNotice {
+  if (result.ok) return null;
+  return result.discovery_unsupported ? "soft" : "error";
+}
+
 /** Section shown when the requested settings section is gated off. */
 export function fallbackSettingsSection(
   section: SettingsSection,

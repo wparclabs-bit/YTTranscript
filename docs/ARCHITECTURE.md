@@ -1,6 +1,6 @@
-# ARCHITECTURE - YTTranscript (v1.14.0 in progress)
+# ARCHITECTURE - YTTranscript (v1.14.0)
 
-**Status:** v1.14.0 release prep on `feat/v1.14.0` (Preset Packs, in-app User Guide launcher, Light hover contrast; portable ZIP + clean-room smoke done, pending user visual verification). v1.13.0 is the latest released version (`main` @ `64a88cb`, tagged `v1.13.0`, 2026-12-14; token usage tracking + Meta-Summary discoverability). v1.12.0 (dual-language UI), v1.11.0 (multi-video Meta-Summary), v1.10.0 (UI/UX overhaul) and v1.9.0 (Phase C live recorder) are the preceding releases. End-user workflows are documented in [`USER_GUIDE.md`](USER_GUIDE.md); the forward plan lives in
+**Status:** v1.14.0 released (merge `3e26336` on `main`, tagged `v1.14.0`, 2026-12-15; Preset Packs, in-app User Guide launcher, Light hover contrast). v1.13.0 (token usage tracking + Meta-Summary discoverability, `main` @ `64a88cb`, tagged `v1.13.0`, 2026-12-14), v1.12.0 (dual-language UI), v1.11.0 (multi-video Meta-Summary), v1.10.0 (UI/UX overhaul) and v1.9.0 (Phase C live recorder) are the preceding releases. The next track is Milestone 1 (`v1.15.0` contracts) under [ADR 0014](adr/0014-cross-platform-standalone-architecture.md) — see §18. End-user workflows are documented in [`USER_GUIDE.md`](USER_GUIDE.md); the forward plan lives in
 [`../ROADMAP.md`](../ROADMAP.md); decisions live in [`adr/`](adr/); stage
 history in [`PROGRESS.md`](PROGRESS.md).
 
@@ -692,3 +692,20 @@ without changing the YouTube caption path.
   hidden imports; `numpy` is excluded. `data/recordings/`, raw `*.wav` under
   `data/`, `secrets.dat`, `config.json`, ffmpeg sidecars and whisper payloads
   are all rejected by `scripts/package_portable.py`.
+
+---
+
+## 18. Cross-platform direction (ADR 0014, planned — not shipped)
+
+The forward direction is recorded in
+[`adr/0014-cross-platform-standalone-architecture.md`](adr/0014-cross-platform-standalone-architecture.md):
+one React codebase (`frontend/`) behind the strict `Bridge` seam
+(`frontend/src/lib/types.ts` type; `RealBridge` in `bridge.ts`), a planned
+`PlatformCapabilities` contract gating desktop-only features (local Whisper,
+`yt-dlp` fallback, WASAPI loopback, native PDF/HTML export), a platform-
+agnostic `SecretStore` (`get`/`set`/`delete`/`status`) over DPAPI today and
+Android Keystore / iOS + macOS Keychain later, shared
+`shared/providers.json` + `shared/models.json` catalogs for Python and
+TypeScript, and Capacitor mobile shells (Android first, then iOS via SPM;
+macOS via PyWebView). Nothing in this section is implemented yet; Milestones
+1–4 are planned in [`../ROADMAP.md`](../ROADMAP.md).

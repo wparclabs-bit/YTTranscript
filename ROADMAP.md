@@ -4,17 +4,17 @@
 
 | Item | Value |
 |---|---|
-| Current release | **v1.13.0 - Actual Token Usage & Meta-Summary Discoverability** (`feat/v1.13-token-usage-meta-ux`, merged to `main` as `64a88cb`, tagged `v1.13.0`, released 2026-12-14) |
-| Previous release | **v1.12.0 - UI Dual-Language EN/ID** (merge `27116f7` on `main`, released 2026-12-14) |
-| Older release | **v1.11.0 - Multi-Video Meta-Summary** (merge `2dd316b` on `main`, released 2026-12-14) |
-| Next milestone | **v1.14.0 - Preset Packs, In-App User Guide & Light Hover Contrast** (`feat/v1.14.0`, portable ZIP built and clean-room smoke-tested; pending user visual verification, tag and release), then the deferred backlog: Phase B Slice B2 (NVIDIA NIM Riva gRPC) remains **Deferred** (ADR 0012 §7); Phase C hardware QA sign-off is manual |
-| Test baseline | **1020/1020** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **156/156** frontend tests (`npm test`); 968 backend / 147 frontend at v1.13.0 -> 1020 / 156 on `feat/v1.14.0` |
+| Current release | **v1.14.0 - Preset Packs, In-App User Guide & Light Hover Contrast** (`feat/v1.14.0`, merged to `main` as `3e26336`, tagged `v1.14.0`, released 2026-12-15) |
+| Previous release | **v1.13.0 - Actual Token Usage & Meta-Summary Discoverability** (`feat/v1.13-token-usage-meta-ux`, merged to `main` as `64a88cb`, tagged `v1.13.0`, released 2026-12-14) |
+| Older release | **v1.12.0 - UI Dual-Language EN/ID** (merge `27116f7` on `main`, released 2026-12-14) |
+| Next milestone | **Milestone 1 — v1.15.0: Repo Hygiene, Vault Hardening & Cross-Platform Contracts** (docs/ADR kickoff on `docs/v1.15-cross-platform-foundation`, M1.1 under review), then Milestones 2–4 (v1.16.0 modular bridge → v2.0.0-android standalone → v2.1.0-apple) per [ADR 0014](docs/adr/0014-cross-platform-standalone-architecture.md); deferred backlog: Phase B Slice B2 (NVIDIA NIM Riva gRPC) remains **Deferred** (ADR 0012 §7); Phase C hardware QA sign-off is manual |
+| Test baseline | **1020/1020** backend (`py -3.12 -m unittest discover -s tests -p "test*.py"`) + **156/156** frontend tests (`npm test`) at v1.14.0 (968 backend / 147 frontend at v1.13.0) |
 | Runtime rule | 100% pure Python at runtime — no Node, Deno, browser or network dependency for rendering/export; `ffmpeg.exe` is an **optional on-demand audio sidecar** (never bundled in the ZIP) |
-| Tag rule | `v1.13.0`, `v1.12.0`, `v1.11.0`, `v1.10.0`, `v1.9.0`, `v1.8.2`, `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
+| Tag rule | `v1.14.0`, `v1.13.0`, `v1.12.0`, `v1.11.0`, `v1.10.0`, `v1.9.0`, `v1.8.2`, `v1.8.1`, `v1.8.0`, `v1.7.0`, `v1.6.0`, `v1.5.1`, `v1.5.0`, `v1.4.0`, `v1.3.2`, `v1.3.1`, `v1.3.0`, `v1.2.1`, `v1.2` and `v1.1` tags are **immutable**; never move or rebuild them |
 
 ---
 
-## v1.14.0 - 2026-12-15 (`feat/v1.14.0`, not tagged yet)
+## v1.14.0 - 2026-12-15 (`feat/v1.14.0`, released: merge `3e26336`, tag `v1.14.0`)
 
 Preset Packs, In-App User Guide and Light-mode Hover Contrast in three waves:
 Wave 1 backend (bounded Preset Pack JSON export/import, custom preset delete,
@@ -25,12 +25,71 @@ Engine & Appearance, bilingual copy, and the WCAG AA Light `accent-hover`
 token); Wave 3 version bump, bilingual docs, refreshed 17 screenshots and
 regenerated guides, PyInstaller + portable packaging, and the clean-room smoke
 test. The portable artifact is built by `scripts/package_portable.py` from the
-PyInstaller output; it is not merged to `main` and carries no tag until the user
-verifies the visuals. Local artifact: `dist/YTTranscript-v1.14.0-Portable-win64.zip`
+PyInstaller output; released on `main` as merge `3e26336` and tagged `v1.14.0`
+(README download links and SHA-256 refreshed in `1f309a9`).
+Local artifact: `dist/YTTranscript-v1.14.0-Portable-win64.zip`
 — 97,900,802 bytes, 295 entries, SHA-256
 `b248c7873470f880d6372bc7d9c11fed3e20159f3dfe36c6e0f61b40872321ca`; the
 clean-room smoke at `D:\WingAI\Cleanroom\YTTranscript\YTTranscript.exe` exited 0
 with `mode:"real"`, `ready:true`, `version:"1.14.0"` and `errors:[]`.
+
+---
+
+## Upcoming — Cross-Platform & AI Hardening (Milestones 1–4, ADR 0014)
+
+Decision record: [`docs/adr/0014-cross-platform-standalone-architecture.md`](docs/adr/0014-cross-platform-standalone-architecture.md).
+Direction: **Android standalone first → Apple ecosystem (iPhone iOS + macOS)**;
+mobile runs 100% on-device (no companion PC/server). One React codebase
+(`frontend/`) behind the strict `Bridge` seam (`frontend/src/lib/bridge.ts`,
+type in `frontend/src/lib/types.ts`); desktop-only capabilities gated by a
+new `PlatformCapabilities` contract. Tracked on GitHub Project #3
+*YTTranscript Super App Roadmap* (`wparclabs-bit`).
+
+### Milestone 1 — `v1.15.0`: Repo Hygiene, Vault Hardening & Cross-Platform Contracts
+
+- [ ] **M1.1** Sync v1.14.0 docs & author ADR 0014 (Cross-Platform Standalone Architecture) — *this docs branch*
+- [ ] **M1.2** Introduce `SecretStore` interface & harden DPAPI vault (last-4 hints,
+  `.bak` + corruption warning, atomic profile+key writes, active-key-only
+  scrubbing, strip legacy plaintext fallbacks, preserve Gemini STT key reuse)
+- [ ] **M1.3** Extract shared provider templates & model capability catalog
+  (`shared/providers.json`, `shared/models.json`) as single source of truth
+  for Python & TypeScript
+- [ ] **M1.4** Add `PlatformCapabilities` contract to `Bridge` & `MockBridge`
+  to cleanly gate desktop-only UI features
+
+### Milestone 2 — `v1.16.0`: Smart Multi-Model & Modular Bridge
+
+- [ ] **M2.1** Split `src/ui_bridge.py` (3,446 lines) into focused domain
+  sub-bridges with zero JS API regressions
+- [ ] **M2.2** Refactor `src/ai_providers.py` into protocol adapter registry +
+  explicit POST retry/idempotency guardrails + soft `/models` discovery fallback UX
+- [ ] **M2.3** Model-aware chunking, pre-flight context warnings & rich
+  `ai_saved_models` presets (optional chunk limit, temperature, max tokens,
+  paired prompt preset)
+
+### Milestone 3 — `v2.0.0-android`: Android Standalone App
+
+- [ ] **M3.1** Responsive mobile UI overhaul (Impeccable skill: bottom
+  navigation, slide-over sheets, `safe-area-inset` handling, touch targets,
+  zero desktop regression)
+- [ ] **M3.2** Capacitor Android project setup & Keystore plugin compatibility
+  spike (Capacitor 9 vs. 8 — ADR 0014 §5 gate)
+- [ ] **M3.3** TypeScript `CapacitorBridge` core (native `CapacitorHttp` AI
+  adapters, store-safe YouTube caption fetcher, shared chunker/summarizer,
+  local document store)
+- [ ] **M3.4** Android Share Intent ("Share from YouTube → YTTranscript") &
+  signed APK/AAB build pipeline
+
+### Milestone 4 — `v2.1.0-apple`: Apple Ecosystem (iPhone & macOS)
+
+- [ ] **M4.1** Capacitor iOS target (Swift Package Manager), iOS Keychain
+  `SecretStore` adapter & iOS Share Extension
+- [ ] **M4.2** macOS Keychain backend for Python `SecretStore`, PyWebView
+  WebKit verification & signed macOS `.app`/`.dmg` packaging
+
+**Non-goals (v2.0):** no cross-device cloud sync server, no system-audio
+recording on mobile, no bundled Python/`yt-dlp` or video-stream downloads
+on mobile (ADR 0014 §4/§6).
 
 ---
 
@@ -565,7 +624,7 @@ only after the current release ships, and write an ADR before implementation.
   *(Shipped in v1.7.0 Stage 3 — ADR 0010 uses `data/watchlist.json`, gitignored and ZIP-excluded.)*
 - **In-app update checker + preset packs.** GitHub Releases check with release notes (never
   auto-install), and JSON preset-pack export/import with schema version and merge strategies.
-  *(Update checker shipped in v1.7.0 Stage 1; **preset packs JSON export/import remain deferred**.)*
+  *(Update checker shipped in v1.7.0 Stage 1; preset packs JSON export/import shipped in **v1.14.0**.)*
 - **NVIDIA NIM Riva gRPC STT (Phase B Slice B2).** *(Remains **Deferred** per ADR 0012 §7.)*
 - **Dual-Language UI (EN/ID).** The v1.11.0 Meta-Summary surface ships with a typed EN/ID
   dictionary; a full interface language toggle ships in **v1.12.0** — persistent

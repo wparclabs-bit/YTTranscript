@@ -2,7 +2,24 @@
 
 **Purpose:** survive interruptions. This file is the authoritative record of what has been done, what is in flight, and exactly where to resume. It is updated at the end of every stage and immediately on any interruption.
 
-**Last updated:** 2026-12-15 — v1.14.0 release prep on `feat/v1.14.0` (backend + frontend + docs + packaging + clean-room smoke). The most recent block is at the top; older entries are archival.
+**Last updated:** 2026-12-16 — v1.15.0 Milestone 1 docs kickoff on `docs/v1.15-cross-platform-foundation` (ADR 0014 + v1.14.0 doc sync; documentation only, no code/tests). The most recent block is at the top; older entries are archival.
+
+**2026-12-16 - v1.15.0 MILESTONE 1 KICKOFF (`docs/v1.15-cross-platform-foundation`, documentation only)**
+v1.14.0 has **shipped** (merge `3e26336`, tag `v1.14.0`, README/CHANGELOG
+current at `1f309a9`); this branch fixes the remaining stale release status
+in `ROADMAP.md`, this file, `docs/ARCHITECTURE.md`, and `AGENTS.md`, authors
+**ADR 0014** ([`adr/0014-cross-platform-standalone-architecture.md`](adr/0014-cross-platform-standalone-architecture.md),
+Accepted) and records the 4-Milestone Cross-Platform & AI Hardening plan
+(M1 v1.15.0 contracts → M2 v1.16.0 modular bridge → M3 v2.0.0-android
+standalone → M4 v2.1.0-apple). ADR 0009 is left untouched as an accepted
+historical record; its Anthropic 4096-token note vs shipped
+`ANTHROPIC_DEFAULT_MAX_TOKENS = 8192` (`src/ai_providers.py:33`) is recorded
+in ADR 0014 Context. GitHub Project #3 (*YTTranscript Super App Roadmap*)
+carries M1.1–M4.2 as issues (M1.1 under review, M1.2–M1.4 Ready, M2–M4
+Backlog).
+**Resume here: review this docs diff, then start M1.2 (`SecretStore` +
+DPAPI hardening) on a feature branch from `main`. Do not move any released
+tag (through `v1.14.0`).**
 
 **2026-12-15 - v1.14.0 RELEASE PREP (`feat/v1.14.0`, not tagged yet)**
 Preset Packs, In-App User Guide and Light-mode Hover Contrast in three waves.

@@ -19,9 +19,11 @@ import {
   X,
 } from "lucide-react";
 import { getBridge } from "../../lib/bridge";
+import { canShowAutoTranscribeNoCaption } from "../../lib/capabilities";
 import type {
   Config,
   FfmpegStatus,
+  PlatformCapabilities,
   SttKeyInfo,
   SttKeyStatuses,
   SttLanguage,
@@ -129,6 +131,7 @@ export type SttFlushResult =
   | null;
 
 type TranscriptionSectionProps = {
+  capabilities?: PlatformCapabilities;
   config: Config;
   draft: Config;
   setDraft: Dispatch<SetStateAction<Config>>;
@@ -147,6 +150,7 @@ type TranscriptionSectionProps = {
 };
 
 export function TranscriptionSection({
+  capabilities: capabilitiesProp,
   config,
   draft,
   setDraft,
@@ -164,6 +168,7 @@ export function TranscriptionSection({
   onDirtyChange,
 }: TranscriptionSectionProps) {
   const bridge = getBridge();
+  const caps = capabilitiesProp ?? bridge.capabilities;
   const { t, formatError, lang } = useI18n();
 
   const setNumber = (key: (typeof NUMBER_KEYS)[number], value: string) => {
@@ -463,7 +468,7 @@ export function TranscriptionSection({
                         options={STT_PROVIDERS.filter(
                           (provider) =>
                             provider.id !== "whisper_local" ||
-                            bridge.capabilities.can_transcribe_local_whisper,
+                            caps.can_transcribe_local_whisper,
                         ).map((provider) => ({
                           value: provider.id,
                           label:
@@ -862,19 +867,21 @@ export function TranscriptionSection({
                     </div>
                   ) : null}
 
-                  <div className="mt-3 rounded-lg border border-subtle bg-surface/50 p-3">
-                    <Toggle
-                      checked={draft.auto_transcribe_no_caption}
-                      onChange={(value) =>
-                        setDraft((current) => ({
-                          ...current,
-                          auto_transcribe_no_caption: value,
-                        }))
-                      }
-                      label={t("settingsStt.autoTranscribe")}
-                      hint={t("settingsStt.autoTranscribeHint")}
-                    />
-                  </div>
+                  {canShowAutoTranscribeNoCaption(caps) ? (
+                    <div className="mt-3 rounded-lg border border-subtle bg-surface/50 p-3">
+                      <Toggle
+                        checked={draft.auto_transcribe_no_caption}
+                        onChange={(value) =>
+                          setDraft((current) => ({
+                            ...current,
+                            auto_transcribe_no_caption: value,
+                          }))
+                        }
+                        label={t("settingsStt.autoTranscribe")}
+                        hint={t("settingsStt.autoTranscribeHint")}
+                      />
+                    </div>
+                  ) : null}
 
                   {!isLocalWhisper ? (
                   <div className="mt-3 space-y-2">

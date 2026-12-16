@@ -11,12 +11,14 @@ import {
   Trash2,
 } from "lucide-react";
 import { useI18n } from "../lib/I18nContext";
-import type { JobState, LogEvent } from "../lib/types";
+import { canShowOpenFolder } from "../lib/capabilities";
+import type { JobState, LogEvent, PlatformCapabilities } from "../lib/types";
 import { Badge, Button, CountChip, EmptyState, IconButton } from "../components/ui";
 import { TokenUsagePill } from "../components/TokenUsagePill";
 import { WorkingOrbitRing } from "../components/WorkingOrbitRing";
 
 type LivePipelineProps = {
+  capabilities?: PlatformCapabilities;
   job: JobState | null;
   logs: LogEvent[];
   logsExpanded: boolean;
@@ -146,6 +148,7 @@ function levelClass(level: string): string {
 }
 
 export function LivePipeline({
+  capabilities,
   job,
   logs,
   logsExpanded,
@@ -205,7 +208,9 @@ export function LivePipeline({
   const working = job.status === "running" && !job.paused;
   const counts = job.counts ?? { success: 0, skipped: 0, failed: 0, cancelled: 0 };
   const canOpenResult =
-    job.status === "done" && (Boolean(job.result_dir) || (counts.success ?? 0) > 0);
+    job.status === "done" &&
+    (Boolean(job.result_dir) || (counts.success ?? 0) > 0) &&
+    (!capabilities || canShowOpenFolder(capabilities));
 
   return (
     <div className="mx-auto w-full max-w-[980px] px-8 py-8">

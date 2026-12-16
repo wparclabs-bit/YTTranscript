@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Bot, Database, MessageSquareText, Share2, Wrench, X } from "lucide-react";
 import { getBridge } from "../lib/bridge";
+import { visibleSettingsSections } from "../lib/capabilities";
 import type {
   AppUpdateResult,
   Config,
+  PlatformCapabilities,
   FfmpegStatus,
   Preset,
   SettingsSection,
@@ -23,6 +25,7 @@ import { ExportsSection } from "./settings/ExportsSection";
 type Theme = "dark" | "light";
 
 type SettingsModalProps = {
+  capabilities?: PlatformCapabilities;
   open: boolean;
   section: SettingsSection;
   config: Config;
@@ -55,6 +58,7 @@ const NAV: Array<{ id: SettingsSection; labelKey: string; icon: typeof Bot }> = 
 ];
 
 export function SettingsModal({
+  capabilities,
   open,
   section,
   config,
@@ -206,7 +210,12 @@ export function SettingsModal({
 
       <div className="flex min-h-0 flex-1">
         <nav aria-label={t("settingsModal.navSections")} className="w-[192px] shrink-0 border-r border-subtle bg-rail/60 p-2.5">
-          {NAV.map(({ id, labelKey, icon: Icon }) => (
+          {NAV.filter(
+            ({ id }) =>
+              id !== "transcription" ||
+              !capabilities ||
+              visibleSettingsSections(capabilities).transcription,
+          ).map(({ id, labelKey, icon: Icon }) => (
             <button
               key={id}
               type="button"
@@ -225,6 +234,7 @@ export function SettingsModal({
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
           <div className={section === "ai" ? "" : "hidden"}>
             <AiProviderSection
+              capabilities={capabilities}
               config={config}
               draft={draft}
               setDraft={setDraft}
@@ -236,6 +246,7 @@ export function SettingsModal({
           </div>
           <div className={section === "transcription" ? "" : "hidden"}>
             <TranscriptionSection
+              capabilities={capabilities}
               config={config}
               draft={draft}
               setDraft={setDraft}

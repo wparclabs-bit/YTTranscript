@@ -26,10 +26,12 @@ import {
   railWidth,
   type RailNavId,
 } from "../lib/navigationState";
+import { visibleNavItems } from "../lib/capabilities";
 import type {
   Bootstrap,
   JobState,
   LibraryItem,
+  PlatformCapabilities,
   RecorderStatus,
   UiLanguage,
   ViewId,
@@ -47,6 +49,7 @@ import { Badge, Checkbox, IconButton, Select } from "./ui";
 type Theme = "dark" | "light";
 
 type RailProps = {
+  capabilities?: PlatformCapabilities;
   bootstrap: Bootstrap | null;
   library: LibraryItem[];
   channels: string[];
@@ -437,6 +440,7 @@ function LanguageSwitcher({
 }
 
 export function Rail({
+  capabilities: capabilitiesProp,
   bootstrap,
   library,
   channels,
@@ -479,7 +483,8 @@ export function Rail({
   onUiLanguageChanged,
 }: RailProps) {
   const { lang, t, formatStage, formatError } = useI18n();
-  const caps = getBridge().capabilities;
+  const caps = capabilitiesProp ?? getBridge().capabilities;
+  const navVisibility = visibleNavItems(caps);
   const metaStrings = getMetaSummaryStrings(lang);
   const eligibleMetaCount = countEligibleMetaSources(library);
   const metaDisabled = eligibleMetaCount < META_MIN_SELECTION;
@@ -592,14 +597,16 @@ export function Rail({
 
       <nav aria-label={t("rail.workspace")} className="space-y-1 px-2">
         {nav("batch", t("rail.navBatch"), <Download className="h-4 w-4" />, onNewBatch)}
-        {caps.can_record_system_audio
+        {navVisibility.live
           ? nav("live", t("rail.navLive"), <Radio className="h-4 w-4" />, onLiveRecorder, {
               recoveryCount: recoverableCount,
             })
           : null}
-        {nav("import", t("rail.navImport"), <FileAudio className="h-4 w-4" />, onImportMedia)}
+        {navVisibility.import
+          ? nav("import", t("rail.navImport"), <FileAudio className="h-4 w-4" />, onImportMedia)
+          : null}
         {nav("manual", t("rail.navManual"), <Wand2 className="h-4 w-4" />, onManual)}
-        {caps.supports_watchlist
+        {navVisibility.watchlist
           ? nav("watchlist", t("rail.navWatchlist"), <Rss className="h-4 w-4" />, onWatchlist, {
               badge: watchlistNewCount > 0 ? watchlistNewCount : undefined,
             })

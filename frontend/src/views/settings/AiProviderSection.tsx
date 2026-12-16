@@ -20,7 +20,8 @@ import {
 } from "lucide-react";
 import { getBridge } from "../../lib/bridge";
 import { PROVIDER_TEMPLATES } from "../../lib/sharedCatalog";
-import type { AiProfile, AiProviderKind, Config } from "../../lib/types";
+import { canShowHtmlExport, canShowPdfExport } from "../../lib/capabilities";
+import type { AiProfile, AiProviderKind, Config, PlatformCapabilities } from "../../lib/types";
 import { Badge, Button, IconButton, Select, Toggle, inputClass } from "../../components/ui";
 import { useI18n } from "../../lib/I18nContext";
 import { formatAiKeyPlaceholder } from "../../lib/i18n";
@@ -70,6 +71,7 @@ const NUMBER_KEYS = [
 export type AiFlush = (working: Config) => Promise<Config | null>;
 
 type AiProviderSectionProps = {
+  capabilities?: PlatformCapabilities;
   config: Config;
   draft: Config;
   setDraft: Dispatch<SetStateAction<Config>>;
@@ -80,6 +82,7 @@ type AiProviderSectionProps = {
 };
 
 export function AiProviderSection({
+  capabilities: capabilitiesProp,
   config,
   draft,
   setDraft,
@@ -936,26 +939,30 @@ export function AiProviderSection({
                           />
                         </label>
                         <div className="grid gap-2 sm:grid-cols-2">
-                          <div className="rounded-lg border border-subtle bg-input px-3 py-2">
-                            <Toggle
-                              checked={draft.ai_export_pdf}
-                              onChange={(value) =>
-                                setDraft((current) => ({ ...current, ai_export_pdf: value }))
-                              }
-                              label={t("settingsAi.exportPdf")}
-                              hint={t("settingsAi.exportPdfHint")}
-                            />
-                          </div>
-                          <div className="rounded-lg border border-subtle bg-input px-3 py-2">
-                            <Toggle
-                              checked={draft.ai_export_html}
-                              onChange={(value) =>
-                                setDraft((current) => ({ ...current, ai_export_html: value }))
-                              }
-                              label={t("settingsAi.exportHtml")}
-                              hint={t("settingsAi.exportHtmlHint")}
-                            />
-                          </div>
+                          {canShowPdfExport(capabilitiesProp ?? bridge.capabilities) ? (
+                            <div className="rounded-lg border border-subtle bg-input px-3 py-2">
+                              <Toggle
+                                checked={draft.ai_export_pdf}
+                                onChange={(value) =>
+                                  setDraft((current) => ({ ...current, ai_export_pdf: value }))
+                                }
+                                label={t("settingsAi.exportPdf")}
+                                hint={t("settingsAi.exportPdfHint")}
+                              />
+                            </div>
+                          ) : null}
+                          {canShowHtmlExport(capabilitiesProp ?? bridge.capabilities) ? (
+                            <div className="rounded-lg border border-subtle bg-input px-3 py-2">
+                              <Toggle
+                                checked={draft.ai_export_html}
+                                onChange={(value) =>
+                                  setDraft((current) => ({ ...current, ai_export_html: value }))
+                                }
+                                label={t("settingsAi.exportHtml")}
+                                hint={t("settingsAi.exportHtmlHint")}
+                              />
+                            </div>
+                          ) : null}
                         </div>
                       </div>
                     </details>

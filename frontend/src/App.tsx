@@ -7,6 +7,8 @@ import { getBridge } from "./lib/bridge";
 import { getMetaDemoSourceIds } from "./lib/auditParams";
 import { useI18n } from "./lib/I18nContext";
 import { mergeBootstrapStatus } from "./lib/bootstrapStatus";
+import { fallbackView } from "./lib/capabilities";
+import { normalizeCapabilities } from "./lib/platformCapabilities";
 import { resolveSelectionAfterLibraryChange } from "./lib/libraryState";
 import { getMetaSummaryStrings } from "./lib/metaSummaryI18n";
 import {
@@ -24,6 +26,7 @@ import {
 import type {
   AppUpdateResult,
   Bootstrap,
+  PlatformCapabilities,
   JobState,
   LibraryItem,
   LogEvent,
@@ -64,6 +67,11 @@ export default function App() {
   const { lang, syncFromConfig, t, formatError } = useI18n();
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
+  // M1.4: capabilities default to the bridge's synchronous desktop set so
+  // first paint never flickers; bootstrap's Python mirror refines it.
+  const [capabilities, setCapabilities] = useState<PlatformCapabilities>(
+    () => bridge.capabilities,
+  );
   const [library, setLibrary] = useState<LibraryItem[]>([]);
   const [channels, setChannels] = useState<string[]>([]);
   const [query, setQuery] = useState("");
@@ -121,6 +129,13 @@ export default function App() {
   useEffect(() => {
     if (configUiLanguage) syncFromConfig(configUiLanguage);
   }, [configUiLanguage, syncFromConfig]);
+
+  // M1.4: if capabilities make the active view unavailable, fall back to
+  // New Batch instead of stranding the user on a hidden surface.
+  useEffect(() => {
+    const fallback = fallbackView(view, capabilities);
+    if (fallback !== view) setView(fallback);
+  }, [view, capabilities]);
 
   useEffect(() => {
     queryRef.current = query;
@@ -193,6 +208,9 @@ export default function App() {
       }
       if (boot.ok && boot.data) {
         setBootstrap(boot.data);
+        if (boot.data.platform_capabilities) {
+          setCapabilities(normalizeCapabilities(boot.data.platform_capabilities));
+        }
         setRecorderStatus(boot.data.recorder_status ?? null);
         setRecoverableCount(boot.data.recoverable_sessions?.length ?? 0);
         setWatchlistNewCount(
@@ -505,6 +523,7 @@ export default function App() {
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-app text-ink">
       <Rail
+        capabilities={capabilities}
         bootstrap={bootstrap}
         library={library}
         channels={channels}
@@ -636,6 +655,7 @@ export default function App() {
             ) : null}
             {view === "pipeline" ? (
               <LivePipeline
+                capabilities={capabilities}
                 job={job}
                 logs={logs}
                 logsExpanded={logsExpanded}
@@ -706,6 +726,7 @@ export default function App() {
       </main>
 
       <SettingsModal
+        capabilities={capabilities}
         open={settingsOpen}
         section={settingsSection}
         config={bootstrap.config}

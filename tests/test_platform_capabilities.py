@@ -48,6 +48,26 @@ class PlatformCapabilitiesBootstrapTests(unittest.TestCase):
             self.assertIs(caps[key], True, key)
         self.assertIs(caps["supports_share_intent"], False)
 
+    def test_get_platform_capabilities_envelope(self):
+        result = self.bridge.get_platform_capabilities()
+        self.assertEqual(set(result.keys()), {"ok", "data"})
+        self.assertIs(result["ok"], True)
+        self.assertEqual(set(result["data"].keys()), CAP_KEYS)
+
+    def test_platform_detection_win32_and_darwin(self):
+        import ui_bridge as bridge_module
+
+        with patch.object(bridge_module.sys, "platform", "win32"):
+            caps = bridge_module.UiBridge._platform_capabilities()
+        self.assertEqual(caps["platform"], "windows")
+        self.assertIs(caps["can_record_system_audio"], True)
+        with patch.object(bridge_module.sys, "platform", "darwin"):
+            caps = bridge_module.UiBridge._platform_capabilities()
+        self.assertEqual(caps["platform"], "macos")
+        # WASAPI loopback is Windows-only: macOS reports False.
+        self.assertIs(caps["can_record_system_audio"], False)
+        self.assertTrue(caps["can_download_media"])
+
     def test_safe_config_key_count_unchanged(self):
         # Capabilities ride the bootstrap envelope, NOT the safe config
         # payload (the pinned 45-key contract from M1.2 stays intact).

@@ -253,6 +253,10 @@ export class MockBridge implements Bridge {
   constructor(capabilities?: Partial<PlatformCapabilities>) {
     this.capabilities = normalizeCapabilities(capabilities);
   }
+
+  async getPlatformCapabilities(): Promise<PlatformCapabilities> {
+    return clone(this.capabilities);
+  }
   private listeners = new Set<(event: YtEvent) => void>();
   private config: Config = clone(DEFAULT_CONFIG);
   private presets: Preset[] = clone(PRESETS);

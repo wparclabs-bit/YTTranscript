@@ -6,7 +6,7 @@
 
 import type { HostPlatform, PlatformCapabilities } from "./types";
 
-export const DESKTOP_CAPABILITIES: PlatformCapabilities = {
+export const DESKTOP_WINDOWS_CAPABILITIES: PlatformCapabilities = {
   platform: "windows",
   can_download_media: true,
   can_transcribe_local_whisper: true,
@@ -18,7 +18,7 @@ export const DESKTOP_CAPABILITIES: PlatformCapabilities = {
   supports_share_intent: false,
 };
 
-export const MOBILE_CAPABILITIES: PlatformCapabilities = {
+export const MOBILE_STANDALONE_CAPABILITIES: PlatformCapabilities = {
   platform: "android",
   can_download_media: false,
   can_transcribe_local_whisper: false,
@@ -29,6 +29,10 @@ export const MOBILE_CAPABILITIES: PlatformCapabilities = {
   supports_watchlist: false,
   supports_share_intent: true,
 };
+
+/** Backwards-friendly aliases (M1.4 first cut names). */
+export const DESKTOP_CAPABILITIES = DESKTOP_WINDOWS_CAPABILITIES;
+export const MOBILE_CAPABILITIES = MOBILE_STANDALONE_CAPABILITIES;
 
 const HOST_PLATFORMS: HostPlatform[] = ["windows", "macos", "android", "ios", "web"];
 
@@ -41,9 +45,11 @@ export function normalizeCapabilities(
     ? (raw.platform as HostPlatform)
     : input
       ? "web"
-      : DESKTOP_CAPABILITIES.platform;
+      : DESKTOP_WINDOWS_CAPABILITIES.platform;
   const pick = (key: keyof PlatformCapabilities): boolean =>
-    typeof raw[key] === "boolean" ? (raw[key] as boolean) : DESKTOP_CAPABILITIES[key] as boolean;
+    typeof raw[key] === "boolean"
+      ? (raw[key] as boolean)
+      : DESKTOP_WINDOWS_CAPABILITIES[key] as boolean;
   return {
     platform,
     can_download_media: pick("can_download_media"),

@@ -824,6 +824,8 @@ export type MermaidEditorialBatch = {
 export type Bridge = {
   /** M1.4: host platform capabilities (synchronous; safe before bootstrap). */
   readonly capabilities: PlatformCapabilities;
+  /** M1.4: fetch host capabilities from the backend (envelope-resolved). */
+  getPlatformCapabilities(): Promise<PlatformCapabilities>;
   subscribe(listener: (event: YtEvent) => void): () => void;
   get_bootstrap(): Promise<Envelope<Bootstrap>>;
   save_settings(patch: Partial<Config>): Promise<Envelope<{ config: Config }>>;

@@ -63,6 +63,18 @@ class RealBridge implements Bridge {
     }
   }
 
+  async getPlatformCapabilities(): Promise<PlatformCapabilities> {
+    try {
+      const result = await this.call("get_platform_capabilities");
+      if (result.ok && result.data) {
+        this._capabilities = normalizeCapabilities(result.data);
+      }
+    } catch {
+      // Fall through to the last known (desktop-default) capabilities.
+    }
+    return this._capabilities;
+  }
+
   async get_bootstrap() {
     const result = await this.call("get_bootstrap");
     // M1.4: Python mirror is authoritative for the desktop host (e.g.

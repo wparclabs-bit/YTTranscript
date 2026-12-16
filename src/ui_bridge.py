@@ -771,7 +771,7 @@ class UiBridge:
         Desktop Python host: windows/macos report every desktop flag;
         share-intent stays False until a mobile runtime exists (M3/M4).
         """
-        if os.name == "nt":
+        if sys.platform == "win32":
             platform = "windows"
         elif sys.platform == "darwin":
             platform = "macos"
@@ -781,13 +781,19 @@ class UiBridge:
             "platform": platform,
             "can_download_media": True,
             "can_transcribe_local_whisper": True,
-            "can_record_system_audio": True,
+            # WASAPI loopback exists on Windows only (ADR 0013; M4 macOS
+            # has no system-audio capture in this contract).
+            "can_record_system_audio": platform == "windows",
             "can_export_pdf": True,
             "can_export_html": True,
             "can_open_output_folder": True,
             "supports_watchlist": True,
             "supports_share_intent": False,
         }
+
+    def get_platform_capabilities(self) -> dict[str, Any]:
+        """M1.4: lightweight capabilities probe (standard envelope)."""
+        return self._ok(self._platform_capabilities())
 
     def get_bootstrap(self) -> dict[str, Any]:
         try:

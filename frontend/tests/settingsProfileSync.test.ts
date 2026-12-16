@@ -17,7 +17,7 @@ function profile(id: string, model: string, label = id): AiProfile {
     default_model: model,
     requires_key: true,
     api_key_status: "configured",
-    api_key_hint: "sk-t••••",
+    api_key_hint: "••••9999",
   };
 }
 

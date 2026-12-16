@@ -234,14 +234,18 @@ def resolve_stt_key(
         return "", "configured", False
     plaintext, status = secret_vault.get_secret(vault_key(provider))
     if status == "configured" and plaintext:
+        secret_vault.track_secret(plaintext.strip())
         return plaintext.strip(), "configured", False
     if status == "locked_other_pc":
         return "", "locked_other_pc", False
+    if status == "corrupt":
+        return "", "corrupt", False
 
     cfg = dict(config or {})
     if provider == "gemini" and bool(cfg.get("stt_reuse_gemini_ai_key", True)):
         candidates = _gemini_ai_keys(cfg)
         if candidates:
+            secret_vault.track_secret(candidates[0][0])
             return candidates[0][0], "reusing_ai_profile", True
     return "", "missing", False
 
@@ -305,6 +309,8 @@ def stt_readiness(config: dict[str, Any] | None = None) -> dict[str, dict[str, b
             key, status, reused = resolve_stt_key(provider, cfg)
         except Exception:
             key, status, reused = "", "missing", False
+        finally:
+            secret_vault.untrack_secret(key)
         readiness[provider] = {
             "ready": bool(str(key or "").strip()),
             "configured": status == "configured",
@@ -1369,6 +1375,43 @@ def _cancel_requested(cancel_event: Any) -> bool:
 
 
 def transcribe_chunks(
+    chunks: list[Any],
+    *,
+    provider: str,
+    api_key: str,
+    model: str = "",
+    language: str = "id_en",
+    diarize: bool = True,
+    region: str = "eu1",
+    checkpoint_dir: Path | str | None = None,
+    checkpoint_key: str = "",
+    min_interval_sec: float = MIN_INTER_CHUNK_SEC,
+    allow_partial: bool = True,
+    progress_cb: ProgressCallback | None = None,
+    cancel_event: Any = None,
+) -> SttResult:
+    """Public wrapper: releases the in-flight tracked STT key on exit."""
+    try:
+        return _transcribe_chunks_impl(
+            chunks,
+            provider=provider,
+            api_key=api_key,
+            model=model,
+            language=language,
+            diarize=diarize,
+            region=region,
+            checkpoint_dir=checkpoint_dir,
+            checkpoint_key=checkpoint_key,
+            min_interval_sec=min_interval_sec,
+            allow_partial=allow_partial,
+            progress_cb=progress_cb,
+            cancel_event=cancel_event,
+        )
+    finally:
+        secret_vault.untrack_secret(api_key)
+
+
+def _transcribe_chunks_impl(
     chunks: list[Any],
     *,
     provider: str,

@@ -26,7 +26,7 @@ export const MOCK_FFMPEG_STATUS: FfmpegStatus = {
 
 /** Demo-mode STT keys: Gemini reuses the configured AI profile key. */
 export const MOCK_STT_KEY_STATUSES: SttKeyStatuses = {
-  gemini: { status: "reusing_ai_profile", hint: "AIza••••", reused_from_ai: true },
+  gemini: { status: "reusing_ai_profile", hint: "••••AIza", reused_from_ai: true },
   speechmatics: { status: "missing", hint: "", reused_from_ai: false },
   deepgram: { status: "missing", hint: "", reused_from_ai: false },
   assemblyai: { status: "missing", hint: "", reused_from_ai: false },
@@ -264,7 +264,7 @@ export const DEFAULT_CONFIG: Config = {
       default_model: "gpt-4o-mini",
       requires_key: true,
       api_key_status: "configured",
-      api_key_hint: "sk-d••••",
+      api_key_hint: "••••cret",
     },
     {
       id: "nvidia-default",

@@ -17,7 +17,7 @@ export type TokenUsage = {
   partial: boolean;
 };
 
-export type AiApiKeyStatus = "configured" | "missing" | "locked_other_pc";
+export type AiApiKeyStatus = "configured" | "missing" | "locked_other_pc" | "corrupt";
 
 /** Non-secret Provider Profile metadata. Keys never appear here (ADR 0009). */
 export type AiProfile = {
@@ -543,6 +543,9 @@ export type LibraryItem = {
 
 export type Bootstrap = {
   version: string;
+  /** M1.2: "ok" | "corrupt" vault health + sanitized recovery warning. */
+  vault_status?: string;
+  vault_warning?: string;
   ytdlp_version: string;
   ffmpeg_status?: FfmpegStatus;
   stt_key_statuses?: SttKeyStatuses;

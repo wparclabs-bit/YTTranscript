@@ -340,13 +340,18 @@ def record_token_usage(
 # ---------------------------------------------------------------------------
 
 def scrub_secrets_for(api_key: Any = "") -> list[str]:
-    """Explicit key plus every decryptable vault secret (internal only)."""
+    """Explicit key plus tracked in-flight secrets (internal only).
+
+    M1.2: the whole vault is never decrypted for scrubbing — only keys
+    actually resolved for the in-flight operation (registered by
+    ``resolve_provider_config``) plus the explicit key are scrubbed.
+    """
     secrets: list[str] = []
     key = str(api_key or "").strip()
     if key:
         secrets.append(key)
     try:
-        for secret in secret_vault.list_active_secrets():
+        for secret in secret_vault.list_tracked_secrets():
             if secret and secret not in secrets:
                 secrets.append(secret)
     except Exception:
@@ -447,20 +452,24 @@ def resolve_provider_config(
     kind: Any = None,
     base_url: Any = None,
     model: Any = None,
-    api_key: Any = None,
     transient_api_key: Any = None,
     payload: dict[str, Any] | None = None,
 ) -> ResolvedProviderConfig:
     """Resolve a profile/config/payload into a one-shot provider snapshot.
 
-    Key resolution order: explicit transient key, explicit ``api_key``,
-    legacy in-memory ``ai_api_key``, then the DPAPI vault by profile id.
-    A vault entry locked to another PC raises an actionable
-    :class:`ProviderError` instead of leaking or crashing.
+    Key resolution (M1.2, ADR 0014 §4): explicit ``transient_api_key``
+    (unsaved Test Connection / Fetch Models / pre-save verification only),
+    else the SecretStore vault entry by profile id. Plaintext
+    ``ai_api_key`` config values and arbitrary payload ``api_key`` fields
+    are never read on live paths; the one-time ``load_config`` migration
+    moves legacy keys into the vault before any resolution happens. The
+    resolved key is registered for in-flight scrubbing — callers release
+    it with ``secret_vault.untrack_secret(resolved.api_key)`` in a
+    ``finally`` block. A vault entry locked to another PC (or a corrupt
+    vault) raises an actionable :class:`ProviderError`.
     """
     payload = dict(payload or {})
     cfg_in: dict[str, Any] = dict(config or {})
-    legacy_key = str(cfg_in.get("ai_api_key") or "")
 
     wanted_profile = str(
         profile_id or payload.get("profile_id") or payload.get("id") or ""
@@ -516,12 +525,6 @@ def resolve_provider_config(
         transient = None  # empty means "no unsaved key typed" -> fall through to vault
     if transient is not None:
         key = str(transient or "")
-    elif api_key is not None:
-        key = str(api_key or "")
-    elif legacy_key:
-        key = legacy_key
-    elif payload.get("api_key") is not None:
-        key = str(payload.get("api_key") or "")
     else:
         plaintext, status = secret_vault.get_secret(resolved_profile_id)
         if status == "locked_other_pc" and requires_key:
@@ -529,7 +532,16 @@ def resolve_provider_config(
                 f"API key for '{label}' is locked to another Windows PC. "
                 "Open Settings to re-enter it."
             )
+        if status == "corrupt":
+            raise ProviderError(
+                f"API key for '{label}' cannot be read because the secure "
+                "vault (secrets.dat) is corrupt. Restore it from "
+                "secrets.dat.bak or remove the quarantined "
+                "secrets.dat.corrupt.* file, then re-enter keys in Settings."
+            )
         key = plaintext or ""
+    if key:
+        secret_vault.track_secret(key)
 
     return ResolvedProviderConfig(
         profile_id=resolved_profile_id,

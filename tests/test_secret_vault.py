@@ -24,9 +24,9 @@ class HintTests(unittest.TestCase):
         self.assertEqual(secret_vault.compute_key_hint(""), "")
         self.assertEqual(secret_vault.compute_key_hint("a"), "••••")
         self.assertEqual(secret_vault.compute_key_hint("abcde"), "••••")
-        self.assertEqual(secret_vault.compute_key_hint("abcdef"), "abcd••••")
-        self.assertEqual(secret_vault.compute_key_hint(SENTINEL), "sk-V••••")
-        self.assertEqual(secret_vault.compute_key_hint("sk-proj-xyz"), "sk-p••••")
+        self.assertEqual(secret_vault.compute_key_hint("abcdef"), "••••ef")
+        self.assertEqual(secret_vault.compute_key_hint(SENTINEL), "••••4141")
+        self.assertEqual(secret_vault.compute_key_hint("sk-proj-xyz"), "••••-xyz")
 
 
 class VaultPathCase(unittest.TestCase):
@@ -47,7 +47,7 @@ class VaultPathCase(unittest.TestCase):
 class DpapiRoundTripTests(VaultPathCase):
     def test_set_get_clear_round_trip_and_no_plaintext_on_disk(self):
         hint = secret_vault.set_secret("openai-default", SENTINEL)
-        self.assertEqual(hint, "sk-V••••")
+        self.assertEqual(hint, "••••4141")
         self.assertTrue(self.vault_file.is_file())
         on_disk = self.read_disk()
         self.assertNotIn(SENTINEL, on_disk)
@@ -55,15 +55,16 @@ class DpapiRoundTripTests(VaultPathCase):
         payload = json.loads(on_disk)
         self.assertEqual(payload["version"], 1)
         entry = payload["entries"]["openai-default"]
-        self.assertEqual(entry["hint"], "sk-V••••")
+        self.assertEqual(entry["hint"], "••••4141")
         self.assertIn("updated_at", entry)
         self.assertTrue(entry["ciphertext_b64"])
 
         plaintext, status = secret_vault.get_secret("openai-default")
         self.assertEqual(status, "configured")
         self.assertEqual(plaintext, SENTINEL)
-        self.assertEqual(secret_vault.get_status_and_hint("openai-default"), ("configured", "sk-V••••"))
-        self.assertEqual(secret_vault.list_active_secrets(), [SENTINEL])
+        self.assertEqual(secret_vault.get_status_and_hint("openai-default"), ("configured", "••••4141"))
+        # M1.2: scrubbing registry holds only tracked in-flight secrets.
+        self.assertEqual(secret_vault.list_active_secrets(), [])
 
         secret_vault.clear_secret("openai-default")
         self.assertEqual(secret_vault.get_secret("openai-default"), (None, "missing"))
@@ -103,13 +104,13 @@ class LockedOtherPcTests(VaultPathCase):
         secret_vault.set_cipher_backend(fake_protect, fake_unprotect)
         with patch.object(secret_vault, "_custom_unprotect", fake_unprotect):
             hint = secret_vault.set_secret("p1", SENTINEL)
-        self.assertEqual(hint, "sk-V••••")
+        self.assertEqual(hint, "••••4141")
 
         with patch.object(secret_vault, "_custom_unprotect", fake_unprotect):
             self.assertEqual(secret_vault.get_secret("p1"), (None, "locked_other_pc"))
             status, stored_hint = secret_vault.get_status_and_hint("p1")
         self.assertEqual(status, "locked_other_pc")
-        self.assertEqual(stored_hint, "sk-V••••")  # preserved outside ciphertext
+        self.assertEqual(stored_hint, "••••4141")  # preserved outside ciphertext
         self.assertEqual(secret_vault.list_active_secrets(), [])
 
     def test_injected_backend_round_trip_is_deterministic(self):
@@ -124,34 +125,36 @@ class LockedOtherPcTests(VaultPathCase):
     def test_corrupted_ciphertext_reports_locked(self):
         self.vault_file.write_text(json.dumps({
             "version": 1,
-            "entries": {"p1": {"ciphertext_b64": "!!!not-base64!!!", "hint": "sk-V••••",
+            "entries": {"p1": {"ciphertext_b64": "!!!not-base64!!!", "hint": "••••4141",
                                "updated_at": "2026-01-01T00:00:00+00:00"}},
         }), encoding="utf-8")
         self.assertEqual(secret_vault.get_secret("p1"), (None, "locked_other_pc"))
         self.assertEqual(secret_vault.get_status_and_hint("p1")[0], "locked_other_pc")
 
-    def test_corrupted_vault_file_behaves_as_missing(self):
+    def test_corrupted_vault_file_surfaces_corrupt_status(self):
         self.vault_file.write_text("{ not json", encoding="utf-8")
-        self.assertEqual(secret_vault.get_secret("p1"), (None, "missing"))
+        # M1.2: corruption is surfaced explicitly, never silent-empty.
+        self.assertEqual(secret_vault.get_secret("p1"), (None, "corrupt"))
+        self.assertEqual(secret_vault.get_status_and_hint("p1"), ("corrupt", ""))
 
     def test_truncated_vault_file_degrades_without_crashing(self):
         valid = json.dumps({
             "version": 1,
-            "entries": {"p1": {"ciphertext_b64": "QUJD", "hint": "sk-V••••",
+            "entries": {"p1": {"ciphertext_b64": "QUJD", "hint": "••••4141",
                                "updated_at": "2026-01-01T00:00:00+00:00"}},
         })
         self.vault_file.write_text(valid[: len(valid) // 2], encoding="utf-8")  # truncated mid-string
-        self.assertEqual(secret_vault.get_secret("p1"), (None, "missing"))
-        self.assertEqual(secret_vault.get_status_and_hint("p1"), ("missing", ""))
+        self.assertEqual(secret_vault.get_secret("p1"), (None, "corrupt"))
+        self.assertEqual(secret_vault.get_status_and_hint("p1"), ("corrupt", ""))
         self.assertEqual(secret_vault.list_active_secrets(), [])
 
     def test_empty_short_and_fieldless_ciphertexts_report_locked(self):
         self.vault_file.write_text(json.dumps({
             "version": 1,
             "entries": {
-                "p-empty": {"ciphertext_b64": "", "hint": "sk-V••••", "updated_at": "t"},
-                "p-short": {"ciphertext_b64": base64.b64encode(b"tiny").decode(), "hint": "sk-V••••", "updated_at": "t"},
-                "p-fieldless": {"hint": "sk-V••••"},
+                "p-empty": {"ciphertext_b64": "", "hint": "••••4141", "updated_at": "t"},
+                "p-short": {"ciphertext_b64": base64.b64encode(b"tiny").decode(), "hint": "••••4141", "updated_at": "t"},
+                "p-fieldless": {"hint": "••••4141"},
                 "p-junk": "not-a-dict",
             },
         }), encoding="utf-8")

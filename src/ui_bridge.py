@@ -263,8 +263,11 @@ class UiBridge:
 
     # -- envelopes / events --------------------------------------------------
     def _refresh_secret_cache(self) -> None:
+        # M1.2: never decrypt the whole vault for scrubbing. The cache now
+        # mirrors only the tracked in-flight registry (keys resolved for
+        # the active operation); see secret_vault.track_secret.
         try:
-            self._secret_cache = list(secret_vault.list_active_secrets())
+            self._secret_cache = list(secret_vault.list_tracked_secrets())
         except Exception:
             self._secret_cache = []
 
@@ -272,7 +275,7 @@ class UiBridge:
         secrets: list[str] = []
         candidates: list[Any] = [
             *sorted(getattr(self, "_transient_secrets", set())),
-            *getattr(self, "_secret_cache", []),
+            *secret_vault.list_tracked_secrets(),
         ]
         if extra:
             candidates.append(extra)
@@ -374,6 +377,8 @@ class UiBridge:
     def _classified_err(self, exc: Any) -> dict[str, Any]:
         """Classify network-facing provider failures into stable error codes."""
         text = str(exc or "").lower()
+        if isinstance(exc, secret_vault.VaultCorruptError) or "vault (secrets.dat) is corrupt" in text:
+            return self._err_code(exc, "VAULT_CORRUPT")
         if "locked" in text:
             return self._err_code(exc, "VAULT_LOCKED")
         if any(
@@ -395,6 +400,10 @@ class UiBridge:
         ``NETWORK_ERROR`` / ``PROVIDER_NOT_CONFIGURED``). English messages
         are preserved verbatim by ``_err_code``.
         """
+        if isinstance(exc, secret_vault.VaultCorruptError):
+            return self._err_code(exc, "VAULT_CORRUPT")
+        if isinstance(exc, secret_vault.VaultError):
+            return self._err_code(exc, "VAULT_WRITE_FAILED")
         if isinstance(exc, (PermissionError, OSError)):
             return self._err_code(exc, "WRITE_FAILED")
         if str(exc or "").lower().startswith("unknown "):
@@ -803,8 +812,14 @@ class UiBridge:
                 "segments": 0,
                 "recoverable_sessions": [],
             }
+        try:
+            vault_status = secret_vault.vault_health()
+        except Exception:
+            vault_status = "ok"
         return self._ok({
             "version": self.VERSION,
+            "vault_status": vault_status,
+            "vault_warning": secret_vault.last_load_warning(),
             "ytdlp_version": version,
             "ffmpeg_status": ffmpeg_status,
             "stt_key_statuses": stt_key_statuses,
@@ -851,16 +866,18 @@ class UiBridge:
             merged.pop("ai_api_key", None)
             merged.pop("notion_token", None)
             merged.pop("notion_api_key", None)
+            # M1.2: migrate the legacy key into the vault BEFORE persisting
+            # config, and let failures propagate as an explicit error —
+            # never swallow a vault failure behind ``ok: true``.
+            if legacy_key.strip():
+                self._transient_secrets.add(legacy_key)
+                active_id = str(
+                    normalize_config(merged)[0].get("ai_active_profile_id") or ""
+                )
+                secret_vault.set_secret(active_id, legacy_key)
             saved = save_config(merged)
             self.config = dict(saved)
             if legacy_key.strip():
-                self._transient_secrets.add(legacy_key)
-                try:
-                    secret_vault.set_secret(
-                        str(saved.get("ai_active_profile_id") or ""), legacy_key
-                    )
-                except Exception:
-                    pass
                 self._refresh_secret_cache()
             return self._ok({"config": self._safe_config(saved)})
         except Exception as exc:
@@ -955,13 +972,26 @@ class UiBridge:
                     "requires_key": payload.get("requires_key", template["requires_key"]),
                 }
                 profiles.append(profile)
+            previous_profiles = [
+                dict(p) for p in (self.config.get("ai_profiles") or []) if isinstance(p, dict)
+            ]
+            previous_active = self.config.get("ai_active_profile_id")
             self.config["ai_profiles"] = profiles
             if self._find_profile(self.config.get("ai_active_profile_id")) is None:
                 self.config["ai_active_profile_id"] = profile_id
-            saved = self._persist_config()
+            try:
+                # M1.2: vault key first, config second; any failure rolls
+                # the in-memory profile state back so no half-saved
+                # profile is ever visible or persisted.
+                if transient.strip():
+                    self._transient_secrets.add(transient)
+                    secret_vault.set_secret(profile_id, transient)
+                saved = self._persist_config()
+            except Exception:
+                self.config["ai_profiles"] = previous_profiles
+                self.config["ai_active_profile_id"] = previous_active
+                raise
             if transient.strip():
-                self._transient_secrets.add(transient)
-                secret_vault.set_secret(profile_id, transient)
                 self._refresh_secret_cache()
             safe_profiles = [self._safe_profile(p) for p in saved.get("ai_profiles") or []]
             safe_profile = next((p for p in safe_profiles if p.get("id") == profile_id), {})
@@ -1590,10 +1620,12 @@ class UiBridge:
                 return None, self._meta_error("META_CANCELLED", "Meta-summary generation was cancelled.")
             return None, self._meta_error("META_PROVIDER_ERROR", str(exc) or "AI provider is not configured.")
         if not str(getattr(resolved, "model", "") or "").strip():
+            secret_vault.untrack_secret(str(getattr(resolved, "api_key", "") or ""))
             return None, self._meta_error(
                 "META_PROVIDER_ERROR", "No AI model selected. Fetch models or pick one in Settings."
             )
         if getattr(resolved, "requires_key", True) and not str(getattr(resolved, "api_key", "") or "").strip():
+            secret_vault.untrack_secret(str(getattr(resolved, "api_key", "") or ""))
             return None, self._meta_error(
                 "META_PROVIDER_ERROR", "AI provider is not configured. Add an API key in Settings."
             )
@@ -1706,6 +1738,7 @@ class UiBridge:
                         total=total, counts=counts, error_code="META_PROVIDER_ERROR",
                         error=self._scrub(exc))
         finally:
+            secret_vault.untrack_secret(str(getattr(resolved_provider, "api_key", "") or ""))
             self.job_controller.release("meta_summary")
 
     def export_single_pdf(self, md_path: str) -> dict[str, Any]:
@@ -2274,8 +2307,10 @@ class UiBridge:
     def test_ai_connection(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         if self.job_controller.is_active():
             return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
+        resolved_key = ""
         try:
             resolved, transient = self._resolve_bridge_provider(args, kwargs)
+            resolved_key = str(getattr(resolved, "api_key", "") or "")
             if transient:
                 self._transient_secrets.add(transient)
             result = summarizer.test_connection(resolved)
@@ -2290,12 +2325,16 @@ class UiBridge:
             })
         except Exception as exc:
             return self._classified_err(exc)
+        finally:
+            secret_vault.untrack_secret(resolved_key)
 
     def fetch_ai_models(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         if self.job_controller.is_active():
             return self._err_code(f"Another job is active ({self.job_controller.active_job})", "BUSY")
+        resolved_key = ""
         try:
             resolved, transient = self._resolve_bridge_provider(args, kwargs)
+            resolved_key = str(getattr(resolved, "api_key", "") or "")
             if transient:
                 self._transient_secrets.add(transient)
             result = summarizer.fetch_models(resolved)
@@ -2308,6 +2347,8 @@ class UiBridge:
             })
         except Exception as exc:
             return self._classified_err(exc)
+        finally:
+            secret_vault.untrack_secret(resolved_key)
 
     # -- App update checker (v1.7.0 Stage 1, ADR 0010) -----------------------
     # Read-only GitHub Releases check: no job lock (writes nothing, conflicts
@@ -2439,6 +2480,7 @@ class UiBridge:
         return self.set_stt_api_key(provider, "")
 
     def test_stt_connection(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        key = ""
         try:
             provider = str(
                 (args[0] if args else "") or kwargs.get("provider") or ""
@@ -2465,6 +2507,14 @@ class UiBridge:
                     "reused_from_ai": reused,
                 })
             if not key:
+                if status == "corrupt":
+                    message = (
+                        "The secure vault (secrets.dat) is corrupt and the "
+                        f"{provider} key cannot be read. Restore secrets.dat.bak "
+                        "or remove the quarantined secrets.dat.corrupt.* file, "
+                        "then re-enter keys in Settings."
+                    )
+                    return self._err_code(message, "VAULT_CORRUPT")
                 if status == "locked_other_pc":
                     message = (
                         f"The {provider} key is locked to another Windows PC/user. "
@@ -2492,6 +2542,8 @@ class UiBridge:
             })
         except Exception as exc:
             return self._settings_err(exc)
+        finally:
+            secret_vault.untrack_secret(key)
 
     def test_notion_connection(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         if self.job_controller.is_active():

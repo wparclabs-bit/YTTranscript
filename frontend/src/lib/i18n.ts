@@ -183,6 +183,7 @@ const EN = {
     statusLocalNoKey: "Local / No Key",
     statusConfigured: "Configured",
     statusLocked: "Locked to another PC",
+    statusCorrupt: "Vault Corrupt",
     statusMissing: "Missing Key",
     noProfiles: "No profiles yet.",
     newProfile: "New",
@@ -678,6 +679,7 @@ const EN = {
     noModelSelected: "{{profile}} · No model selected",
     noModelBadge: "No model",
     lockedBadge: "Locked",
+    corruptBadge: "Vault corrupt",
     noKeyBadge: "No key",
     noSavedRecent: "No saved or recent models yet.",
     pinned: "Pinned",
@@ -1113,6 +1115,10 @@ const EN = {
     PROVIDER_NOT_CONFIGURED: "The AI provider is not configured yet. Add a key in Settings.",
     VAULT_LOCKED:
       "That key is locked to another Windows PC or user. Re-enter it in Settings.",
+    VAULT_CORRUPT:
+      "The secure vault (secrets.dat) is corrupt. Restore secrets.dat.bak or remove the quarantined secrets.dat.corrupt.* file, then re-enter your keys in Settings.",
+    VAULT_WRITE_FAILED:
+      "The key could not be stored in the secure vault. Check that the app folder is writable, then try again.",
     NETWORK_ERROR: "A network error occurred. Check your connection and try again.",
     WRITE_FAILED:
       "Could not save the language setting. Check that the app folder is writable, then try again.",
@@ -1300,6 +1306,7 @@ const ID: UiDictionary = {
     statusLocalNoKey: "Lokal / Tanpa Kunci",
     statusConfigured: "Terkonfigurasi",
     statusLocked: "Terkunci ke PC Lain",
+    statusCorrupt: "Vault Rusak",
     statusMissing: "Kunci Belum Ada",
     noProfiles: "Belum ada profil.",
     newProfile: "Baru",
@@ -1788,6 +1795,7 @@ const ID: UiDictionary = {
     noModelSelected: "{{profile}} · Belum ada model",
     noModelBadge: "Tanpa model",
     lockedBadge: "Terkunci",
+    corruptBadge: "Vault rusak",
     noKeyBadge: "Tanpa kunci",
     noSavedRecent: "Belum ada model tersimpan atau terakhir.",
     pinned: "Disematkan",
@@ -2223,6 +2231,10 @@ const ID: UiDictionary = {
     PROVIDER_NOT_CONFIGURED: "Penyedia AI belum dikonfigurasi. Tambahkan kunci di Pengaturan.",
     VAULT_LOCKED:
       "Kunci itu terkunci ke PC atau pengguna Windows lain. Masukkan ulang di Pengaturan.",
+    VAULT_CORRUPT:
+      "Vault aman (secrets.dat) rusak. Pulihkan secrets.dat.bak atau hapus berkas karantina secrets.dat.corrupt.*, lalu masukkan ulang kunci Anda di Pengaturan.",
+    VAULT_WRITE_FAILED:
+      "Kunci tidak dapat disimpan ke vault aman. Periksa izin tulis folder aplikasi, lalu coba lagi.",
     NETWORK_ERROR: "Terjadi kesalahan jaringan. Periksa koneksi Anda lalu coba lagi.",
     WRITE_FAILED:
       "Tidak dapat menyimpan pengaturan bahasa. Periksa izin tulis folder aplikasi, lalu coba lagi.",

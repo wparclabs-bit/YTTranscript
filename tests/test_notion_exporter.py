@@ -268,7 +268,7 @@ class NotionTokenBridgeTests(FakeVaultCase):
         self.assertTrue(result["ok"], result)
         data = result["data"]
         self.assertEqual(data["notion_token_status"], "configured")
-        self.assertEqual(data["notion_token_hint"], "ntn_••••")
+        self.assertEqual(data["notion_token_hint"], "••••9999")
         blob = json.dumps(result)
         self.assertNotIn(SENTINEL, blob)
         # Stored ONLY in the vault under the reserved integration key.
@@ -280,16 +280,23 @@ class NotionTokenBridgeTests(FakeVaultCase):
         self.assertTrue(boot["ok"], boot)
         cfg = boot["data"]["config"]
         self.assertEqual(cfg["notion_token_status"], "configured")
-        self.assertEqual(cfg["notion_token_hint"], "ntn_••••")
+        self.assertEqual(cfg["notion_token_hint"], "••••9999")
         self.assertNotIn("notion_token", cfg)
         self.assertNotIn("notion_api_key", cfg)
         self.assertNotIn(SENTINEL, json.dumps(boot))
 
         # Scrubbing picks up the active integration secret.
         self.assertNotIn(SENTINEL, self.bridge._scrub(f"leak {SENTINEL} leak"))
-        self.assertNotIn(
-            SENTINEL, orchestration.scrub(f"leak {SENTINEL}", self.bridge.config)
-        )
+        # M1.2: orchestration scrubbing covers tracked in-flight secrets —
+        # resolving the token for an operation registers it for scrubbing.
+        token = notion_exporter.resolve_notion_token("", self.bridge.config)
+        secret_vault.track_secret(token)
+        try:
+            self.assertNotIn(
+                SENTINEL, orchestration.scrub(f"leak {SENTINEL}", self.bridge.config)
+            )
+        finally:
+            secret_vault.untrack_secret(token)
 
     def test_clear_token_returns_to_missing(self):
         self.bridge.set_notion_token(SENTINEL)

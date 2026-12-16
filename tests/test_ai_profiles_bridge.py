@@ -63,14 +63,14 @@ class WriteOnlyKeyTests(BridgeProfileBase):
         self.assertNotIn(SENTINEL, json.dumps(result))
         data = result["data"]
         self.assertEqual(data["api_key_status"], "configured")
-        self.assertEqual(data["api_key_hint"], "sk-B••••")
+        self.assertEqual(data["api_key_hint"], "••••9999")
         self.assertNotIn(SENTINEL, self.vault_path.read_text(encoding="utf-8"))
 
         config = self.bootstrap_config()
         self.assertNotIn(SENTINEL, json.dumps(config))
         self.assertNotIn("ai_api_key", config)
         active = config["ai_profiles"][0]
-        self.assertEqual((active["api_key_status"], active["api_key_hint"]), ("configured", "sk-B••••"))
+        self.assertEqual((active["api_key_status"], active["api_key_hint"]), ("configured", "••••9999"))
 
     def test_clear_key_returns_missing(self):
         self.bridge.set_profile_api_key("openai-default", SENTINEL)

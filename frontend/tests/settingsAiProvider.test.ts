@@ -122,7 +122,7 @@ test("merging a saved profile keeps the active model in sync only for the active
 test("AI snapshot merge preserves unrelated unsaved edits", () => {
   const draft = makeConfig({ cooldown_min_sec: 12, stt_provider: "deepgram" });
   const fresh = makeConfig({
-    ai_profiles: [profile({ api_key_status: "configured", api_key_hint: "sk-l••••" })],
+    ai_profiles: [profile({ api_key_status: "configured", api_key_hint: "••••live" })],
     ai_active_profile_id: "profile-1",
     ai_active_model: "gpt-4.1",
     ai_recent_models: [{ profile_id: "profile-1", model: "gpt-4.1", last_used_at: "now" }],

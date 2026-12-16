@@ -1375,9 +1375,11 @@ export class MockBridge implements Bridge {
   }
 
   private mockHint(key: string): string {
+    // M1.2 parity with secret_vault.compute_key_hint (last-4 masking).
     if (!key) return "";
     if (key.length < 6) return "••••";
-    return `${key.slice(0, 4)}••••`;
+    if (key.length < 8) return `••••${key.slice(-2)}`;
+    return `••••${key.slice(-4)}`;
   }
 
   private syncAiMirrors(): void {
@@ -1535,7 +1537,7 @@ export class MockBridge implements Bridge {
     Envelope<{
       ok: boolean;
       profile_id: string;
-      api_key_status: "configured" | "missing" | "locked_other_pc";
+      api_key_status: "configured" | "missing" | "locked_other_pc" | "corrupt";
       api_key_hint: string;
       profile: AiProfile;
       profiles: AiProfile[];
@@ -2616,7 +2618,12 @@ export class MockBridge implements Bridge {
       });
     }
     const configured = Boolean(apiKey.trim());
-    const hint = configured ? `${apiKey.trim().slice(0, 4)}••••` : "";
+    const trimmedKey = apiKey.trim();
+    const hint = configured
+      ? trimmedKey.length < 8
+        ? `••••${trimmedKey.slice(-2)}`
+        : `••••${trimmedKey.slice(-4)}`
+      : "";
     this.sttKeyStatuses = {
       ...this.sttKeyStatuses,
       [provider]: {

@@ -150,8 +150,8 @@ def _scrub(text: Any, token: str = "") -> str:
     secrets: list[str] = []
     if token:
         secrets.append(token)
-    try:
-        secrets.extend(secret_vault.list_active_secrets())
+    try:  # M1.2: tracked in-flight secrets only, never the whole vault
+        secrets.extend(secret_vault.list_tracked_secrets())
     except Exception:
         pass
     return sanitize(text, "", extra_secrets=secrets)
@@ -452,6 +452,24 @@ def test_notion_connection(
     config: dict[str, Any] | None = None,
     timeout: Any = NOTION_TIMEOUT,
 ) -> NotionConnectionResult:
+    resolved = resolve_notion_token(token, dict(config or {}))
+    secret_vault.track_secret(resolved)
+    try:
+        return _test_notion_connection_impl(
+            parent_id, parent_type, resolved, config=config, timeout=timeout
+        )
+    finally:
+        secret_vault.untrack_secret(resolved)
+
+
+def _test_notion_connection_impl(
+    parent_id: Any = "",
+    parent_type: Any = "page",
+    token: Any = "",
+    *,
+    config: dict[str, Any] | None = None,
+    timeout: Any = NOTION_TIMEOUT,
+) -> NotionConnectionResult:
     """Verify the token (``GET /users/me``) and parent accessibility. Never raises."""
     cfg = dict(config or {})
     resolved_parent = normalize_notion_id(parent_id or cfg.get("notion_parent_id", ""))
@@ -505,6 +523,27 @@ def _title_property(parent_type: str, parent_id: str, token: str, timeout: Any) 
 
 
 def create_notion_page(
+    title: str,
+    blocks: list[dict[str, Any]],
+    parent_id: Any = "",
+    parent_type: Any = "page",
+    token: Any = "",
+    *,
+    config: dict[str, Any] | None = None,
+    timeout: Any = NOTION_TIMEOUT,
+) -> NotionExportResult:
+    resolved = resolve_notion_token(token, dict(config or {}))
+    secret_vault.track_secret(resolved)
+    try:
+        return _create_notion_page_impl(
+            title, blocks, parent_id, parent_type, resolved,
+            config=config, timeout=timeout,
+        )
+    finally:
+        secret_vault.untrack_secret(resolved)
+
+
+def _create_notion_page_impl(
     title: str,
     blocks: list[dict[str, Any]],
     parent_id: Any = "",

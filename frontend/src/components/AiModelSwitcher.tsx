@@ -91,10 +91,19 @@ export function AiModelSwitcher({ config, onConfigChanged, onOpenSettings, onToa
         {modelWarning ? (
           <Badge tone="warning">{t("aiSwitcher.noModelBadge")}</Badge>
         ) : keyWarning ? (
-          <Badge tone={activeProfile.api_key_status === "locked_other_pc" ? "danger" : "warning"}>
+          <Badge
+            tone={
+              activeProfile.api_key_status === "locked_other_pc" ||
+              activeProfile.api_key_status === "corrupt"
+                ? "danger"
+                : "warning"
+            }
+          >
             {activeProfile.api_key_status === "locked_other_pc"
               ? t("aiSwitcher.lockedBadge")
-              : t("aiSwitcher.noKeyBadge")}
+              : activeProfile.api_key_status === "corrupt"
+                ? t("aiSwitcher.corruptBadge")
+                : t("aiSwitcher.noKeyBadge")}
           </Badge>
         ) : null}
         <ChevronDown className={`h-4 w-4 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />

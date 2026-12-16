@@ -108,6 +108,9 @@ function keyStatusBadge(
   if (profile.api_key_status === "locked_other_pc") {
     return <Badge tone="danger">{t("settingsAi.statusLocked")}</Badge>;
   }
+  if (profile.api_key_status === "corrupt") {
+    return <Badge tone="danger">{t("settingsAi.statusCorrupt")}</Badge>;
+  }
   return <Badge tone="warning">{t("settingsAi.statusMissing")}</Badge>;
 }
 

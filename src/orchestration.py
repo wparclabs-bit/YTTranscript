@@ -74,13 +74,18 @@ class JobController:
 
 
 def scrub(message: Any, config: dict[str, Any]) -> str:
-    """Remove every known API key from a string before log/status output."""
+    """Remove in-flight API keys from a string before log/status output.
+
+    M1.2: only keys tracked for the active operation are scrubbed (plus a
+    legacy in-memory ``ai_api_key`` value when present, scrub-only — never
+    used for resolution); the whole vault is no longer decrypted per call.
+    """
     secrets: list[str] = []
     legacy = str((config or {}).get("ai_api_key") or "").strip()
     if legacy:
         secrets.append(legacy)
     try:
-        secrets.extend(secret_vault.list_active_secrets())
+        secrets.extend(secret_vault.list_tracked_secrets())
     except Exception:
         pass
     return _sanitize_secret(message, "", extra_secrets=secrets)

@@ -886,7 +886,7 @@ class VaultResolutionTests(unittest.TestCase):
         self.assertEqual(statuses["whisper_local"]["status"], "configured")
         self.assertEqual(statuses["whisper_local"]["hint"], "local")
         self.assertEqual(statuses["deepgram"]["status"], "configured")
-        self.assertEqual(statuses["deepgram"]["hint"], "dg_S••••")
+        self.assertEqual(statuses["deepgram"]["hint"], "••••3456")
         self.assertEqual(statuses["gemini"]["status"], "reusing_ai_profile")
         self.assertTrue(statuses["gemini"]["reused_from_ai"])
         payload = json.dumps(statuses)

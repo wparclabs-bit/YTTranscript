@@ -185,7 +185,7 @@ class BridgeBootstrapTests(unittest.TestCase):
             if p["id"] == data["config"]["ai_active_profile_id"]
         )
         self.assertEqual(active["api_key_status"], "configured")
-        self.assertEqual(active["api_key_hint"], "sk-s••••")
+        self.assertEqual(active["api_key_hint"], "••••cret")
         self.assertEqual(len(data["presets"]), len(config_manager.AI_PRESET_IDS))
         self.assertIsInstance(data["archive_count"], int)
         self.assertIn("Output", data["output_dir"])

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import sys
 import tempfile
@@ -16,6 +17,7 @@ if str(SRC_DIR) not in sys.path:
 import ai_providers  # noqa: E402
 import config_manager  # noqa: E402
 import requests  # noqa: E402
+import secret_vault  # noqa: E402
 import summarizer  # noqa: E402
 
 SENTINEL = "sk-PROVIDER-TEST-SECRET-2222"
@@ -311,6 +313,20 @@ def write_transcript(path: Path) -> Path:
 class RoutingThroughResolvedTests(unittest.TestCase):
     """Every summarizer LLM call must use the resolved provider protocol."""
 
+    def seed_vault(self, tmp: str, profile_id: str) -> None:
+        """M1.2: live keys resolve from the vault only — seed it isolated."""
+        vault = Path(tmp) / "secrets.dat"
+        patcher = patch.object(secret_vault, "VAULT_PATH", vault)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        secret_vault.set_cipher_backend(
+            lambda data: base64.b64encode(data[::-1]),
+            lambda blob: base64.b64decode(blob)[::-1],
+        )
+        self.addCleanup(secret_vault.reset_cipher_backend)
+        self.addCleanup(secret_vault.clear_tracked_secrets)
+        secret_vault.set_secret(profile_id, SENTINEL)
+
     def test_cjk_retry_uses_anthropic_for_both_calls(self):
         calls = []
         responses = [
@@ -372,10 +388,9 @@ class RoutingThroughResolvedTests(unittest.TestCase):
                 }],
                 "ai_active_profile_id": "anthropic-default",
                 "ai_active_model": "claude-sonnet-4-20250514",
-                "ai_api_key": SENTINEL,
                 "ai_overwrite_existing": True,
             })
-            config["ai_api_key"] = SENTINEL  # legacy transient for this call
+            self.seed_vault(tmp, "anthropic-default")
             calls = []
 
             def fake_post(url, **kwargs):
@@ -430,7 +445,7 @@ class RoutingThroughResolvedTests(unittest.TestCase):
                 "ai_active_model": "gemini-2.0-flash",
                 "ai_overwrite_existing": True,
             })
-            config["ai_api_key"] = SENTINEL
+            self.seed_vault(tmp, "gemini-default")
             calls = []
 
             def fake_post(url, **kwargs):
@@ -486,7 +501,11 @@ class BlankModelTests(unittest.TestCase):
                 "ai_active_model": "",
                 "ai_overwrite_existing": True,
             })
-            config["ai_api_key"] = SENTINEL
+            # Hermetic empty vault: live resolution must not read the real
+            # user vault (and must ignore any plaintext config key, M1.2).
+            vault_patch = patch.object(secret_vault, "VAULT_PATH", root / "secrets.dat")
+            vault_patch.start()
+            self.addCleanup(vault_patch.stop)
 
             def forbidden_post(url, **kwargs):  # pragma: no cover - must never run
                 raise AssertionError("HTTP must not be called with a blank model")

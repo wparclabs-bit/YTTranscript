@@ -17,6 +17,7 @@ import requests
 
 import ai_providers
 import flowchart_render
+import secret_vault
 import diagram_skills
 from ai_providers import (
     ConnectionTestResult,
@@ -231,16 +232,20 @@ def fetch_models(
         )
         return ai_providers.fetch_models_for(resolved, timeout)
     if profile_id or config is not None or kind or transient_api_key is not None:
+        # An explicit positional key is an unsaved-test key only (M1.2):
+        # it travels as transient_api_key, never as a live config fallback.
         resolved = ai_providers.resolve_provider_config(
             config,
             profile_id=profile_id,
             kind=kind,
             base_url=str(base_url or "") or None,
             model=model,
-            api_key=str(api_key) if isinstance(api_key, str) and api_key else None,
-            transient_api_key=transient_api_key,
+            transient_api_key=transient_api_key if transient_api_key is not None else (str(api_key) if isinstance(api_key, str) and api_key else None),
         )
-        return ai_providers.fetch_models_for(resolved, timeout)
+        try:
+            return ai_providers.fetch_models_for(resolved, timeout)
+        finally:
+            secret_vault.untrack_secret(resolved.api_key)
     resolved = ResolvedProviderConfig(
         profile_id="legacy",
         kind="openai_compatible",
@@ -268,7 +273,7 @@ def _as_resolved(endpoint_or_resolved: Any, api_key: Any = "", model: Any = "") 
     if isinstance(endpoint_or_resolved, dict):
         return ai_providers.resolve_provider_config(
             payload=dict(endpoint_or_resolved),
-            api_key=str(api_key) if isinstance(api_key, str) and api_key else None,
+            transient_api_key=str(api_key) if isinstance(api_key, str) and api_key else None,
         )
     endpoint = str(endpoint_or_resolved or "").strip()
     base_url = endpoint[: -len("/chat/completions")] if endpoint.endswith("/chat/completions") else endpoint
@@ -346,6 +351,8 @@ def repair_mermaid(source: str, error: str, config: dict[str, Any]) -> Optional[
         )
     except Exception:
         return None
+    finally:
+        secret_vault.untrack_secret(resolved.api_key)
 
 def test_connection(
     base_url: Any = "",
@@ -380,10 +387,12 @@ def test_connection(
             kind=kind,
             base_url=str(base_url or "") or None,
             model=str(model or "") or None,
-            api_key=str(api_key) if isinstance(api_key, str) and api_key else None,
-            transient_api_key=transient_api_key,
+            transient_api_key=transient_api_key if transient_api_key is not None else (str(api_key) if isinstance(api_key, str) and api_key else None),
         )
-        return ai_providers.test_connection_for(resolved, timeout, cancel_event=cancel_event)
+        try:
+            return ai_providers.test_connection_for(resolved, timeout, cancel_event=cancel_event)
+        finally:
+            secret_vault.untrack_secret(resolved.api_key)
     resolved = ResolvedProviderConfig(
         profile_id="legacy",
         kind="openai_compatible",
@@ -1053,10 +1062,10 @@ def summarize_file(
     """
     source = Path(transcript_path)
     normalized, _ = normalize_config(config)
-    # Legacy in-memory configs may still carry a raw key; treat it as a
-    # transient key for this call only (never persisted here).
-    legacy_transient_key = str(config.get("ai_api_key") or "") if isinstance(config, dict) else ""
-    api_key = legacy_transient_key
+    # M1.2: live resolution never reads plaintext ``ai_api_key`` from the
+    # config dict — the key comes from the SecretStore vault entry for the
+    # active profile (legacy files are migrated once by load_config).
+    api_key = ""
     # Canonical v2 selection; the resolved snapshot below replaces both
     # model and endpoint for every LLM call (mirrors are never read here).
     model = normalized["ai_active_model"]
@@ -1115,10 +1124,7 @@ def summarize_file(
     # job: switching profiles in Settings mid-job cannot affect this run.
     # A locked_other_pc vault entry surfaces as an actionable ProviderError.
     try:
-        resolved = ai_providers.resolve_provider_config(
-            normalized,
-            transient_api_key=legacy_transient_key if isinstance(config, dict) and "ai_api_key" in config else None,
-        )
+        resolved = ai_providers.resolve_provider_config(normalized)
     except ProviderError as exc:
         message = _sanitize_error(exc, api_key)
         _emit(log_cb, message, api_key)
@@ -1270,6 +1276,7 @@ def summarize_file(
         return result("error", None, 0, message)
     finally:
         ai_providers.end_token_usage(usage_token)
+        secret_vault.untrack_secret(api_key)
 
     usage_box[0] = usage_acc.snapshot()
 

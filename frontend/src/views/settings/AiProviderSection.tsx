@@ -151,6 +151,7 @@ export function AiProviderSection({
   const [modelInput, setModelInput] = useState<string>(seeded.modelInput);
   const [keyInput, setKeyInput] = useState("");
   const [keyClearConfirm, setKeyClearConfirm] = useState(false);
+  const [vaultResetConfirm, setVaultResetConfirm] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [newProfileOpen, setNewProfileOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -560,6 +561,45 @@ export function AiProviderSection({
                   <h3 className="text-[14px] font-semibold text-ink">{t("settingsAi.title")}</h3>
                   <p className="mt-1 text-[12px] text-muted">{t("settingsAi.subtitle")}</p>
                 </div>
+
+                {draft.vault_status === "corrupt" ? (
+                  <div className="rounded-xl border border-danger/40 bg-danger/10 p-3">
+                    <p className="text-[13px] font-semibold text-ink">
+                      {t("settingsAi.vaultCorruptTitle")}
+                    </p>
+                    <p className="mt-1 text-[12px] text-muted">
+                      {t("settingsAi.vaultCorruptBody")}
+                    </p>
+                    <div className="mt-2">
+                      <Button
+                        variant={vaultResetConfirm ? "danger" : "secondary"}
+                        busy={busy === "vault-reset"}
+                        onClick={async () => {
+                          if (!vaultResetConfirm) {
+                            setVaultResetConfirm(true);
+                            return;
+                          }
+                          setBusy("vault-reset");
+                          const result = await bridge.reset_corrupt_vault();
+                          setBusy(null);
+                          setVaultResetConfirm(false);
+                          if (result.ok && result.data) {
+                            applyAiConfig(result.data.config);
+                            onToast(t("settingsAi.vaultResetDone"));
+                          } else {
+                            onToast(
+                              formatError(result, t("settingsAi.vaultCorruptTitle")),
+                            );
+                          }
+                        }}
+                      >
+                        {vaultResetConfirm
+                          ? t("settingsAi.vaultResetConfirm")
+                          : t("settingsAi.vaultResetButton")}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
 
                 <section className="rounded-xl border border-subtle bg-card p-2.5 shadow-[var(--shadow-card)]">
                   <div className="flex flex-wrap items-center gap-1.5">

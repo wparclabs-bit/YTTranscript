@@ -414,6 +414,38 @@ def last_load_warning() -> str:
     return str(_load_state.get("warning") or "")
 
 
+def reset_corrupt_vault() -> bool:
+    """Explicit in-app recovery from an unrecoverable corrupt vault.
+
+    Guarantees the corrupt ``secrets.dat`` is copied to its
+    ``secrets.dat.corrupt.<timestamp>`` quarantine (via the detailed
+    load) and that copy is preserved verbatim, then removes the corrupt
+    live files so the vault reinitializes clean. Returns True when a
+    corrupt vault was reset; False when healthy (no-op, incl. the
+    auto-recovered-from-``.bak`` case). Never touches quarantine files.
+    """
+    with _lock:
+        path = vault_path()
+        _vault, health = _load_vault_detailed()
+        if health != "corrupt":
+            return False
+        # _load_vault_detailed has already quarantined a copy of the
+        # corrupt main file; remove only the live corrupt files.
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        backup = _backup_path(path)
+        if backup.is_file() and _read_vault(backup)[0] == "corrupt":
+            try:
+                backup.unlink()
+            except OSError:
+                pass
+        _load_state["warning"] = ""
+        _load_state["quarantined_signature"] = None
+        return True
+
+
 def _save_vault(vault: dict[str, Any]) -> None:
     """Write ``vault`` atomically, refreshing ``secrets.dat.bak`` from the
     current known-good file first. Refuses to overwrite a corrupt vault."""
@@ -537,6 +569,10 @@ class DpapiSecretStore(SecretStore):
 
     def status(self, key_id: str) -> SecretStatus:
         return _status_typed(str(key_id or "").strip())
+
+    def reset_corrupt(self) -> bool:
+        """DPAPI explicit recovery; see :func:`reset_corrupt_vault`."""
+        return reset_corrupt_vault()
 
 
 _default_store: SecretStore = DpapiSecretStore()

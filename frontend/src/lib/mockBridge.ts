@@ -1569,6 +1569,21 @@ export class MockBridge implements Bridge {
     return this.set_profile_api_key(profileId, "");
   }
 
+  async reset_corrupt_vault(): Promise<
+    Envelope<{ reset: boolean; vault_status: string; vault_warning: string; config: Config }>
+  > {
+    await delay(60);
+    const wasCorrupt = this.config.vault_status === "corrupt";
+    this.config.vault_status = "ok";
+    this.config.vault_warning = "";
+    return ok({
+      reset: wasCorrupt,
+      vault_status: "ok",
+      vault_warning: "",
+      config: clone(this.config),
+    });
+  }
+
   async set_active_ai_selection(
     profileId: string,
     model = "",

@@ -45,7 +45,7 @@ class UiLanguageNormalizeTests(unittest.TestCase):
         config, _ = config_manager.normalize_config({})
         self.assertEqual(config["ui_language"], "en")
 
-    def test_safe_payload_config_keys_is_43(self):
+    def test_safe_payload_config_keys_is_45(self):
         with tempfile.TemporaryDirectory() as tmp:
             vault_patch = patch.object(secret_vault, "VAULT_PATH", Path(tmp) / "secrets.dat")
             save_patch = patch.object(
@@ -55,7 +55,8 @@ class UiLanguageNormalizeTests(unittest.TestCase):
             with vault_patch, save_patch:
                 bridge = ui_bridge.UiBridge(config=dict(config_manager.DEFAULT_CONFIG))
                 safe = bridge._safe_config()
-        self.assertEqual(len(safe), 43)
+        # 43 pre-M1.2 keys + vault_status/vault_warning (M1.2 hardening pass).
+        self.assertEqual(len(safe), 45)
         self.assertEqual(safe["ui_language"], "en")
 
 

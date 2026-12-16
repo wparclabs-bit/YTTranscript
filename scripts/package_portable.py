@@ -51,9 +51,17 @@ FORBIDDEN_DIRS = {
 }
 FORBIDDEN_FILES = {
     "config.json", "prompts.json", "error.log", "archive.txt", "secrets.dat", "watchlist.json",
+    # Vault backup is a credential copy (M1.2) and never ships.
+    "secrets.dat.bak",
     # On-demand audio sidecars are user state (ADR 0011) and never ship.
     "ffmpeg.exe", "ffprobe.exe",
 }
+
+
+def _is_forbidden_filename(name: str) -> bool:
+    """Exact forbidden names plus every ``secrets.dat.*`` vault sidecar
+    (``.bak``, ``.tmp``, ``.corrupt.<timestamp>`` quarantine copies)."""
+    return name in FORBIDDEN_FILES or name.startswith("secrets.dat.")
 
 
 def assemble() -> None:
@@ -93,7 +101,7 @@ def audit() -> None:
     leaked = sorted(
         str(path.relative_to(PORTABLE))
         for path in PORTABLE.rglob("*")
-        if path.is_file() and path.name in FORBIDDEN_FILES
+        if path.is_file() and _is_forbidden_filename(path.name)
     )
     assert not leaked, f"user/runtime state present in package: {leaked}"
 
@@ -200,6 +208,7 @@ def audit_zip() -> None:
         "config.json", "prompts.json", "error.log", "archive.txt", "secrets.dat", "watchlist.json",
         "ffmpeg.exe", "ffprobe.exe",
     }
+    assert not any(_is_forbidden_filename(name.rsplit("/", 1)[-1]) for name in names), "user state in ZIP"
     assert not any(name.rsplit("/", 1)[-1] in forbidden_names for name in names), "user state in ZIP"
     assert "YTTranscript/bin/ffmpeg.exe" not in names, "on-demand ffmpeg sidecar in ZIP"
     assert "YTTranscript/bin/ffprobe.exe" not in names, "on-demand ffprobe sidecar in ZIP"

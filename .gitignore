@@ -33,6 +33,11 @@ data/config.json
 data/prompts.json
 data/secrets.dat
 secrets.dat
+# Vault sidecars (M1.2): backup + corrupt-quarantine copies are credentials too
+secrets.dat.bak
+secrets.dat.*
+data/secrets.dat.bak
+data/secrets.dat.*
 
 # Dev-only design tooling and browser caches
 .taste-skill/

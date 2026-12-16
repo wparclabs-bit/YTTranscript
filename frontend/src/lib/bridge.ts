@@ -152,6 +152,9 @@ class RealBridge implements Bridge {
   clear_profile_api_key(profileId: string) {
     return this.call("clear_profile_api_key", profileId);
   }
+  reset_corrupt_vault() {
+    return this.call("reset_corrupt_vault");
+  }
   set_active_ai_selection(profileId: string, model = "") {
     return this.call("set_active_ai_selection", profileId, model);
   }

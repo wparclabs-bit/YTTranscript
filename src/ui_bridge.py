@@ -324,6 +324,12 @@ class UiBridge:
             ):
                 safe.pop(key, None)
         safe["ai_profiles"] = [self._safe_profile(p) for p in safe.get("ai_profiles") or []]
+        try:
+            safe["vault_status"] = secret_vault.vault_health()
+            safe["vault_warning"] = secret_vault.last_load_warning()
+        except Exception:
+            safe["vault_status"] = "ok"
+            safe["vault_warning"] = ""
         status, hint = self._notion_token_fields()
         safe["notion_token_status"] = status
         safe["notion_token_hint"] = hint
@@ -1084,6 +1090,25 @@ class UiBridge:
         payload = self._payload_from(args, kwargs)
         profile_id = str(payload.get("profile_id") or payload.get("id") or "")
         return self.set_profile_api_key(profile_id, "")
+
+    def reset_corrupt_vault(self) -> dict[str, Any]:
+        """Explicit recovery from an unrecoverable corrupt vault (M1.2).
+
+        The corrupt file stays quarantined as ``secrets.dat.corrupt.*``
+        (never overwritten/deleted); the live vault reinitializes empty
+        so the user can re-enter keys in Settings — no Explorer needed.
+        """
+        try:
+            changed = secret_vault.reset_corrupt_vault()
+            self._refresh_secret_cache()
+            return self._ok({
+                "reset": changed,
+                "vault_status": secret_vault.vault_health(),
+                "vault_warning": secret_vault.last_load_warning(),
+                "config": self._safe_config(),
+            })
+        except Exception as exc:
+            return self._settings_err(exc)
 
     def set_active_ai_selection(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         try:

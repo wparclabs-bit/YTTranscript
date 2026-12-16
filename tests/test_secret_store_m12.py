@@ -293,5 +293,104 @@ class LoadMigrationRegressionTests(VaultCase):
         self.assertNotIn("ai_api_key", config)
 
 
+class ResetCorruptVaultTests(VaultCase):
+    def corrupt_both(self):
+        secret_vault.set_secret("p1", KEY_A)
+        secret_vault.set_secret("p2", KEY_B)
+        self.vault_file.write_text("{ garbage-main", encoding="utf-8")
+        self.bak_file().write_text("{ garbage-bak", encoding="utf-8")
+
+    def test_reset_preserves_quarantine_and_unblocks_writes(self):
+        self.corrupt_both()
+        # Blind overwrite is still refused before any explicit reset.
+        with self.assertRaises(secret_vault.VaultCorruptError):
+            secret_vault.set_secret("p3", KEY_A)
+        quarantined = sorted(self.root.rglob("secrets.dat.corrupt.*"))
+        self.assertEqual(len(quarantined), 1)
+        quarantine_before = quarantined[0].read_text(encoding="utf-8")
+        self.assertEqual(quarantine_before, "{ garbage-main")
+
+        self.assertTrue(secret_vault.reset_corrupt_vault())
+        # Quarantine copy preserved verbatim; vault reinitialized clean.
+        self.assertTrue(quarantined[0].is_file())
+        self.assertEqual(quarantined[0].read_text(encoding="utf-8"), quarantine_before)
+        self.assertEqual(secret_vault.vault_health(), "ok")
+        secret_vault.set_secret("p3", KEY_A)
+        self.assertEqual(secret_vault.get_secret("p3"), (KEY_A, "configured"))
+        # Later writes never touch the quarantine artifact.
+        self.assertEqual(quarantined[0].read_text(encoding="utf-8"), quarantine_before)
+        # Resetting a healthy vault is a no-op.
+        self.assertFalse(secret_vault.reset_corrupt_vault())
+
+    def test_bridge_reset_action_recovers_and_reports_ok(self):
+        self.corrupt_both()
+        bridge = ui_bridge.UiBridge(config=config_manager.normalize_config({})[0])
+        boot = bridge.get_bootstrap()
+        self.assertEqual(boot["data"]["vault_status"], "corrupt")
+        self.assertEqual(boot["data"]["config"]["vault_status"], "corrupt")
+        result = bridge.reset_corrupt_vault()
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["data"]["reset"])
+        self.assertEqual(result["data"]["vault_status"], "ok")
+        self.assertEqual(result["data"]["config"]["vault_status"], "ok")
+        saved = bridge.set_profile_api_key("openai-default", KEY_A)
+        self.assertTrue(saved["ok"], saved)
+
+
+class TrackedRegistryThreadSafetyTests(VaultCase):
+    def test_concurrent_track_untrack_and_snapshot_copy(self):
+        import threading
+
+        shared = "sk-SHARED-TRACKED-77778888"
+        errors: list[BaseException] = []
+
+        def worker(index: int) -> None:
+            try:
+                own = f"sk-WORKER-{index}-SECRET-1234abcd"
+                for _ in range(200):
+                    secret_vault.track_secret(own)
+                    secret_vault.track_secret(shared)
+                    snapshot = secret_vault.list_tracked_secrets()
+                    snapshot.append("mutated-copy")  # must not affect registry
+                    secret_vault.untrack_secret(shared)
+                    secret_vault.untrack_secret(own)
+            except BaseException as exc:  # pragma: no cover - failure signal
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(secret_vault.list_tracked_secrets(), [])
+        self.assertNotIn("mutated-copy", secret_vault.list_tracked_secrets())
+
+
+class PackagingGuardTests(unittest.TestCase):
+    def test_gitignore_covers_bak_and_corrupt_variants(self):
+        ignore = (Path(__file__).resolve().parents[1] / ".gitignore").read_text(encoding="utf-8")
+        for pattern in ("secrets.dat.bak", "secrets.dat.*", "data/secrets.dat.bak", "data/secrets.dat.*"):
+            self.assertIn(pattern, ignore)
+
+    def test_portable_audit_rejects_vault_sidecar_files(self):
+        import importlib.util
+
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location(
+            "package_portable_guard", root / "scripts" / "package_portable.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for name in (
+            "secrets.dat", "secrets.dat.bak", "secrets.dat.tmp",
+            "secrets.dat.corrupt.20260101T000000", "config.json",
+        ):
+            self.assertTrue(module._is_forbidden_filename(name), name)
+        for name in ("YTTranscript.exe", "secrets-backup.txt", "my-secrets.dat"):
+            self.assertFalse(module._is_forbidden_filename(name), name)
+        self.assertIn("secrets.dat.bak", module.FORBIDDEN_FILES)
+
+
 if __name__ == "__main__":
     unittest.main()

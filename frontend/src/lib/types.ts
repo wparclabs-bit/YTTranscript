@@ -103,6 +103,9 @@ export type Config = {
   auto_transcribe_no_caption: boolean;
   /** v1.12.0 Wave 1: interface language only; never transcript/summary output language. */
   ui_language: UiLanguage;
+  /** M1.2: vault health surfaced on the safe config payload (read-only). */
+  vault_status?: string;
+  vault_warning?: string;
 };
 
 export type SttProvider =
@@ -916,6 +919,9 @@ export type Bridge = {
       profiles: AiProfile[];
       config: Config;
     }>
+  >;
+  reset_corrupt_vault(): Promise<
+    Envelope<{ reset: boolean; vault_status: string; vault_warning: string; config: Config }>
   >;
   set_active_ai_selection(
     profileId: string,

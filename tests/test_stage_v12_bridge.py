@@ -21,10 +21,13 @@ import secret_vault  # noqa: E402
 import summarizer  # noqa: E402
 import ui_bridge  # noqa: E402
 
-# Safe bootstrap/save payloads add the write-only Notion token fields (Stage 2).
+# Safe bootstrap/save payloads add the write-only Notion token fields (Stage 2)
+# and the M1.2 vault health fields (non-secret status + sanitized warning).
 CONFIG_KEYS = set(config_manager.DEFAULT_CONFIG) | {
     "notion_token_status",
     "notion_token_hint",
+    "vault_status",
+    "vault_warning",
 }
 JPG_BYTES = b"\xff\xd8\xff\xe0" + b"fake-jpeg" * 4
 PDF_BYTES = b"%PDF-1.4\n%fake\n"

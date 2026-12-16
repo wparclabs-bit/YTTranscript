@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import shared_catalog
+
 # Distribution convention only: the packaged folder is named YTTranscript.
 # Paths are always relative to the actual folder the app runs from.
 APP_FOLDER_NAME = "YTTranscript"
@@ -26,7 +28,10 @@ AI_CHUNK_MIN = 8000
 AI_CHUNK_MAX = 120000
 
 CONFIG_SCHEMA_VERSION = 2
-PROVIDER_KINDS = ("openai_compatible", "anthropic", "gemini")
+# M1.3 (ADR 0014 §4): kinds + quick-add templates come from the shared
+# catalog (shared/providers.json) — single source of truth for Python and
+# TypeScript. Exported names/shapes are unchanged for existing callers.
+PROVIDER_KINDS = shared_catalog.get_provider_kinds()
 AI_RECENT_MODELS_MAX = 20
 
 # v1.8.0 Stage 2 cloud STT (ADR 0011). Non-secret choices only; keys live in
@@ -48,63 +53,10 @@ UI_LANGUAGES = ("en", "id")
 # Built-in Provider Profile quick-add templates (non-secret metadata only).
 # API keys for these profiles live in the DPAPI vault (data/secrets.dat),
 # never in config.json. See ADR 0009.
-PROVIDER_TEMPLATES: tuple[dict[str, Any], ...] = (
-    {
-        "id": "openai-default",
-        "label": "OpenAI",
-        "kind": "openai_compatible",
-        "base_url": "https://api.openai.com/v1",
-        "default_model": "",
-        "requires_key": True,
-    },
-    {
-        "id": "nvidia-default",
-        "label": "NVIDIA NIM",
-        "kind": "openai_compatible",
-        "base_url": "https://integrate.api.nvidia.com/v1",
-        "default_model": "",
-        "requires_key": True,
-    },
-    {
-        "id": "anthropic-default",
-        "label": "Anthropic Claude",
-        "kind": "anthropic",
-        "base_url": "https://api.anthropic.com/v1",
-        "default_model": "",
-        "requires_key": True,
-    },
-    {
-        "id": "gemini-default",
-        "label": "Google Gemini",
-        "kind": "gemini",
-        "base_url": "https://generativelanguage.googleapis.com/v1beta",
-        "default_model": "",
-        "requires_key": True,
-    },
-    {
-        "id": "openrouter-default",
-        "label": "OpenRouter",
-        "kind": "openai_compatible",
-        "base_url": "https://openrouter.ai/api/v1",
-        "default_model": "",
-        "requires_key": True,
-    },
-    {
-        "id": "ollama-local",
-        "label": "Ollama (Local)",
-        "kind": "openai_compatible",
-        "base_url": "http://localhost:11434/v1",
-        "default_model": "",
-        "requires_key": False,
-    },
-    {
-        "id": "custom-openai-compatible",
-        "label": "Custom OpenAI-Compatible",
-        "kind": "openai_compatible",
-        "base_url": "https://api.example.com/v1",
-        "default_model": "",
-        "requires_key": True,
-    },
+# M1.3: template data lives in shared/providers.json (single source of truth
+# for Python + TypeScript); this tuple preserves the exact legacy shape.
+PROVIDER_TEMPLATES: tuple[dict[str, Any], ...] = tuple(
+    shared_catalog.get_provider_templates()
 )
 
 DEFAULT_CONFIG: dict[str, Any] = {

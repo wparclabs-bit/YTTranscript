@@ -268,6 +268,8 @@ class PortablePackagingTests(unittest.TestCase):
             "YTTranscript/README.md": b"readme",
             "YTTranscript/YTTranscript.exe": b"exe",
             "YTTranscript/_internal/frontend/dist/index.html": b"<html></html>",
+            "YTTranscript/_internal/shared/providers.json": b"{}",
+            "YTTranscript/_internal/shared/models.json": b"{}",
         }
         for name in GUIDE_OUTPUTS:
             entries[f"YTTranscript/UserGuide/{name}"] = b"guide"

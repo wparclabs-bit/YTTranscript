@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { getBridge } from "../../lib/bridge";
+import { PROVIDER_TEMPLATES } from "../../lib/sharedCatalog";
 import type { AiProfile, AiProviderKind, Config } from "../../lib/types";
 import { Badge, Button, IconButton, Select, Toggle, inputClass } from "../../components/ui";
 import { useI18n } from "../../lib/I18nContext";
@@ -33,64 +34,8 @@ import {
 } from "../settingsAiProvider";
 import { initialProfileSelection, reconcileProfileSelection } from "../settingsProfileSync";
 
-const PROFILE_TEMPLATES: AiProfile[] = [
-  {
-    id: "openai-default",
-    label: "OpenAI",
-    kind: "openai_compatible",
-    base_url: "https://api.openai.com/v1",
-    default_model: "",
-    requires_key: true,
-  },
-  {
-    id: "nvidia-default",
-    label: "NVIDIA NIM",
-    kind: "openai_compatible",
-    base_url: "https://integrate.api.nvidia.com/v1",
-    default_model: "",
-    requires_key: true,
-  },
-  {
-    id: "anthropic-default",
-    label: "Anthropic Claude",
-    kind: "anthropic",
-    base_url: "https://api.anthropic.com/v1",
-    default_model: "",
-    requires_key: true,
-  },
-  {
-    id: "gemini-default",
-    label: "Google Gemini",
-    kind: "gemini",
-    base_url: "https://generativelanguage.googleapis.com/v1beta",
-    default_model: "",
-    requires_key: true,
-  },
-  {
-    id: "openrouter-default",
-    label: "OpenRouter",
-    kind: "openai_compatible",
-    base_url: "https://openrouter.ai/api/v1",
-    default_model: "",
-    requires_key: true,
-  },
-  {
-    id: "ollama-local",
-    label: "Ollama (Local)",
-    kind: "openai_compatible",
-    base_url: "http://localhost:11434/v1",
-    default_model: "",
-    requires_key: false,
-  },
-  {
-    id: "custom-openai-compatible",
-    label: "Custom OpenAI-Compatible",
-    kind: "openai_compatible",
-    base_url: "https://api.example.com/v1",
-    default_model: "",
-    requires_key: true,
-  },
-];
+// M1.3: quick-add templates come from shared/providers.json via
+// sharedCatalog (single source of truth, ADR 0014 §4) — no local copy.
 
 function keyStatusBadge(
   profile: AiProfile,
@@ -651,7 +596,7 @@ export function AiProviderSection({
                   </div>
                   {newProfileOpen ? (
                     <div className="mt-2 flex flex-wrap gap-1.5 border-t border-subtle pt-2">
-                      {PROFILE_TEMPLATES.map((template) => (
+                      {PROVIDER_TEMPLATES.map((template) => (
                         <Button
                           key={template.id}
                           size="sm"

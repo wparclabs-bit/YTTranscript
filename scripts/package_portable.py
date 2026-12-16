@@ -187,6 +187,9 @@ def audit_zip() -> None:
         assert "YTTranscript/README.md" in names, "README.md missing from ZIP"
         assert "YTTranscript/YTTranscript.exe" in names, "exe missing from ZIP"
         assert "YTTranscript/_internal/frontend/dist/index.html" in names, "React Studio missing from ZIP"
+        # M1.3: shared provider/model catalogs ship inside _internal/shared.
+        assert "YTTranscript/_internal/shared/providers.json" in names, "shared/providers.json missing from ZIP"
+        assert "YTTranscript/_internal/shared/models.json" in names, "shared/models.json missing from ZIP"
         guide_entries = [f"YTTranscript/UserGuide/{name}" for name in USER_GUIDE_FILES]
         missing_guides = [entry for entry in guide_entries if entry not in names]
         assert not missing_guides, f"User Guide entries missing from ZIP: {missing_guides}"

@@ -13,6 +13,10 @@ hiddenimports = []
 for font in sorted((ROOT / "assets" / "fonts").glob("*.ttf")):
     datas.append((str(font), "assets/fonts"))
 
+# Shared provider/model catalogs (M1.3, ADR 0014 §4):
+# shared_catalog.shared_dir() reads sys._MEIPASS/shared in frozen mode.
+datas.append((str(ROOT / "shared"), "shared"))
+
 # Built React Studio (v1.3). resolve_frontend_dist() reads sys._MEIPASS/frontend/dist.
 frontend_dist = ROOT / "frontend" / "dist"
 if not (frontend_dist / "index.html").is_file():

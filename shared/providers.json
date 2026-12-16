@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "provider_kinds": ["openai_compatible", "anthropic", "gemini"],
+  "templates": [
+    {
+      "id": "openai-default",
+      "label": "OpenAI",
+      "kind": "openai_compatible",
+      "base_url": "https://api.openai.com/v1",
+      "default_model": "",
+      "requires_key": true
+    },
+    {
+      "id": "nvidia-default",
+      "label": "NVIDIA NIM",
+      "kind": "openai_compatible",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "default_model": "",
+      "requires_key": true
+    },
+    {
+      "id": "anthropic-default",
+      "label": "Anthropic Claude",
+      "kind": "anthropic",
+      "base_url": "https://api.anthropic.com/v1",
+      "default_model": "",
+      "requires_key": true
+    },
+    {
+      "id": "gemini-default",
+      "label": "Google Gemini",
+      "kind": "gemini",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "default_model": "",
+      "requires_key": true
+    },
+    {
+      "id": "openrouter-default",
+      "label": "OpenRouter",
+      "kind": "openai_compatible",
+      "base_url": "https://openrouter.ai/api/v1",
+      "default_model": "",
+      "requires_key": true
+    },
+    {
+      "id": "ollama-local",
+      "label": "Ollama (Local)",
+      "kind": "openai_compatible",
+      "base_url": "http://localhost:11434/v1",
+      "default_model": "",
+      "requires_key": false
+    },
+    {
+      "id": "custom-openai-compatible",
+      "label": "Custom OpenAI-Compatible",
+      "kind": "openai_compatible",
+      "base_url": "https://api.example.com/v1",
+      "default_model": "",
+      "requires_key": true
+    }
+  ]
+}
